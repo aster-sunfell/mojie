@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { ConfirmDialog } from '../../shared/ui/ConfirmDialog.jsx'
+import { RouteLink } from '../../shared/ui/RouteLink.jsx'
 import { Icon } from '../../shared/ui/Icon.jsx'
 import { ProjectCard } from './ProjectCard.jsx'
 import { ProjectSearch } from './ProjectSearch.jsx'
@@ -17,7 +18,7 @@ export function ProjectHome({ open, onSettings }) {
     <header className={styles.header}>
       <span className="brand">墨界 <small>Mojie</small></span>
       <div className="homeHeaderActions"><ProjectSearch value={keyword} onChange={setKeyword} />
-        <button className="secondary appSettingsButton" onClick={onSettings} aria-haspopup="dialog"><Icon name="settings" size={17} />设置</button>
+        <RouteLink className="secondary appSettingsButton" href="/settings" onNavigate={onSettings}><Icon name="settings" size={17} />设置</RouteLink>
       </div>
     </header>
     {error && <div className={styles.error} role="alert">

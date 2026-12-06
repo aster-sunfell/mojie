@@ -168,7 +168,8 @@ test('server pagination groups additional suggestions and filters conflicts with
 
 test('a blocked deletion offers a direct path to the work-wide pending list', async () => {
   setup({ home: true })
-  await screen.findByText('2 份建议待处理 · 1 份需核对')
+  const badge = await screen.findByRole('button', { name: '查看《测试作品》的建议：2 份待处理，1 份需核对' })
+  expect(badge.textContent).toBe('3')
   fireEvent.click(screen.getByRole('button', { name: '删除' }))
   fireEvent.click(screen.getByRole('button', { name: '确认删除' }))
   fireEvent.click(await screen.findByRole('button', { name: '查看待处理建议' }))

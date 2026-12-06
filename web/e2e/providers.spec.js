@@ -5,8 +5,8 @@ test('供应商修改跨页面生效，编辑不回显密钥', async ({ page, co
   let added
   try {
     await page.goto('/')
-    await page.getByRole('button', { name: '设置', exact: true }).click()
-    await page.getByRole('button', { name: '模型供应商', exact: true }).click()
+    await page.getByRole('link', { name: '设置', exact: true }).click()
+    await page.getByRole('link', { name: '模型供应商', exact: true }).click()
     await page.getByRole('button', { name: '添加供应商' }).click()
     await page.getByLabel('名称', { exact: true }).fill('第二个模型')
     await page.getByLabel('服务地址').selectOption('http://127.0.0.1:18081')
@@ -24,8 +24,8 @@ test('供应商修改跨页面生效，编辑不回显密钥', async ({ page, co
     await expect(row).toContainText('默认')
     const another = await context.newPage()
     await another.goto('/')
-    await another.getByRole('button', { name: '设置', exact: true }).click()
-    await another.getByRole('button', { name: '模型供应商', exact: true }).click()
+    await another.getByRole('link', { name: '设置', exact: true }).click()
+    await another.getByRole('link', { name: '模型供应商', exact: true }).click()
     const synced = another.getByRole('listitem').filter({ hasText: '第二个模型' })
     await expect(synced).toContainText('默认')
     await synced.getByRole('button', { name: '编辑' }).click()

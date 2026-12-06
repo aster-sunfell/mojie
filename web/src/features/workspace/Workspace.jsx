@@ -7,6 +7,7 @@ import { active } from '../agent/status.js'
 import { ChapterSidebar } from './ChapterSidebar.jsx'
 import { useMediaQuery } from '../../shared/useMediaQuery.js'
 import { Drawer } from '../../shared/ui/Drawer.jsx'
+import { RouteLink } from '../../shared/ui/RouteLink.jsx'
 import { Icon } from '../../shared/ui/Icon.jsx'
 import { Settings } from '../settings/Settings.jsx'
 import { useProposalReview } from '../proposals/useProposalReview.js'
@@ -35,7 +36,7 @@ export function Workspace({ projectId, selectedChapterId, navigate, onSettings, 
     const url = new URL(window.location.href)
     if (url.searchParams.get('proposals') === 'pending') {
       url.searchParams.delete('proposals')
-      window.history.replaceState({}, '', url.pathname + url.search + url.hash)
+      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash)
     }
   }
   const proposalChanged = useCallback((id, status) => {
@@ -261,7 +262,7 @@ export function Workspace({ projectId, selectedChapterId, navigate, onSettings, 
         <button className="secondary workspaceSettingsButton" aria-haspopup="dialog" onClick={() => { setSettingProposalId(null); setShowSettings(true) }}>
           <Icon name="book" size={16} />作品设定
         </button>
-        <button className="secondary appSettingsButton" aria-haspopup="dialog" onClick={onSettings}><Icon name="settings" size={17} />设置</button>
+        <RouteLink className="secondary appSettingsButton" href="/settings" onNavigate={onSettings}><Icon name="settings" size={17} />设置</RouteLink>
       </header>
       <div className={`workspacePanes ${layoutMode}`}>
         <div className="chapterPane" hidden={layoutMode === 'conversation'}>

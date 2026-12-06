@@ -152,7 +152,7 @@ test.describe('touch cards', () => {
   test('deletion is always available and a long title stays clear of the action', async ({ page }) => {
     const title = '这是一个很长的作品名称，用于检查作品卡片在手机上的排版与删除按钮位置'.repeat(2)
     await page.route('**/api/v1/projects?*', route => route.fulfill({ json: { data: {
-      items: [{ id: 'long', title, updatedAt: '2026-09-30T00:00:00Z' }], nextCursor: null,
+      items: [{ id: 'long', title, updatedAt: '2026-09-30T00:00:00Z', pendingProposalCount: 99, conflictedProposalCount: 2 }], nextCursor: null,
     } } }))
     await page.goto('/')
     const card = page.getByRole('article')
@@ -161,6 +161,11 @@ test.describe('touch cards', () => {
     const cardBox = await card.boundingBox()
     const buttonBox = await remove.boundingBox()
     const titleBox = await card.locator('strong').boundingBox()
+    const badge = card.getByRole('button', { name: /99 份待处理，2 份需核对/ })
+    await expect(badge).toHaveText('99+')
+    const badgeBox = await badge.boundingBox()
+    expect(badgeBox.width).toBeGreaterThanOrEqual(44)
+    expect(badgeBox.height).toBeGreaterThanOrEqual(44)
     expect(buttonBox.x + buttonBox.width).toBeLessThan(cardBox.x + cardBox.width)
     expect(buttonBox.y + buttonBox.height).toBeLessThan(cardBox.y + cardBox.height)
     expect(titleBox.y).toBeGreaterThan(buttonBox.y + buttonBox.height)
@@ -170,5 +175,52 @@ test.describe('touch cards', () => {
     await expect(page.getByRole('dialog', { name: '删除作品' })).toBeVisible()
     await page.getByRole('button', { name: '取消', exact: true }).tap()
     await expect(card).toBeVisible()
+    await badge.tap()
+    await expect(page).toHaveURL(/\/projects\/long\?proposals=pending$/)
   })
+})
+
+test('settings deep links load independently and protect edits across browser history', async ({ page }) => {
+  let release
+  const slowResponse = new Promise(resolve => { release = resolve })
+  let loads = 0, projectLoads = 0
+  page.on('request', request => { if (request.url().includes('/api/v1/projects')) projectLoads++ })
+  await page.route('**/api/v1/providers', async route => {
+    if (++loads === 1) await slowResponse
+    await route.fulfill({ json: { data: { items: [], origins: [] } } })
+  })
+  await page.goto('/settings/providers')
+  const account = page.getByRole('link', { name: '我的账户' })
+  await expect(page.getByRole('status')).toHaveText('正在处理…')
+  await account.click()
+  await expect(page).toHaveURL(/\/settings\/account$/)
+  await expect(page.getByText('作者', { exact: true })).toBeVisible()
+  release()
+  await page.reload()
+  await expect(page.getByText('作者', { exact: true })).toBeVisible()
+  expect(projectLoads).toBe(0)
+
+  await page.goBack()
+  await page.getByRole('button', { name: '添加供应商' }).click()
+  const name = page.getByRole('textbox', { name: '名称', exact: true })
+  await name.fill('未保存的供应商')
+  page.once('dialog', dialog => dialog.dismiss())
+  await page.goForward()
+  await expect(page).toHaveURL(/\/settings\/providers$/)
+  await expect(name).toHaveValue('未保存的供应商')
+  page.once('dialog', dialog => dialog.accept())
+  await page.goForward()
+  await expect(account).toHaveAttribute('aria-current', 'page')
+  await page.getByRole('link', { name: '模型供应商' }).click()
+  await page.getByRole('button', { name: '添加供应商' }).click()
+  await name.fill('保留草稿')
+  page.once('dialog', dialog => dialog.dismiss())
+  await page.goBack()
+  await expect(page).toHaveURL(/\/settings\/providers$/)
+  await expect(name).toHaveValue('保留草稿')
+  page.once('dialog', dialog => dialog.accept())
+  await page.goBack()
+  await expect(account).toHaveAttribute('aria-current', 'page')
+  await page.getByRole('link', { name: '作品列表', exact: true }).click()
+  await expect(page.getByRole('button', { name: '新建作品' })).toBeVisible()
 })

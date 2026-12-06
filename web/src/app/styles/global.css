@@ -29,9 +29,26 @@ button {
   font-weight: 600;
 }
 
-button:hover:not(:disabled) {
+button:where(:hover:not(:disabled)) {
   background: var(--color-primary-hover);
 }
+
+.backLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  gap: 4px;
+  min-height: 44px;
+  padding: 0 6px;
+  border-radius: var(--radius-control);
+  color: #315248;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.backLink:hover:not([aria-disabled]) { background: var(--color-hover-surface); }
+.backLink:focus-visible { outline: 2px solid #3c806e; outline-offset: 2px; }
 
 button:disabled {
   opacity: .45;

@@ -87,7 +87,7 @@ export function SkillLibrary({ onChange, onBusyChange, onDirtyChange }) {
   return <div className="skillLibrary">
     {guideOpen && <SkillGuide onBack={() => { setGuideOpen(false); requestAnimationFrame(() => guideOpener.current?.focus()) }} />}
     <div hidden={guideOpen}>
-    <div className="skillLibraryHeading"><div><h3>Skill</h3><p>助手会根据任务自动发现并按需加载已启用的 Skill，也可以在消息中用 $ 引用。</p></div>
+    <div className="skillLibraryHeading"><div><h2 className="appSettingsSectionTitle">Skill</h2><p>助手会根据任务自动发现并按需加载已启用的 Skill，也可以在消息中用 $ 引用。</p></div>
       <button type="button" disabled={busy} aria-expanded={adding} onClick={() => setAdding(value => !value)}>添加 Skill</button>
     </div>
     <div className="skillScope">
