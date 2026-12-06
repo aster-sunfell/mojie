@@ -8,7 +8,11 @@ public interface ConversationRepository {
 
   Conversation insert(String project, String model, String config);
 
-  List<Conversation> page(String project, String afterTime, String afterId, int size);
+  default List<Conversation> page(String project, String afterTime, String afterId, int size) {
+    return page(project, afterTime, afterId, size, "", false);
+  }
+
+  List<Conversation> page(String project, String afterTime, String afterId, int size, String keyword, boolean recent);
 
   int patch(String id, long version, String title);
 

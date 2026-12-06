@@ -27,6 +27,8 @@ const paths = {
   message: <path d="M21 11.5a8.5 8.5 0 0 1-8.5 8.5H4l-1 1v-9.5A8.5 8.5 0 0 1 11.5 3h1a8.5 8.5 0 0 1 8.5 8.5Z" />,
   history: <><path d="M3 11a9 9 0 1 1 2.6 7M3 4v7h7" /><path d="M12 7v5l3 2" /></>,
   skill: <path d="M9 3h3a2.5 2.5 0 1 0 5 0h3a1 1 0 0 1 1 1v5a2.5 2.5 0 1 0 0 5v6a1 1 0 0 1-1 1h-6a2.5 2.5 0 1 0-5 0H4a1 1 0 0 1-1-1v-6a2.5 2.5 0 1 0 0-5V4a1 1 0 0 1 1-1h5Z" />,
+  arrowLeft: <path d="M20 12H4m6-6-6 6 6 6" />,
+  chevronLeft: <path d="m15 6-6 6 6 6" />,
   chevronUp: <path d="m6 15 6-6 6 6" />,
   chevronDown: <path d="m6 9 6 6 6-6" />,
   expand: <path d="M8 3H3v5M16 3h5v5M21 16v5h-5M8 21H3v-5" />,

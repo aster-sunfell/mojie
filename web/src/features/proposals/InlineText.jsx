@@ -23,6 +23,7 @@ export function InlineText({ value, onChange, label, className = '', disabled = 
     const updateHeight = () => {
       const style = getComputedStyle(element)
       width = element.getBoundingClientRect().width
+      if (!width) return
       const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)
       const border = parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth)
       const properties = ['boxSizing', 'fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'lineHeight',

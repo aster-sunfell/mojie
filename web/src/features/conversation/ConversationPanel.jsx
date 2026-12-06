@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { api, readableError } from '../../shared/api/client.js'
+import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { readableError } from '../../shared/api/client.js'
 import { ScrollArea } from '../../shared/ui/ScrollArea.jsx'
 import { Icon } from '../../shared/ui/Icon.jsx'
 import { Tooltip } from '../../shared/ui/Tooltip.jsx'
@@ -9,18 +9,26 @@ import { activeSkillQuery, mentionsFromText, removeSkillMention, skillToken } fr
 import { useConversation } from './useConversation.js'
 import { ConversationTurn } from './ConversationTurn.jsx'
 import { ConversationSkills } from './ConversationSkills.jsx'
-import { ConversationHistory } from './ConversationHistory.jsx'
+import { RouteLink } from '../../shared/ui/RouteLink.jsx'
 import './conversation.css'
 
-export function ConversationPanel({ projectId, chapter, dirty, projectBusy, review, getContext, proposalStatuses, onOpenProposal, onActivityChange, skillRevision, visible = true, onUnreadChange, requestedConversation }) {
-  const chat = useConversation({ projectId, getContext, projectBusy, onActivityChange })
-  const [picker, setPicker] = useState(false), [skillPicker, setSkillPicker] = useState(false)
+export function ConversationPanel({ projectId, capabilities, chapters, title, initialId, draftKey, storageKey, mountKey, onCreated, onInfo, navigate,
+  chapter, dirty, projectBusy, getContext, reviewInfo, proposalStatuses, onOpenProposal, onActivityChange, skillRevision, visible, requestedConversation }) {
+  const chat = useConversation({ projectId, capabilities, initialId, draftKey, storageKey, getContext, projectBusy, onActivityChange, onCreated })
+  const [skillPicker, setSkillPicker] = useState(false)
+  const reportedTitle = useRef(null)
+  useEffect(() => {
+    const title = chat.conversation?.title
+    onInfo(mountKey, title === reportedTitle.current ? null : title, chat.busy)
+    reportedTitle.current = title
+  }, [mountKey, chat.conversation?.title, chat.busy, onInfo])
   const [skills, setSkills] = useState([]), [source, setSource] = useState(null), [skillError, setSkillError] = useState('')
-  const [newReply, setNewReply] = useState(false), [unseen, setUnseen] = useState(false)
+  const [unseen, setUnseen] = useState(false)
   const [inputFocused, setInputFocused] = useState(false)
   const messagesArea = useRef(null), textarea = useRef(null), composing = useRef(false)
   const atBottom = useRef(true), lastMessage = useRef(null), readingPositions = useRef({}), restoreReading = useRef(true)
-  const [chapterNames, setChapterNames] = useState({})
+  const chapterNames = Object.fromEntries(chapters.map(c => [c.id, c.title]))
+  const suggestionId = useId()
   const skillRequest = useRef(0)
   const loadSkills = useCallback(async () => {
     const request = ++skillRequest.current
@@ -51,14 +59,6 @@ export function ConversationPanel({ projectId, chapter, dirty, projectBusy, revi
     setSkillPicker(false); setSkillQuery(null)
     requestAnimationFrame(() => { input.focus(); input.setSelectionRange(start + inserted.length, start + inserted.length) })
   }
-  useEffect(() => { if (chapter) setChapterNames(current => ({ ...current, [chapter.id]: chapter.title })) }, [chapter?.id, chapter?.title])
-  useEffect(() => {
-    let disposed = false
-    api(`/projects/${projectId}/chapters?limit=50`).then(page => {
-      if (!disposed) setChapterNames(current => ({ ...Object.fromEntries(page.items.map(c => [c.id, c.title])), ...current }))
-    }).catch(() => {})
-    return () => { disposed = true }
-  }, [projectId])
   useLayoutEffect(() => {
     if (!visible) return
     const element = textarea.current
@@ -68,11 +68,10 @@ export function ConversationPanel({ projectId, chapter, dirty, projectBusy, revi
   const scrollToBottom = useCallback(() => {
     const area = messagesArea.current
     if (area) area.scrollTop = area.scrollHeight
-    atBottom.current = true; setUnseen(false); setNewReply(false)
+    atBottom.current = true; setUnseen(false)
   }, [])
   useLayoutEffect(() => {
     if (!visible) { restoreReading.current = true; return }
-    setNewReply(false)
     if (!chat.loading && restoreReading.current) {
       const saved = readingPositions.current[chat.id]
       atBottom.current = saved?.bottom ?? true
@@ -93,11 +92,7 @@ export function ConversationPanel({ projectId, chapter, dirty, projectBusy, revi
     observer.observe(messagesArea.current.firstElementChild)
     return () => observer.disconnect()
   }, [visible, scrollToBottom])
-  useEffect(() => { lastMessage.current = null; setSource(null); setUnseen(false); setNewReply(false) }, [chat.id])
-  useEffect(() => {
-    if (!visible && chat.messages.length && chat.messages.at(-1)?.id !== lastMessage.current) setNewReply(true)
-  }, [chat.messages, visible])
-  useEffect(() => { onUnreadChange?.(newReply) }, [newReply, onUnreadChange])
+  useEffect(() => { lastMessage.current = null; setSource(null); setUnseen(false) }, [chat.id])
   const canSend = !chat.loading && (!chat.id || Boolean(chat.conversation)) && !chat.busy && !chat.taskActive && !chat.unavailableReason && !projectBusy
     && Boolean(chat.draft.input.trim())
     && [...chat.draft.input].length <= 8000
@@ -107,11 +102,10 @@ export function ConversationPanel({ projectId, chapter, dirty, projectBusy, revi
     atBottom.current = true
     setSkillQuery(null); chat.send(mentions)
   }
-  function selectConversation(id) { restoreReading.current = true; chat.select(id); setPicker(false) }
   const handledNavigation = useRef(0)
   useEffect(() => {
     if (!requestedConversation || handledNavigation.current === requestedConversation.requestId || chat.busy) return
-    if (chat.id !== requestedConversation.id) { selectConversation(requestedConversation.id); return }
+    if (!visible || chat.id !== requestedConversation.id) return
     if (chat.loading) return
     const turn = [...(messagesArea.current?.querySelectorAll('[data-run-id]') || [])]
       .find(element => element.dataset.runId === requestedConversation.runId)
@@ -121,17 +115,13 @@ export function ConversationPanel({ projectId, chapter, dirty, projectBusy, revi
     turn.tabIndex = -1
     turn.focus({ preventScroll: true })
     turn.scrollIntoView?.({ block: 'start' })
-  }, [requestedConversation, chat.id, chat.loading, chat.messages, chat.busy])
-  function openHistory() {
-    setPicker(true)
-    chat.loadList().catch(() => {})
-  }
+  }, [requestedConversation, visible, chat.id, chat.loading, chat.messages, chat.busy])
   const lastUser = chat.messages.filter(m => m.role === 'USER').at(-1)
   const replies = new Map(chat.messages.filter(m => m.role === 'ASSISTANT' && m.runId).map(m => [m.runId, m]))
   const userRuns = new Set(chat.messages.filter(m => m.role === 'USER' && m.runId).map(m => m.runId))
   const turns = chat.messages.filter(m => m.role === 'USER' || !userRuns.has(m.runId))
   const status = chat.taskActive ? chat.cancelRequested ? '正在停止…' : chat.connection === 'reconnecting' ? '连接中断，正在重连并查询状态…' : '正在处理…'
-    : newReply ? '有新回复' : ''
+    : ''
   const inputLength = [...chat.draft.input].length
   const skillLabel = '引用 Skill'
   const sendLabel = chat.busy ? '正在提交' : chat.taskActive ? chat.cancelRequested ? '正在停止' : '停止' : '发送'
@@ -139,16 +129,10 @@ export function ConversationPanel({ projectId, chapter, dirty, projectBusy, revi
     <div className="assistantInner assistantHeader">
       <div className="assistantHeading"><div className="assistantTitle"><Icon name="message" size={17} /><h2>写作助手</h2>
         {status && <span className="assistantStatus" role="status">{status}</span>}</div>
-        <span className="conversationName">{chat.conversation?.title || '新对话'}</span>
-      </div>
-      <div className="assistantActions">
-        <Tooltip label="历史对话"><button className="assistantIconButton" aria-label="历史对话" disabled={chat.busy}
-          onClick={openHistory}><Icon name="history" /></button></Tooltip>
-        <Tooltip label="新对话"><button className="assistantIconButton" aria-label="新对话" disabled={chat.busy}
-          onClick={() => selectConversation('')}><Icon name="plus" /></button></Tooltip>
+        <span className="conversationName">{title}</span>
       </div>
     </div>
-    <ScrollArea ref={messagesArea} id="assistant-messages" className="conversationMessages"
+    <ScrollArea ref={messagesArea} className="conversationMessages"
       onScroll={event => {
         if (!visible) return
         const area = event.currentTarget
@@ -159,7 +143,7 @@ export function ConversationPanel({ projectId, chapter, dirty, projectBusy, revi
       <div className="assistantInner messageList">
         {chat.loading && <p className="muted">正在恢复对话…</p>}
         {turns.map(m => <ConversationTurn key={m.id} message={m} reply={m.role === 'USER' ? replies.get(m.runId) : null} run={chat.runs[m.runId]} chapterNames={chapterNames}
-          review={review} proposalStatuses={proposalStatuses} connection={chat.connection} onOpenProposal={onOpenProposal} onSource={(value, run) => setSource({ value, run })}
+          reviewInfo={reviewInfo} proposalStatuses={proposalStatuses} connection={chat.connection} onOpenProposal={onOpenProposal} onSource={(value, run) => setSource({ value, run })}
           cancelRequested={chat.cancelRequested && chat.conversation?.activeRunId === m.runId}
           onRetry={chat.retry} canRetry={lastUser?.id === m.id && !chat.taskActive && !chat.busy && !projectBusy} />)}
         {!chat.loading && chat.messages.length === 0 && <p className="assistantEmptyMessage">告诉助手你的需求，它会按需查阅作品、分析问题或提出修改建议。</p>}
@@ -174,8 +158,8 @@ export function ConversationPanel({ projectId, chapter, dirty, projectBusy, revi
           onChange={event => updateInput(event.target.value, event.target.selectionStart)}
           onSelect={event => { if (!composing.current) setSkillQuery(activeSkillQuery(event.target.value, event.target.selectionStart)) }}
           onCompositionStart={() => { composing.current = true }} onCompositionEnd={event => { composing.current = false; setSkillQuery(activeSkillQuery(event.target.value, event.target.selectionStart)) }}
-          aria-expanded={Boolean(skillQuery)} aria-controls={skillQuery ? 'skill-suggestions' : undefined}
-          aria-activedescendant={skillQuery && suggestions.length ? `skill-suggestion-${Math.min(suggestionIndex, suggestions.length - 1)}` : undefined}
+          aria-expanded={Boolean(skillQuery)} aria-controls={skillQuery ? suggestionId : undefined}
+          aria-activedescendant={skillQuery && suggestions.length ? `${suggestionId}-${Math.min(suggestionIndex, suggestions.length - 1)}` : undefined}
           onKeyDown={event => {
             if (skillQuery && !composing.current && !event.nativeEvent.isComposing) {
               if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setSkillQuery(null); return }
@@ -189,9 +173,9 @@ export function ConversationPanel({ projectId, chapter, dirty, projectBusy, revi
             }
             if (event.key === 'Enter' && !event.shiftKey && !composing.current && !event.nativeEvent.isComposing && event.keyCode !== 229) send(event)
           }} />
-        {skillQuery && !composing.current && <div id="skill-suggestions" className="skillSuggestions" role="listbox" aria-label="Skill 引用建议">
+        {skillQuery && !composing.current && <div id={suggestionId} className="skillSuggestions" role="listbox" aria-label="Skill 引用建议">
           {suggestions.map((item, index) => <button type="button" role="option" aria-selected={index === Math.min(suggestionIndex, suggestions.length - 1)}
-            id={`skill-suggestion-${index}`} key={item.skill.id} disabled={chat.busy} onMouseDown={event => event.preventDefault()} onClick={() => referenceSkill(item)}>
+            id={`${suggestionId}-${index}`} key={item.skill.id} disabled={chat.busy} onMouseDown={event => event.preventDefault()} onClick={() => referenceSkill(item)}>
             <strong>{item.skill.name}</strong><span>{item.currentVersion?.metadata.description}</span>
           </button>)}
           {suggestions.length === 0 && <p>{skillError || '暂无匹配的 Skill，请在设置中添加并启用。'}</p>}
@@ -223,11 +207,12 @@ export function ConversationPanel({ projectId, chapter, dirty, projectBusy, revi
           </button></Tooltip>
         </div>
       </div>
-      <div className="assistantHelp"><span>{chat.unavailableReason || (dirty && chat.draft.useChapter !== false ? '助手读取已保存版本，本轮不包含未保存正文。' : projectBusy && !chat.taskActive ? '作品有任务正在执行，结束后可发送。' : 'Enter 发送 · Shift+Enter 换行')}
+      <div className="assistantHelp"><span>{chat.capabilities?.agentConfigured === false
+        ? <RouteLink className="configureProvider" href="/settings/providers" onNavigate={navigate}>配置模型供应商</RouteLink>
+        : chat.unavailableReason || (dirty && chat.draft.useChapter !== false ? '助手读取已保存版本，本轮不包含未保存正文。' : projectBusy && !chat.taskActive ? '作品有任务正在执行，结束后可发送。' : 'Enter 发送 · Shift+Enter 换行')}
       </span>{(inputFocused || inputLength >= 6000) && <span className={inputLength > 8000 ? 'error' : ''}>{inputLength}/8000</span>}</div>
-      {chat.error && !picker && <p className="error assistantError" role="alert">{chat.error}</p>}
+      {chat.error && <p className="error assistantError" role="alert">{chat.error}</p>}
     </form>
-    {picker && <ConversationHistory chat={chat} onSelect={selectConversation} onClose={() => setPicker(false)} />}
     {skillPicker && <ConversationSkills skills={skills} loadError={skillError} onReload={loadSkills} onClose={() => setSkillPicker(false)} onChoose={referenceSkill} />}
     {source && <SourceView key={source.value.id} source={source.value} step={source.run.steps?.find(s => s.toolExecutionId === source.value.toolExecutionId)} close={() => setSource(null)} />}
   </section>

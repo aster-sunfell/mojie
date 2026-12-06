@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { mockWorkspace } from './fixtures/workspace.mjs'
+import { mockWorkspace, openChat } from './fixtures/workspace.mjs'
 
 async function mockSkills(page, { unsupported = false } = {}) {
   const items = [
@@ -30,18 +30,26 @@ async function mockSkills(page, { unsupported = false } = {}) {
 }
 
 for (const mobile of [false, true]) {
-  test(`settings manages Skills while preserving drafts on ${mobile ? 'mobile' : 'desktop'}`, async ({ page }) => {
+  test(`settings manages Skills and changes are visible to a restored conversation on ${mobile ? 'mobile' : 'desktop'}`, async ({ page }) => {
     if (mobile) await page.setViewportSize({ width: 390, height: 844 })
     await mockWorkspace(page, { history: false })
     await mockSkills(page)
     await page.goto('/projects/p/chapters/c')
     const editor = page.getByRole('textbox', { name: '章节正文', exact: true }), input = page.getByRole('textbox', { name: '对话消息' })
-    await editor.fill('未保存的正文')
-    if (mobile) await page.getByRole('button', { name: '专注对话', exact: true }).click()
+    await expect(editor).toBeVisible()
+    await openChat(page, null)
     await input.fill('未发送的消息')
-    const opener = page.getByRole('button', { name: '设置', exact: true })
-    await opener.click()
-    const settings = page.getByRole('dialog', { name: '设置', exact: true })
+    const writing = page.url()
+    await page.goto('/settings')
+    const settings = page.getByRole('main', { name: '设置', exact: true })
+    if (mobile) await settings.getByRole('link', { name: 'Skill', exact: true }).click()
+    const title = settings.getByRole('heading', { level: 1, name: mobile ? 'Skill' : '设置', exact: true })
+    await expect(title).toBeVisible()
+    const backBox = await settings.locator('header').getByRole('link').boundingBox()
+    const titleBox = await title.boundingBox()
+    expect(backBox.x + backBox.width).toBeLessThanOrEqual(titleBox.x)
+    if (mobile) await expect(settings.getByRole('heading', { name: 'Skill', exact: true })).toHaveCount(1)
+    else await expect(settings.locator('header .brand')).toHaveText('墨界 Mojie')
     await expect(settings.getByRole('button', { name: /人物检查/ })).toBeVisible()
     await settings.getByRole('button', { name: /人物检查/ }).click()
     await expect(settings.getByText('按需检查，不读取无关章节。')).toBeVisible()
@@ -50,11 +58,7 @@ for (const mobile of [false, true]) {
     await page.screenshot({ path: `test-results/skill-settings-${mobile ? 'mobile' : 'desktop'}.png` })
     await settings.getByRole('button', { name: '停用', exact: true }).click()
     await expect(settings.getByRole('button', { name: '启用', exact: true })).toBeVisible()
-    await settings.getByRole('button', { name: '关闭设置' }).click()
-    await expect(opener).toBeFocused()
-    if (mobile) await page.getByRole('button', { name: '专注章节', exact: true }).click()
-    await expect(editor).toHaveValue('未保存的正文')
-    if (mobile) await page.getByRole('button', { name: '专注对话', exact: true }).click()
+    await page.goto(writing)
     await expect(input).toHaveValue('未发送的消息')
     await page.getByRole('button', { name: '引用 Skill', exact: true }).click()
     await expect(page.getByRole('dialog', { name: '引用 Skill' }).getByRole('button', { name: '引用 人物检查' })).toHaveCount(0)
@@ -67,6 +71,7 @@ test('dollar completion sends stable references and the next task has no sticky 
   const state = await mockWorkspace(page, { history: false })
   await mockSkills(page)
   await page.goto('/projects/p/chapters/c')
+  await openChat(page, null)
   const input = page.getByRole('textbox', { name: '对话消息' })
   await input.fill('使用 $人物')
   await expect(page.getByRole('listbox', { name: 'Skill 引用建议' })).toBeVisible()
@@ -93,8 +98,9 @@ test('home settings imports a Skill and exposes it for management', async ({ pag
   await page.route('**/api/v1/projects?**', route => route.fulfill({ json: { data: { items: [], nextCursor: null } } }))
   await mockSkills(page)
   await page.goto('/')
-  await page.getByRole('button', { name: '设置', exact: true }).click()
-  const settings = page.getByRole('dialog', { name: '设置', exact: true })
+  await page.getByRole('link', { name: '设置', exact: true }).click()
+  const settings = page.getByRole('main', { name: '设置', exact: true })
+  await expect(settings.getByRole('link', { name: '返回作品列表', exact: true })).toHaveAttribute('href', '/')
   await settings.getByRole('button', { name: '添加 Skill' }).click()
   await settings.getByLabel('导入 Markdown / ZIP', { exact: true }).setInputFiles({ name: 'SKILL.md', mimeType: 'text/markdown', buffer: Buffer.from('---\nname: 表达润色\ndescription: 调整文字表达\n---\n润色文字。') })
   await expect(settings.getByRole('heading', { name: '表达润色', exact: true })).toBeVisible()
@@ -112,8 +118,9 @@ for (const mobile of [false, true]) {
     await page.route('**/api/v1/projects?**', route => route.fulfill({ json: { data: { items: [], nextCursor: null } } }))
     await mockSkills(page, { unsupported: true })
     await page.goto('/')
-    await page.getByRole('button', { name: '设置', exact: true }).click()
-    const settings = page.getByRole('dialog', { name: '设置', exact: true })
+    await page.getByRole('link', { name: '设置', exact: true }).click()
+    const settings = page.getByRole('main', { name: '设置', exact: true })
+    if (mobile) await settings.getByRole('link', { name: 'Skill', exact: true }).click()
     await settings.getByRole('searchbox', { name: '搜索 Skill' }).fill('人物')
     await settings.getByRole('button', { name: /人物检查/ }).click()
     await expect(settings.getByRole('note')).toContainText('scripts/check.py')

@@ -41,12 +41,14 @@ public final class JdbcConversationRepository implements ConversationRepository 
         config);
   }
 
-  public List<Conversation> page(String project, String time, String id, int size) {
+  public List<Conversation> page(String project, String time, String id, int size, String keyword, boolean recent) {
+    String order = recent ? "c.updated_at" : "c.created_at";
     return db.records(
         Conversation.class,
-        SELECT_WITH_PROPOSALS + " WHERE c.project_id=?::uuid AND (?::timestamptz IS NULL OR"
-            + " (c.created_at,c.id)<(?::timestamptz,?::uuid)) ORDER BY c.created_at DESC,c.id DESC LIMIT ?",
+        SELECT_WITH_PROPOSALS + " WHERE c.project_id=?::uuid AND strpos(lower(c.title), lower(?)) > 0 AND (?::timestamptz IS NULL OR"
+            + " (" + order + ",c.id)<(?::timestamptz,?::uuid)) ORDER BY " + order + " DESC,c.id DESC LIMIT ?",
         project,
+        keyword,
         time,
         time,
         id,

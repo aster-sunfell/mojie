@@ -1,3 +1,4 @@
+import { showAssistant } from './fixtures/workspace.mjs'
 import { test, expect } from '@playwright/test'
 const api = '/api/v1'
 
@@ -12,12 +13,12 @@ test('empty work generates multiple drafts, saves new content, and restores all 
   const emptyChapters = (await (await request.get(`${api}/projects/${project.id}/chapters`)).json()).data
   expect(emptySettings.items).toHaveLength(0); expect(emptyChapters.items).toHaveLength(0)
   await page.getByRole('button', { name: '在设定中查看' }).nth(1).click()
-  const settings = page.getByRole('dialog', { name: '作品设定' })
+  const settings = page.getByRole('region', { name: '设定详情' })
   await expect(settings.getByRole('heading', { name: '新建设定草稿' })).toBeVisible()
   await settings.getByLabel('设定内容', { exact: true }).fill('作者审阅后的末法世界。')
   await settings.getByRole('button', { name: '保存设定', exact: true }).click()
   await expect(settings.getByRole('heading', { name: '世界观', exact: true })).toBeVisible()
-  await settings.getByRole('button', { name: '关闭作品设定' }).click()
+  await page.getByRole('button', { name: '关闭：世界观' }).click()
   await page.getByRole('button', { name: '审阅新章节' }).click()
   const chapter = page.getByRole('dialog', { name: '审阅新章节' })
   await chapter.getByLabel('章节正文', { exact: true }).fill('作者审阅后的完整开篇。')
@@ -29,6 +30,7 @@ test('empty work generates multiple drafts, saves new content, and restores all 
   const body = (await (await request.get(`${api}/chapters/${saved[0].id}`)).json()).data
   expect(body.content).toBe('作者审阅后的完整开篇。')
   await page.reload()
+  await (await showAssistant(page)).getByRole('button', { name: /打开对话：/ }).first().click()
   await expect(page.getByRole('button', { name: '在设定中查看' })).toHaveCount(3)
   await page.getByRole('button', { name: '审阅新章节' }).click()
   await expect(page.getByText('这份章节建议已保存。')).toBeVisible()

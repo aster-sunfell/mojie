@@ -1,25 +1,128 @@
-.appSettingsDialog{padding:24px;width:min(960px,100%)}
-.appSettingsLayout{display:grid;grid-template-columns:160px minmax(0,1fr);gap:24px;margin-top:12px;min-height:360px}
-.appSettingsNavigation{display:flex;flex-direction:column;gap:6px;border-right:1px solid var(--color-border);padding-right:16px}
-.appSettingsNavigation button{display:flex;align-items:center;gap:10px;background:transparent;color:var(--color-text);text-align:left;white-space:nowrap}
-.appSettingsNavigation button:hover:not(:disabled),.accountLogout:hover:not(:disabled){background:#edf2ee}
-.appSettingsNavigation button[aria-current="page"],.appSettingsNavigation button[aria-current="page"]:hover:not(:disabled){background:#dce9e0;color:var(--color-primary)}
-.appSettingsNavigation hr{align-self:stretch;margin:8px 0;border:0;border-top:1px solid var(--color-border)}
+.appSettingsPage {
+  height: 100dvh;
+  overflow-y: auto;
+  background: var(--color-surface);
+}
+.appSettingsShell {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: 36px clamp(24px, 5vw, 72px) 64px;
+}
+.appSettingsHeader {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--color-border);
+  margin-bottom: 24px;
+}
+.appSettingsNavigation a {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--color-text);
+  text-decoration: none;
+}
+.appSettingsHeader .brand { margin-left: auto }
+.appSettingsDivider { color: #a0aaa5; font-size: 20px; font-weight: 400 }
+.appSettingsHeader h1 { margin: 0; font-size: 23px }
+.appSettingsHeader h1:focus { outline: none }
+.appSettingsLayout {
+  display: grid;
+  grid-template-columns: clamp(160px, 18vw, 220px) minmax(0, 1fr);
+  gap: clamp(24px, 4vw, 56px);
+  align-items: start;
+}
+.appSettingsNavigation {
+  position: sticky;
+  top: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-right: 16px;
+  border-right: 1px solid var(--color-border);
+}
+.appSettingsNavigation a { padding: 12px 14px; border-radius: 8px; font-weight: 600 }
+.appSettingsNavigation a:hover, .accountLogout:hover:not(:disabled) { background: #edf2ee }
+.appSettingsNavigation a[aria-current="page"] { background: #dce9e0; color: var(--color-primary) }
+.appSettingsPage a[aria-disabled="true"] { opacity: .45; cursor: default }
+.appSettingsPage a:focus-visible, .appSettingsButton:focus-visible { outline: 2px solid #3c806e; outline-offset: 2px }
+.appSettingsContent h2 { margin: 0 0 16px }
 .accountSettings{max-width:460px}
 .accountSettings dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px 24px;align-items:baseline;margin:16px 0 20px;border-bottom:1px solid var(--color-border);padding-bottom:20px}
 .accountSettings dt{color:#52655d}
 .accountSettings dd{margin:0;overflow-wrap:anywhere}
 .accountLogout{border:1px solid var(--color-border);background:var(--color-surface);color:var(--color-text)}
 .appSettingsContent{min-width:0}
-.appSettingsButton{display:inline-flex;align-items:center;gap:7px;flex-shrink:0;white-space:nowrap}
+.appSettingsButton{display:inline-flex;align-items:center;gap:7px;flex-shrink:0;white-space:nowrap;padding:10px 15px;border-radius:8px;font-weight:600;text-decoration:none}
+.appSettingsButton:hover{background:#dce9e0}
 .homeHeaderActions{display:flex;align-items:center;gap:16px;min-width:0}
-@media(max-width:640px){.appSettingsDialog{padding:20px;max-height:calc(100dvh - 24px)}.appSettingsLayout{grid-template-columns:minmax(0,1fr);gap:16px;align-content:start}.appSettingsNavigation{flex-direction:row;flex-wrap:wrap;border-right:0;border-bottom:1px solid var(--color-border);padding:0 0 12px}.appSettingsNavigation button{gap:6px;padding:8px}.appSettingsNavigation hr{display:none}.homeHeaderActions{gap:8px;flex:1;justify-content:flex-end}.homeHeaderActions>label{width:min(220px,100%)}}
-
+@media(max-width:640px){
+  .appSettingsShell{padding:24px 20px}
+  .appSettingsHeader{gap:12px;margin-bottom:20px;padding-bottom:12px}
+  .appSettingsDivider{font-size:16px}
+  .appSettingsHeader h1{font-size:20px}
+  .appSettingsPage .appSettingsSectionTitle{display:none}
+  .appSettingsLayout{display:block}
+  .appSettingsNavigation{position:static;padding:0;border:0}
+  .homeHeaderActions{gap:8px;flex:1;justify-content:flex-end}
+  .homeHeaderActions>label{width:min(220px,100%)}
+}
 .accountLogin, .loginStatus {display:grid;min-height:100dvh;place-content:center;padding:20px}
 .accountLogin form {background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-card);padding:32px;width:min(360px,90vw)}
 .accountLogin label,.providerSettings label {display:grid;gap:6px;margin-bottom:14px}
 .accountLogin button {width:100%}
-.providerSettings ul {padding:0;list-style:none}
-.providerSettings li {border-bottom:1px solid var(--color-border);padding:12px 0;overflow-wrap:anywhere}
+.providerSettings { max-width: 720px }
+.providerSettingsHeader, .providerAdd, .providerName, .providerActions {
+  display: flex;
+  align-items: center;
+}
+.providerSettingsHeader { justify-content: space-between; gap: 16px }
+.providerSettingsHeader h2, .providerSettingsHeader .providerAdd { margin: 0 0 20px }
+.providerSettingsHeader .providerAdd { margin-left: auto }
+.providerAdd { gap: 7px; font-size: 14px }
+.providerEmpty {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  gap: 16px;
+  padding: clamp(20px, 3vw, 32px);
+  background: #f6f8f5;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+}
+.providerEmptyIcon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: #e3ede6;
+  color: var(--color-primary);
+}
+.providerEmpty h3 { margin: 0; font-size: 18px; font-weight: 600 }
+.providerEmpty p { margin: 6px 0 16px; font-size: 14px; color: #52655d }
+.providerList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+}
+.providerList li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 24px;
+  padding: 18px 20px;
+}
+.providerList li + li { border-top: 1px solid var(--color-border) }
+.providerIdentity { flex: 1 1 230px; min-width: 0; overflow-wrap: anywhere }
+.providerName { flex-wrap: wrap; gap: 8px }
+.providerName span { padding: 2px 8px; border-radius: 12px; background: #e3ede6; color: var(--color-primary); font-size: 12px }
+.providerIdentity p { margin: 6px 0 4px; font-size: 14px }
+.providerIdentity small { display: block; color: #52655d; line-height: 1.6 }
+.providerActions { flex-wrap: wrap; gap: 4px 8px }
+.providerActions button { font-size: 14px }
 .providerSettings fieldset {border:0;padding:0;max-width:460px;min-width:0}
 .providerSettings .row {flex-wrap:wrap}

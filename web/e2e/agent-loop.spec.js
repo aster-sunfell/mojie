@@ -1,3 +1,4 @@
+import { openChat, showAssistant } from './fixtures/workspace.mjs'
 import { expect, test } from '@playwright/test'
 import http from 'node:http'
 import { randomUUID } from 'node:crypto'
@@ -28,6 +29,7 @@ test('reload and broken event stream recover the completed run', async ({ page, 
   await page.route('**/agent/runs/*/events*', route => route.abort())
   await page.goto(`/projects/${projectId}/chapters/${chapterId}`)
   await expect(page.locator('.editor')).toHaveValue(/林舟游到了对岸/)
+  await openChat(page, null)
   await page.getByRole('textbox', { name: '对话消息' }).fill('E2E_SLOW 检查目标章节。')
   await page.getByRole('button', { name: '发送', exact: true }).click()
   await expect(page.getByRole('button', { name: '停止', exact: true })).toBeVisible()
@@ -43,6 +45,7 @@ test('reload and broken event stream recover the completed run', async ({ page, 
 test('source view and inline diff preserve customized edits through saving and reload', async ({ page, request }) => {
   await page.goto(`/projects/${projectId}/chapters/${chapterId}`)
   await expect(page.locator('.editor')).toHaveValue(/林舟游到了对岸/)
+  await openChat(page, null)
   await page.getByRole('textbox', { name: '对话消息' }).fill('E2E_EDIT 检查设定并提交候选稿。')
   await page.getByRole('button', { name: '发送', exact: true }).click()
   await page.getByRole('button', { name: '在正文中查看', exact: true }).click()
@@ -50,11 +53,13 @@ test('source view and inline diff preserve customized edits through saving and r
   await expect(input).toBeVisible()
   const customized = '林舟沿山路走到旧桥，安全到达对岸。但人物设定说他不会游泳。'
   await input.fill(customized)
+  await (await showAssistant(page)).getByRole('button', { name: /打开对话：/ }).first().click()
   await page.locator('.messageSources > summary').click()
   await page.locator('.messageSources .sources button').first().click()
   await expect(page.locator('.drawer')).toContainText('历史来源')
   await expect(page.locator('.drawer')).toContainText('林舟游到了对岸')
   await page.locator('.drawer').getByRole('button', { name: '关闭' }).click()
+  await page.getByRole('tab', { name: /目标章节/ }).click()
   await expect(input).toHaveValue(customized)
   await page.getByRole('button', { name: '应用全部', exact: true }).click()
   await expect(page.locator('[data-change-id="0"]')).toHaveAttribute('data-phase', /highlight|plain/)
@@ -65,6 +70,7 @@ test('source view and inline diff preserve customized edits through saving and r
   await expect(page.locator('.editorHeader')).toContainText('版本 4')
   await expect(page.locator('.editorHeader')).toContainText('已保存')
   await page.reload()
+  await (await showAssistant(page)).getByRole('button', { name: /打开对话：/ }).first().click()
   await page.getByRole('button', { name: '在正文中查看', exact: true }).click()
   await expect(current).toHaveValue(`${customized}用户补写的细节。`)
   await expect(page.locator('.proposalReview .diffBefore')).toHaveCount(0)
@@ -81,6 +87,7 @@ test('source view and inline diff preserve customized edits through saving and r
 test('ignoring a suggestion persists immediately, survives reload and releases project deletion', async ({ page, request }) => {
   const original = (await (await request.get(`${api}/chapters/${chapterId}`)).json()).data
   await page.goto(`/projects/${projectId}/chapters/${chapterId}`)
+  await openChat(page, null)
   await page.getByRole('textbox', { name: '对话消息' }).fill('E2E_EDIT 检查设定并提交候选稿。')
   await page.getByRole('button', { name: '发送', exact: true }).click()
   await page.getByRole('button', { name: '在正文中查看', exact: true }).click()
@@ -93,6 +100,7 @@ test('ignoring a suggestion persists immediately, survives reload and releases p
   expect(current.content).toBe(original.content)
   expect(current.version).toBe(original.version)
   await page.reload()
+  await (await showAssistant(page)).getByRole('button', { name: /打开对话：/ }).first().click()
   await page.getByRole('button', { name: '在正文中查看', exact: true }).click()
   await expect(page.locator('[data-change-id="0"]')).toHaveAttribute('data-phase', 'plain')
   await expect(page.locator('.proposalReview .diffBefore')).toHaveCount(0)
@@ -107,6 +115,7 @@ test('selected references and retrieved edit targets stay independent across con
     { data: { content: '林舟游到了对岸。但人物设定说他不会游泳。', expectedVersion: 1 } })
   await page.goto(`/projects/${projectId}/chapters/${chapterId}`)
   await expect(page.getByRole('combobox', { name: '本轮任务' })).toHaveCount(0)
+  await openChat(page, null)
   await page.getByRole('textbox', { name: '对话消息' }).fill(`E2E_SEARCH_EDIT TARGET=${other.id} 检查另一章并修改。`)
   await page.getByRole('button', { name: '发送', exact: true }).click()
   await expect(page.getByRole('button', { name: '在正文中查看', exact: true })).toBeVisible()
@@ -117,8 +126,9 @@ test('selected references and retrieved edit targets stay independent across con
   expect(first.taskType).toBe('ASSISTANT')
   await expect(page.locator('.messageProposal')).toContainText('另一章')
   await page.getByRole('button', { name: '在正文中查看', exact: true }).click()
-  await expect(page.locator('.editorHeader h1')).toHaveText('另一章')
+  await expect(page.locator('.editorHeader h1:visible')).toHaveText('另一章')
 
+  await (await showAssistant(page)).getByRole('button', { name: /打开对话：/ }).first().click()
   await page.getByRole('button', { name: '移除章节参考' }).click()
   await page.getByRole('textbox', { name: '对话消息' }).fill('E2E_SEARCH_EDIT 按需查阅，检查并修改游泳矛盾。')
   await page.getByRole('button', { name: '发送', exact: true }).click()
@@ -136,6 +146,7 @@ test('selected references and retrieved edit targets stay independent across con
 test('browser cancellation reaches a terminal state without a proposal', async ({ page, request }) => {
   await page.goto(`/projects/${projectId}/chapters/${chapterId}`)
   await expect(page.locator('.editor')).toHaveValue(/林舟游到了对岸/)
+  await openChat(page, null)
   await page.getByRole('textbox', { name: '对话消息' }).fill('E2E_BLOCK 等待取消。')
   await page.getByRole('button', { name: '发送', exact: true }).click()
   await expect(page.getByRole('button', { name: '停止', exact: true })).toBeVisible()
@@ -216,6 +227,7 @@ test('SSE rejects the 21st subscription and releases capacity after completion',
 
 test('reconnection does not let a delayed running snapshot replace the terminal result', async ({ page, request }) => {
   await page.goto(`/projects/${projectId}/chapters/${chapterId}`)
+  await openChat(page, null)
   await page.getByRole('textbox', { name: '对话消息' }).fill('E2E_SLOW 检查目标章节。')
   await page.getByRole('button', { name: '发送', exact: true }).click()
   await expect(page.getByRole('button', { name: '停止', exact: true })).toBeVisible()

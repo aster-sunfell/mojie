@@ -4,7 +4,8 @@
   --color-surface: #fff;
   --color-border: #e5e8df;
   --color-primary: #245b50;
-  --color-primary-hover: #17463d;
+  --color-primary-hover: #32695d;
+  --color-hover-surface: #e3ece5;
   --color-danger: #a84e43;
   --font-sans: 'DM Sans', system-ui, sans-serif;
   --font-heading: 'Noto Serif SC', serif;

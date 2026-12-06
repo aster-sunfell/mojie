@@ -1,0 +1,172 @@
+.workspace.tabWorkspace {
+  --directory-width: clamp(168px, 16vw, 220px);
+  --rail-width: 48px;
+  --tool-width: clamp(240px, 22vw, 330px);
+  --panel-motion: 200ms cubic-bezier(.2, .75, .25, 1);
+  display: grid;
+  position: relative;
+  grid-template-columns: var(--directory-width) minmax(0, 1fr) 0px var(--rail-width);
+  transition: grid-template-columns var(--panel-motion);
+  background: var(--color-surface);
+}
+.tabWorkspace[data-tool-open="true"] {
+  grid-template-columns: var(--directory-width) minmax(0, 1fr) var(--tool-width) var(--rail-width);
+}
+.workTabBar, .toolPanelHeading {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 46px;
+  background: #f7f8f5;
+  border-bottom: 1px solid var(--color-border);
+}
+.workTabs {
+  display: flex;
+  align-self: stretch;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.workTab {
+  display: flex;
+  align-items: center;
+  padding-right: 5px;
+  border-right: 1px solid var(--color-border);
+}
+.workTab[data-current='true'] {
+  background: var(--color-surface);
+  box-shadow: inset 0 2px var(--color-primary);
+}
+.workTab button, .workRail button, .workTabBar .railButton, .toolItem {
+  background: transparent;
+  color: #53675d;
+}
+.workTab button:hover:not(:disabled), .workRail button:hover, .workTabBar .railButton:hover, .toolItem:hover {
+  background: var(--color-hover-surface);
+}
+.workTab button[role='tab'] {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 100%;
+  max-width: 200px;
+  border-radius: 0;
+  padding: 0 8px 0 14px;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 500;
+}
+.workTab svg, .toolItem svg { flex: none; }
+.workTab span, .toolItem span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.workTab [aria-selected='true'] { color: var(--color-primary); }
+.workTab .tabClose { display: grid; place-items: center; padding: 3px; width: 23px; height: 23px; }
+.workTab i { font-style: normal; color: var(--color-primary); }
+.workTabPanel, .workTabPanel > .chapterPane, .workTabPanel > .conversationPanel, .settingTab {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+}
+.workTabPanel[hidden] { display: none; }
+.settingTab { flex-direction: column; }
+.settingTab .settingsBody { grid-template-columns: minmax(0, 1fr); }
+.settingTab .settingsDetailPane { display: flex; }
+.settingTab .settingContent { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.9; }
+.settingTab .settingsFeedback, .settingTab .settingsReadOnly { padding: 10px 24px; }
+.proposalInboxPage { flex: 1; min-width: 0; overflow-y: auto; padding: clamp(18px, 4vw, 48px) max(18px, calc((100% - 760px) / 2)); }
+.workToolSlot {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms ease-out;
+}
+.tabWorkspace[data-tool-open="true"] .workToolSlot { opacity: 1; pointer-events: auto; }
+.workToolPanel {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--tool-width);
+  animation: tool-content-in 140ms ease-out;
+}
+@keyframes tool-content-in { from { opacity: .45; } to { opacity: 1; } }
+.workRail, .workToolPanel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  border-left: 1px solid var(--color-border);
+  background: #f8faf7;
+}
+.workRail { position: relative; z-index: 5; align-items: center; gap: 6px; padding-top: 6px; }
+.railButton { display: grid; place-items: center; width: 36px; height: 36px; flex: none; padding: 0; }
+.workRail .railButton[aria-expanded='true'] { background: #dfeae2; color: var(--color-primary); }
+.railButton svg { transition: transform 140ms ease-out; }
+.railButton:active svg { transform: scale(.9); }
+.workRail .railButton { position: relative; }
+.workRail .railButton::before {
+  content: '';
+  position: absolute;
+  inset: 9px auto 9px 0;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--color-primary);
+  transform: scaleY(0);
+  transition: transform 160ms ease-out;
+}
+.workRail .railButton[aria-expanded='true']::before { transform: scaleY(1); }
+.workToolPanel .settingsNavigation { flex: 1; border: 0; }
+.toolPanelHeading { justify-content: space-between; padding: 0 14px; }
+.toolPanelHeading h2 { margin: 0; font: 600 14px var(--font-sans); }
+.toolSearch { display: flex; align-items: center; gap: 8px; margin: 12px; padding-left: 9px; border: 1px solid var(--color-border); border-radius: 6px; background: white; color: #65796d; }
+.toolSearch input { width: 100%; min-width: 0; border: 0; padding: 7px 6px; background: transparent; }
+.toolRows { padding: 0 6px; overflow: auto; flex: 1; }
+.toolRow { display: flex; align-items: center; min-width: 0; margin-bottom: 2px; }
+.toolItem { flex: 1; min-width: 0; padding: 9px 8px; display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 450; text-align: left; }
+.toolItem[aria-current='true'] { background: #e5eee7; color: var(--color-primary); }
+.toolItem time, .toolRunning { flex: none; margin-left: auto; color: #627368; font-size: 11px; }
+.toolRunning { display: grid; animation: assistant-spin 1.1s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .toolRunning { animation: none; } }
+.toolRow .rowRename { width: 24px; height: 26px; opacity: 0; }
+.toolRow:hover .rowRename, .toolRow:focus-within .rowRename { opacity: 1; }
+@media (hover: none) { .toolRow .rowRename { opacity: 1; } }
+.toolRename { display: flex; align-items: center; gap: 4px; }
+.toolRename input { min-width: 0; width: 100%; }
+.toolRename button { padding: 5px; flex: none; }
+.toolEmpty { padding: 8px; font-size: 13px; color: #627368; }
+.workToolPanel .toolInbox { align-self: stretch; border-radius: 0; border-top: 1px solid var(--color-border); padding: 12px; }
+@media (max-width: 960px) {
+  .workspace.tabWorkspace, .workspace.tabWorkspace[data-tool-open="true"] {
+    grid-template-columns: var(--directory-width) minmax(0, 1fr) var(--rail-width);
+    transition: none;
+  }
+  .workToolSlot {
+    position: absolute;
+    z-index: 4;
+    inset: 0 var(--rail-width) 0 auto;
+    width: min(300px, calc(100% - var(--rail-width)));
+    transform: translateX(100%);
+    transition: transform var(--panel-motion), opacity 160ms ease-out;
+  }
+  .tabWorkspace[data-tool-open="true"] .workToolSlot {
+    transform: translateX(0);
+    box-shadow: -8px 0 24px #24392a14;
+  }
+  .workToolPanel { width: 100%; }
+}
+@media (max-width: 640px) {
+  .workspace.tabWorkspace, .workspace.tabWorkspace[data-tool-open="true"] {
+    --rail-width: 42px;
+    grid-template-columns: minmax(0, 1fr) var(--rail-width);
+  }
+  .workTab button[role='tab'] { max-width: 148px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workspace.tabWorkspace, .workToolSlot, .railButton svg, .workRail .railButton::before { transition: none; }
+  .workToolPanel { animation: none; }
+}

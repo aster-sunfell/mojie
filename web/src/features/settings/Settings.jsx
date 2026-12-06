@@ -1,25 +1,19 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { Icon } from '../../shared/ui/Icon.jsx'
 import { api, readableError } from '../../shared/api/client.js'
 import { Dialog } from '../../shared/ui/Dialog.jsx'
 import { ScrollArea } from '../../shared/ui/ScrollArea.jsx'
-import { Icon } from '../../shared/ui/Icon.jsx'
+import { SettingList, types } from './SettingList.jsx'
 import { SettingProposalFields } from './SettingProposalFields.jsx'
 
-const types = { CHARACTER: '人物', WORLD: '世界观', RULE: '写作约束' }
 const emptyForm = () => ({ type: 'CHARACTER', title: '', content: '' })
 const fields = item => ({ type: item.type, title: item.title, content: item.content })
 
-export function Settings({ projectId, disabled = false, proposalId = null, onProposalChange, onClose }) {
-  const [items, setItems] = useState([])
-  const [cursor, setCursor] = useState(null)
+export function Settings({ projectId, disabled = false, proposalId = null, onProposalChange, onClose, tab = false, itemId, creatingNew = false, active = true, onChanged, mountKey, onInfo }) {
   const [selected, setSelected] = useState(null)
-  const [mode, setMode] = useState('view')
+  const [mode, setMode] = useState(creatingNew ? 'new' : 'view')
   const [form, setForm] = useState(emptyForm)
-  const [keyword, setKeyword] = useState('')
-  const [type, setType] = useState('')
-  const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
-  const [listError, setListError] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [mobileDetail, setMobileDetail] = useState(false)
@@ -29,18 +23,16 @@ export function Settings({ projectId, disabled = false, proposalId = null, onPro
   const [proposalLoading, setProposalLoading] = useState(Boolean(proposalId))
   const [proposalRetry, setProposalRetry] = useState(0)
   const historyRequest = useRef(0)
-  const query = useRef({ keyword, type })
-  const requestNumber = useRef(0)
   const pending = useRef(false)
   const formRef = useRef(null)
   const fieldId = useId()
-  query.current = { keyword, type }
   const creating = proposal?.operation === 'CREATE'
   const baseline = mode === 'review' && creating
     ? { type: proposal.proposedType, title: proposal.proposedTitle, content: proposal.proposedContent }
     : ['edit', 'review'].includes(mode) && selected ? fields(selected) : emptyForm()
   const dirty = mode !== 'view' && (Object.keys(baseline).some(key => form[key] !== baseline[key]) || mode === 'review' && Object.keys(choices).length > 0)
   const locked = disabled || busy || proposalLoading
+  useEffect(() => { onInfo?.(mountKey, selected?.title, busy || proposalLoading, dirty) }, [mountKey, onInfo, selected?.title, busy, proposalLoading, dirty])
   const canSave = dirty || mode === 'review' && creating
   const conflicted = proposal && !creating && (proposal.status === 'CONFLICTED' || proposal.baseVersion !== selected?.version)
 
@@ -67,36 +59,20 @@ export function Settings({ projectId, disabled = false, proposalId = null, onPro
     return () => { disposed = true }
   }, [projectId, proposalId, proposalRetry])
 
-  const load = useCallback(async (after = null) => {
-    const request = ++requestNumber.current
-    const params = new URLSearchParams({ limit: '50' })
-    if (query.current.keyword) params.set('keyword', query.current.keyword)
-    if (query.current.type) params.set('type', query.current.type)
-    if (after) params.set('cursor', after)
-    setLoading(true)
-    try {
-      const page = await api(`/projects/${projectId}/settings?${params}`)
-      if (request !== requestNumber.current) return
-      setItems(current => after
-        ? [...new Map([...current, ...page.items].map(item => [item.id, item])).values()]
-        : page.items)
-      setCursor(page.nextCursor)
-      setListError('')
-    } catch (failure) {
-      if (request === requestNumber.current) setListError(readableError(failure))
-    } finally {
-      if (request === requestNumber.current) setLoading(false)
-    }
-  }, [projectId])
-
+  const [revision, setRevision] = useState(0)
+  const selectFirst = useCallback(item => {
+    if (!selected && mode === 'view') setSelected(item)
+  }, [selected, mode])
   useEffect(() => {
-    setItems([]); setCursor(null)
-    load()
-    return () => { requestNumber.current++ }
-  }, [load, keyword, type])
-  useEffect(() => {
-    if (!selected && mode === 'view' && items.length) setSelected(items[0])
-  }, [items, selected, mode])
+    if (!tab || !itemId || proposalId) return
+    let alive = true
+    api(`/settings/${itemId}`).then(item => {
+      if (item.projectId && item.projectId !== projectId) throw new Error('这项设定不属于当前作品。')
+      if (alive) setSelected(item)
+    })
+      .catch(e => { if (alive) setError(readableError(e)) })
+    return () => { alive = false }
+  }, [tab, itemId, proposalId, projectId])
   useEffect(() => {
     setHistory(null); historyRequest.current++
     return () => { historyRequest.current++ }
@@ -110,6 +86,7 @@ export function Settings({ projectId, disabled = false, proposalId = null, onPro
     return () => window.removeEventListener('beforeunload', check)
   }, [dirty])
   useEffect(() => {
+    if (!active) return
     const key = event => {
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 's') return
       event.preventDefault(); event.stopImmediatePropagation()
@@ -117,7 +94,7 @@ export function Settings({ projectId, disabled = false, proposalId = null, onPro
     }
     window.addEventListener('keydown', key, true)
     return () => window.removeEventListener('keydown', key, true)
-  }, [mode, locked, canSave])
+  }, [mode, locked, canSave, active])
 
   function canDiscard() {
     return !pending.current && (!dirty || window.confirm('设定修改尚未保存，确定放弃修改？'))
@@ -143,6 +120,7 @@ export function Settings({ projectId, disabled = false, proposalId = null, onPro
   }
   function cancelEdit() {
     if (!canDiscard()) return
+    if (tab && (creatingNew || proposalId)) { onClose(); return }
     setMode('view'); setError(''); setNotice('')
     setProposal(null); setChoices({})
   }
@@ -167,7 +145,7 @@ export function Settings({ projectId, disabled = false, proposalId = null, onPro
         : await api(`/projects/${projectId}/settings`, 'POST', form)
       setSelected(value); setMode('view'); setNotice('设定已保存')
       setChoices({}); setProposal(null); setHistory(null)
-      await load()
+      setRevision(v => v + 1); onChanged?.(value)
     } catch (failure) {
       setError(readableError(failure))
       if (mode === 'review' && failure.status === 409) {
@@ -199,48 +177,20 @@ export function Settings({ projectId, disabled = false, proposalId = null, onPro
     pending.current = true; setBusy(true); setError(''); setNotice('')
     try {
       await api(`/settings/${selected.id}`, 'DELETE')
-      setItems(current => current.filter(item => item.id !== selected.id))
+      if (tab) { onChanged?.(null); onClose(); return }
       setSelected(null); setMode('view'); setMobileDetail(false)
-      await load()
+      setRevision(v => v + 1)
     } catch (failure) { setError(readableError(failure)) }
     finally { pending.current = false; setBusy(false) }
   }
 
-  return <Dialog title="作品设定" size="wide" showClose closeLabel="关闭作品设定"
-    className="settingsDialog" busy={busy} onCancel={close}>
+  const body = <>
     {disabled && <p className="settingsReadOnly" role="status">任务运行期间可查看设定，暂不可修改。</p>}
     <div className={`settingsBody${mobileDetail ? ' settingsShowDetail' : ''}`}>
-      <section className="settingsNavigation" aria-label="设定导航">
-        <div className="settingsFilters">
-          <label className="settingsSearch">
-            <Icon name="search" size={17} />
-            <input data-autofocus aria-label="搜索设定" value={keyword}
-              onChange={event => setKeyword(event.target.value)} placeholder="筛选标题或正文" />
-          </label>
-          <select aria-label="设定类型筛选" value={type} onChange={event => setType(event.target.value)}>
-            <option value="">全部类型</option>
-            {Object.entries(types).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
-        </div>
-        <ScrollArea className="settingList" orientation="vertical" aria-label="设定列表" aria-busy={loading}>
-          {listError && <p className="error" role="alert">{listError}<button className="link" onClick={() => load()}>重试</button></p>}
-          {items.map(item => <button type="button" key={item.id} className="settingListItem"
-            aria-label={`${types[item.type]}：${item.title}`}
-            aria-current={mode !== 'new' && selected?.id === item.id ? 'true' : undefined} disabled={busy || proposalLoading} onClick={() => select(item)}>
-            <small>{types[item.type]}</small><strong>{item.title}</strong><span>{item.content}</span>
-          </button>)}
-          {loading && <p className="settingsListHint" role="status">加载设定中…</p>}
-          {!loading && !listError && items.length === 0 && <p className="settingsListHint">
-            {keyword || type ? '没有匹配的设定' : '暂无设定，添加人物、世界观或写作约束。'}
-          </p>}
-          {cursor && <button className="secondary settingsLoadMore" disabled={loading || busy} onClick={() => load(cursor)}>加载更多设定</button>}
-        </ScrollArea>
-        <div className="settingsNavigationFooter">
-          <button className="settingsAdd" disabled={locked} onClick={add}><Icon name="plus" size={17} />新增设定</button>
-        </div>
-      </section>
+      {!tab && <SettingList projectId={projectId} revision={revision} selectedId={mode !== 'new' && selected?.id}
+        onSelect={select} onAdd={add} onLoaded={selectFirst} disabled={locked} busy={busy || proposalLoading} />}
       <section className="settingsDetailPane" aria-label="设定详情">
-        <button type="button" className="link settingsBack" disabled={busy} onClick={back}>← 返回设定列表</button>
+        {!tab && <button type="button" className="link settingsBack" disabled={busy} onClick={back}>← 返回设定列表</button>}
         {error && <p className="error settingsFeedback" role="alert">{error}</p>}
         {notice && <p className="success settingsFeedback" role="status">{notice}</p>}
         {proposalLoading && <p className="settingsFeedback" role="status">正在加载设定建议…</p>}
@@ -264,7 +214,7 @@ export function Settings({ projectId, disabled = false, proposalId = null, onPro
             <button className="secondary" disabled={locked} onClick={edit}>编辑设定</button>
           </div>
         </> : <div className="settingsEmptyDetail"><Icon name="book" size={32} />
-          <h3>选择或新建设定</h3><p>从左侧选择设定，或新增人物、世界观与写作约束。</p>
+          <h3>选择或新建设定</h3><p>从设定列表选择一项，或新增人物、世界观与写作约束。</p>
         </div> : <form ref={formRef} onSubmit={save} className="settingForm" aria-label={mode === 'review' ? '审阅设定修改' : mode === 'edit' ? '编辑设定' : '新增设定'}>
           <ScrollArea className="settingFields" orientation="vertical">
             {mode === 'review' && proposal && !creating && <SettingProposalFields proposal={proposal} form={form} choices={choices}
@@ -295,5 +245,7 @@ export function Settings({ projectId, disabled = false, proposalId = null, onPro
         </form>}
       </section>
     </div>
-  </Dialog>
+  </>
+  return tab ? <section className="settingTab">{body}</section> : <Dialog title="作品设定" size="wide" showClose closeLabel="关闭作品设定"
+    className="settingsDialog" busy={busy} onCancel={close}>{body}</Dialog>
 }

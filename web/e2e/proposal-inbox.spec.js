@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { mockWorkspace } from './fixtures/workspace.mjs'
+import { mockWorkspace, showAssistant } from './fixtures/workspace.mjs'
 
 async function mockInbox(page) {
   const state = await mockWorkspace(page, { history: false })
@@ -33,11 +33,12 @@ for (const width of [1280, 390]) {
     const messages = []
     page.on('request', request => { if (request.url().includes('/conversations/archive/messages')) messages.push(request.url()) })
     await page.goto('/projects/p/chapters/c')
+    await showAssistant(page)
     const entry = page.getByRole('button', { name: '待处理建议 3' })
     await expect(entry).toBeVisible()
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await entry.click()
-    const dialog = page.getByRole('dialog', { name: '待处理建议' })
+    const dialog = page.getByRole('region', { name: '待处理建议' })
     await expect(dialog).toContainText('待处理 2 份 · 需核对 1 份')
     await expect(dialog.getByRole('heading', { name: /章节 · 第二章/ })).toBeVisible()
     await expect(dialog).toContainText('剩余 2 处修改')
@@ -52,10 +53,9 @@ for (const width of [1280, 390]) {
     const turn = page.locator('[data-run-id="old-run"]')
     await expect(turn).toContainText('旧对话提出了章节修改')
     await expect(turn).toBeFocused()
-    await expect(entry).toHaveText('待处理建议3')
-    await page.getByRole('button', { name: '历史对话' }).click()
-    const history = page.getByRole('dialog', { name: '历史对话' })
-    await expect(history).toContainText('2 份建议待处理 · 1 份需核对')
-    await history.getByRole('button', { name: '关闭' }).click()
+    const history = await showAssistant(page)
+    await expect(entry).toBeVisible()
+    await expect(history.getByRole('button', { name: '打开对话：很早的情节检查' })).toBeVisible()
+    await expect(history).not.toContainText('份建议待处理')
   })
 }

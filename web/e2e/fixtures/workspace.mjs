@@ -66,3 +66,18 @@ export async function mockWorkspace(page, { history = true,
   })
   return { writes, saves, cancelled, creates, chapters, conversations, runs, messages }
 }
+
+export async function showAssistant(page) {
+  const button = page.getByRole('button', { name: '写作助手', exact: true })
+  if (await button.getAttribute('aria-expanded') !== 'true') await button.click()
+  return page.getByRole('complementary', { name: '对话导航' })
+}
+
+export async function openChat(page, title = '雨夜章节讨论') {
+  if (title) {
+    const tab = page.getByRole('tab', { name: title, exact: true })
+    if (await tab.count()) return tab.click()
+  }
+  const sidebar = await showAssistant(page)
+  await sidebar.getByRole('button', { name: title ? '打开对话：' + title : '新对话', exact: true }).click()
+}

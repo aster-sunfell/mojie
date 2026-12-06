@@ -6,7 +6,7 @@ import { proposalStatusName } from '../proposals/Proposal.jsx'
 
 const taskNames = { CHAPTER_REVIEW: '审阅本章', CHAPTER_EDIT: '修改本章' }
 
-export function ConversationTurn({ message, reply, run, chapterNames, review, proposalStatuses, onOpenProposal, onSource, onRetry, canRetry, connection, cancelRequested }) {
+export function ConversationTurn({ message, reply, run, chapterNames, reviewInfo, proposalStatuses, onOpenProposal, onSource, onRetry, canRetry, connection, cancelRequested }) {
   const [resources, setResources] = useState(null), [resourceError, setResourceError] = useState('')
   const [retryResources, setRetryResources] = useState(0)
   const resourceVersion = run?.steps?.map(step => `${step.toolExecutionId}:${step.status}`).join(',')
@@ -46,7 +46,7 @@ export function ConversationTurn({ message, reply, run, chapterNames, review, pr
       {canRetry && <button className="link" onClick={() => onRetry(message)}>重试本轮</button>}
       {run?.errorDetail && <p className="error">{readableError({ code: run.errorCode, message: run.errorDetail })}</p>}</div>}
     {run?.status === 'SUCCEEDED' && proposals.map(proposal => <ProposalCard key={proposal.proposalId}
-      proposal={{ ...run, ...proposal }} chapterNames={chapterNames} review={review}
+      proposal={{ ...run, ...proposal }} chapterNames={chapterNames} review={reviewInfo?.[proposal.proposalId]}
       statusOverride={proposalStatuses?.[proposal.proposalId]} onOpenProposal={onOpenProposal} />)}
     {run?.sources?.length > 0 && <details className="messageSources"><summary>查阅来源 · {run.sources.length} 条</summary>
       <div className="sources">{run.sources.map(source => <button key={source.id} onClick={() => onSource(source, run)}>
@@ -72,16 +72,15 @@ function ProposalCard({ proposal, chapterNames, review, statusOverride, onOpenPr
   }, [proposal.proposalId])
   const creating = proposal.operation === 'CREATE'
   const setting = proposal.targetType === 'SETTING'
-  const selected = review?.id === proposal.proposalId
   const title = setting ? `设定 · ${proposal.targetTitle || '目标设定'}`
     : chapterNames[proposal.targetChapterId] || proposal.targetTitle || '目标章节'
-  const state = statusOverride || (selected ? review.proposal?.status : null) || status
+  const state = statusOverride || status
   return <div className="messageProposal">
     <div><strong>{title} · {creating ? setting ? '新建设定建议' : '新建章节建议' : '修改建议'}</strong>
       {state && <small>{state === 'UNKNOWN' ? '状态暂不可用' : proposalStatusName(state)}</small>}
-      {selected && review.proposal && <small>共 {review.items.length} 处修改 · {review.items.filter(item => item.status === 'PENDING').length} 处待处理</small>}
+      {review && <small>共 {review.total} 处修改 · {review.remaining} 处待处理</small>}
     </div>
     <button className="secondary" onClick={() => onOpenProposal(proposal)}>
-      {setting ? '在设定中查看' : creating ? '审阅新章节' : selected ? '定位正文修改' : '在正文中查看'}</button>
+      {setting ? '在设定中查看' : creating ? '审阅新章节' : '在正文中查看'}</button>
   </div>
 }
