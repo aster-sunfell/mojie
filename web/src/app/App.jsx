@@ -12,7 +12,6 @@ export default function App() {
   const originView = settingsOpen ? (settingsFrom && lastView.current === settingsFrom.index ? settingsFrom.path : null) : path
   const parts = originView?.split(/[?#]/)[0].split('/') || []
   const projectId = parts[1] === 'projects' ? parts[2] : null
-  const chapterId = parts[3] === 'chapters' ? parts[4] : null
 
   useLayoutEffect(() => {
     if (settingsOpen) {
@@ -34,8 +33,8 @@ export default function App() {
   return <>
     {originView && <div hidden={settingsOpen}>
       {projectId
-        ? <Workspace key={projectId} projectId={projectId} selectedChapterId={chapterId} navigate={navigate}
-          onSettings={navigate} applicationSettingsOpen={settingsOpen} skillRevision={skillRevision} />
+        ? <Workspace key={projectId} projectId={projectId} path={originView} leaveGuard={leaveGuard} navigate={navigate}
+          applicationSettingsOpen={settingsOpen} skillRevision={skillRevision} />
         : <ProjectHome open={(id, proposals) => navigate(`/projects/${id}${proposals ? '?proposals=pending' : ''}`)} onSettings={navigate} />}
     </div>}
     {settingsOpen && <AppSettings key={path.split(/[?#]/)[0]} path={path} previousPath={previousPath} navigate={navigate} leaveGuard={leaveGuard}

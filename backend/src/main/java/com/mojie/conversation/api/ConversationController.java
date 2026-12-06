@@ -24,8 +24,10 @@ public final class ConversationController {
   public Object list(
       @PathVariable String id,
       @RequestParam(required = false) String cursor,
-      @RequestParam(defaultValue = "20") int limit) {
-    return service.page(id, cursor, limit);
+      @RequestParam(defaultValue = "20") int limit,
+      @RequestParam(required = false) String keyword,
+      @RequestParam(defaultValue = "false") boolean recent) {
+    return service.page(id, cursor, limit, keyword, recent);
   }
 
   @GetMapping("/conversations/{id}")

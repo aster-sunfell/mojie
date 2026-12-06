@@ -1,88 +1,116 @@
-import React, { useEffect, useId, useRef, useState } from 'react'
-import { Dialog } from '../../shared/ui/Dialog.jsx'
+import React, { useEffect, useRef, useState } from 'react'
+import { api, readableError } from '../../shared/api/client.js'
 import { Icon } from '../../shared/ui/Icon.jsx'
-import { ScrollArea } from '../../shared/ui/ScrollArea.jsx'
-import { Tooltip } from '../../shared/ui/Tooltip.jsx'
 
-const dateFormat = new Intl.DateTimeFormat('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-function updatedTime(item) {
-  const date = new Date(item.updatedAt || item.createdAt)
-  return Number.isNaN(date.getTime()) ? '' : dateFormat.format(date)
+function activityTime(value) {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  const today = new Date(), yesterday = new Date()
+  yesterday.setDate(today.getDate() - 1)
+  if (date.toDateString() === today.toDateString()) return date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+  if (date.toDateString() === yesterday.toDateString()) return '昨天'
+  return date.toLocaleDateString('zh-CN')
 }
 
-export function ConversationHistory({ chat, onSelect, onClose }) {
-  const [menuId, setMenuId] = useState(null), [editingId, setEditingId] = useState(null)
-  const [title, setTitle] = useState(''), [validation, setValidation] = useState('')
-  const menu = useRef(null), panelId = useId()
+export function ConversationHistory({ projectId, selectedId, revision, onSelect, onNew, onRename }) {
+  const [items, setItems] = useState([]), [keyword, setKeyword] = useState('')
+  const [error, setError] = useState(''), [loading, setLoading] = useState(true)
+  const [retry, setRetry] = useState(0), [editing, setEditing] = useState(null)
+  const [title, setTitle] = useState(''), [saving, setSaving] = useState(false)
+  const [cursor, setCursor] = useState(null)
+  const [query, setQuery] = useState('')
+  const generation = useRef(0)
+  const paging = useRef(false)
   useEffect(() => {
-    if (!menuId) return
-    const dismiss = event => { if (!menu.current?.contains(event.target)) setMenuId(null) }
-    const escape = event => {
-      if (event.key === 'Escape') { event.stopPropagation(); menu.current?.querySelector('button')?.focus(); setMenuId(null) }
-    }
-    document.addEventListener('pointerdown', dismiss)
-    document.addEventListener('keydown', escape)
-    return () => {
-      document.removeEventListener('pointerdown', dismiss)
-      document.removeEventListener('keydown', escape)
-    }
-  }, [menuId])
-  async function rename(event, item) {
-    event.preventDefault()
-    const next = title.trim()
-    if (!next || [...next].length > 100) { setValidation('请输入 1–100 字的对话标题。'); return }
-    if (await chat.patchConversation(item, { title: next })) { setEditingId(null); setValidation('') }
+    const timer = setTimeout(() => setQuery(keyword.trim()), 180)
+    return () => clearTimeout(timer)
+  }, [keyword])
+  function fetchPage(after) {
+    const params = new URLSearchParams({ limit: '50', recent: 'true' })
+    if (query) params.set('keyword', query)
+    if (after) params.set('cursor', after)
+    return api(`/projects/${projectId}/conversations?${params}`)
   }
-  const error = validation || chat.listError || chat.error
-  return <Dialog title="历史对话" onCancel={onClose} busy={chat.busy} showClose className="conversationHistoryDialog">
-    <div className="conversationHistory">
-      {error && <div className="conversationHistoryError"><p className="error" role="alert">{error}</p>
-        {chat.listError && <button className="link" disabled={chat.listLoading} onClick={() => chat.loadList().catch(() => {})}>重试加载</button>}
-      </div>}
-      <ScrollArea className="conversationHistoryList" id={panelId} role="region" aria-label="历史对话列表"
-        aria-busy={chat.listLoading}>
-        {chat.items.map(record => {
-          const item = record.id === chat.id && chat.conversation ? { ...record, ...chat.conversation,
-            pendingProposalCount: record.pendingProposalCount, conflictedProposalCount: record.conflictedProposalCount } : record
-          const current = item.id === chat.id, blocked = chat.busy || Boolean(item.activeRunId)
-          const updated = updatedTime(item)
-          return <div className={`conversationHistoryRow ${current ? 'current' : ''}`} key={item.id}>
-            {editingId === item.id ? <form className="conversationHistoryRename" onSubmit={event => rename(event, item)}>
-              <label htmlFor={`${panelId}-title`}>对话标题</label>
-              <input id={`${panelId}-title`} autoFocus value={title} disabled={blocked}
-                onChange={event => { setTitle(event.target.value); setValidation('') }}
-                onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); setEditingId(null); setValidation('') } }} />
-              <div className="conversationHistoryRenameActions"><button type="button" className="secondary" disabled={chat.busy}
-                onClick={() => { setEditingId(null); setValidation('') }}>取消</button>
-                <button type="submit" disabled={blocked || !title.trim()}>保存</button></div>
-            </form> : <>
-              <button className="conversationHistorySelect" data-conversation-id={item.id} aria-label={`打开对话：${item.title}`} aria-current={current ? 'true' : undefined}
-                disabled={chat.busy} onClick={() => onSelect(item.id)}>
-                <span className="conversationHistoryTitle">{item.title}</span>
-                <span className="conversationHistoryMeta">{updated && <time dateTime={item.updatedAt || item.createdAt}>更新于 {updated}</time>}
-                  {current && <span>当前对话</span>}{item.activeRunId && <span>执行中</span>}</span>
-                {(item.pendingProposalCount > 0 || item.conflictedProposalCount > 0) && <span className="conversationPendingBadge">
-                  {item.pendingProposalCount > 0 && `${item.pendingProposalCount} 份建议待处理`}
-                  {item.pendingProposalCount > 0 && item.conflictedProposalCount > 0 && ' · '}
-                  {item.conflictedProposalCount > 0 && `${item.conflictedProposalCount} 份需核对`}
-                </span>}
-              </button>
-              <div className="conversationHistoryRowActions" ref={menuId === item.id ? menu : undefined}>
-                <Tooltip label="更多操作"><button className="assistantIconButton" aria-label={`更多操作：${item.title}`}
-                  aria-expanded={menuId === item.id} aria-controls={menuId === item.id ? `${panelId}-actions` : undefined}
-                  disabled={blocked} onClick={() => setMenuId(value => value === item.id ? null : item.id)}><Icon name="more" /></button></Tooltip>
-                {menuId === item.id && <div className="conversationHistoryOperations" id={`${panelId}-actions`}>
-                  <button onClick={() => { setMenuId(null); setEditingId(item.id); setTitle(item.title); setValidation('') }}>重命名</button>
-                </div>}
-              </div>
-            </>}
-          </div>
-        })}
-        {!chat.listLoading && !chat.listError && !chat.items.length && <p className="conversationHistoryEmpty">暂无历史对话，发送第一条消息即可开始。</p>}
-        {chat.listLoading && <p className="conversationHistoryEmpty" role="status">正在加载对话…</p>}
-      </ScrollArea>
-      {chat.cursor && <button className="link conversationHistoryLoadMore" disabled={chat.listLoading || chat.busy}
-        onClick={() => chat.loadList(chat.cursor).catch(() => {})}>加载更多对话</button>}
+  useEffect(() => {
+    let alive = true, timer
+    ++generation.current
+    paging.current = false
+    setCursor(null); setLoading(true)
+    async function refresh(first) {
+      try {
+        const page = await fetchPage()
+        if (!alive) return
+        if (first) {
+          setItems(page.items); setCursor(page.nextCursor)
+        } else {
+          const refreshed = new Set(page.items.map(row => row.id))
+          setItems(old => [...page.items, ...old.filter(row => !refreshed.has(row.id))])
+        }
+        setError('')
+      } catch (e) { if (alive) setError(readableError(e)) }
+      finally {
+        if (alive) {
+          setLoading(false)
+          timer = setTimeout(() => refresh(false), 5000)
+        }
+      }
+    }
+    refresh(true)
+    return () => { alive = false; generation.current++; clearTimeout(timer) }
+  }, [projectId, query, revision, retry])
+  async function more() {
+    if (!cursor || paging.current) return
+    const token = generation.current
+    paging.current = true; setLoading(true)
+    try {
+      const page = await fetchPage(cursor)
+      if (token !== generation.current) return
+      setItems(old => [...new Map([...old, ...page.items].map(row => [row.id, row])).values()])
+      setCursor(page.nextCursor); setError('')
+    } catch (e) { if (token === generation.current) setError(readableError(e)) }
+    finally { if (token === generation.current) { paging.current = false; setLoading(false) } }
+  }
+  async function rename(event) {
+    event.preventDefault()
+    if (saving || !title.trim()) return
+    setSaving(true)
+    try {
+      await api(`/conversations/${editing.id}`, 'PATCH', { title: title.trim(), expectedVersion: (items.find(item => item.id === editing.id) || editing).version })
+      onRename(editing.id, title.trim()); setEditing(null); setRetry(n => n + 1)
+    } catch (e) {
+      if (e.code === 'CONVERSATION_VERSION_CONFLICT') {
+        try {
+          const fresh = await api(`/conversations/${editing.id}`)
+          setItems(old => old.map(item => item.id === fresh.id ? fresh : item))
+        } catch { /* The list will refresh on the next poll. */ }
+      }
+      setError(readableError(e))
+    }
+    finally { setSaving(false) }
+  }
+  const shown = items.filter(item => item.title.toLocaleLowerCase().includes(keyword.trim().toLocaleLowerCase()))
+  return <>
+    <header className="toolPanelHeading"><h2>写作助手</h2><button className="assistantIconButton" aria-label="新对话" title="新对话" onClick={onNew}><Icon name="plus" /></button></header>
+    <label className="toolSearch"><Icon name="search" size={16} /><input type="search" aria-label="搜索对话" placeholder="搜索对话" value={keyword} onChange={e => setKeyword(e.target.value)} /></label>
+    {error && <p className="error" role="alert">{error} <button className="link" onClick={() => setRetry(n => n + 1)}>重试加载</button></p>}
+    <div className="toolRows" aria-label="对话列表">
+      {shown.map(item => <div className="toolRow" key={item.id}>
+        {editing?.id === item.id ? <form onSubmit={rename} className="toolRename">
+          <input autoFocus aria-label="对话标题" maxLength={100} value={title} onChange={e => setTitle(e.target.value)} />
+          <button disabled={saving || !title.trim()}>保存</button><button className="link" type="button" disabled={saving} onClick={() => setEditing(null)}>取消</button>
+        </form> : <>
+          <button className="toolItem" data-conversation-id={item.id} aria-current={item.id === selectedId || undefined}
+            aria-label={`打开对话：${item.title}`} onClick={() => onSelect(item)}>
+            <Icon name="message" size={15} /><span>{item.title}</span>
+            {item.activeRunId ? <i className="toolRunning" role="img" aria-label="正在回复" title="正在回复"><Icon name="loading" size={14} /></i>
+              : <time dateTime={item.updatedAt || item.createdAt} title={item.updatedAt ? new Date(item.updatedAt).toLocaleString() : ''}>{activityTime(item.updatedAt || item.createdAt)}</time>}
+          </button>
+          <button className="rowRename assistantIconButton" disabled={!!item.activeRunId} aria-label={`重命名：${item.title}`}
+            onClick={() => { setEditing(item); setTitle(item.title) }}><Icon name="edit" size={14} /></button>
+        </>}
+      </div>)}
+      {cursor && <button className="secondary" disabled={loading} onClick={more}>加载更多对话</button>}
+      {!shown.length && !error && <p className="toolEmpty">{loading ? '正在加载对话…' : keyword ? '没有匹配的对话。' : '暂无对话。'}</p>}
     </div>
-  </Dialog>
+  </>
 }

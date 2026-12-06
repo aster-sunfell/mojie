@@ -112,6 +112,10 @@ class ConversationHistoryMigrationIT {
         }
         assertEquals("SUCCEEDED", agent.query().detail(receipt.runId()).get("status"));
         assertEquals(4, service.get(archived).lastSeq());
+        var recentPage = service.page(project, null, 1, "", true);
+        assertEquals(archived, ((Conversation) ((List<?>) recentPage.get("items")).getFirst()).id());
+        var searchPage = service.page(project, null, 1, "旧讨", true);
+        assertEquals(List.of(service.get(archived)), searchPage.get("items"));
         assertEquals(messagesBefore, db.query("SELECT to_jsonb(m)-'skill_mentions' AS record FROM tb_conversation_message m WHERE seq<=2 ORDER BY id"));
         assertTrue(requests.getFirst().messages().getLast().content().stream()
             .filter(TextPart.class::isInstance).map(TextPart.class::cast).map(TextPart::text).findFirst().orElseThrow().endsWith("用户要求:\n继续旧讨论"));

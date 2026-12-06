@@ -1,3 +1,4 @@
+import { openChat } from './fixtures/workspace.mjs'
 import { expect, test } from '@playwright/test'
 
 const base = '开头：雨还在下。\n\n林舟游过河。\n\n两人在桥边整理工具。\n\n他拿起红灯。\n\n尾声：他们继续赶路。\n'
@@ -61,7 +62,7 @@ for (const width of [1280, 390]) {
     const suffix = Array.from({ length: 45 }, (_, i) => `后文第${i}行，继续沿桥后的道路前行。`).join('\n')
     const state = await mockReview(page, { baseContent: `${prefix}\n${base}\n${suffix}`, save: async () => { await gate } })
     await page.goto('/projects/p/chapters/c')
-    if (width < 1200) await page.getByRole('button', { name: '专注对话', exact: true }).click()
+    await openChat(page, '章节修改')
     await page.getByRole('button', { name: '在正文中查看', exact: true }).click()
     await page.getByRole('button', { name: '应用全部', exact: true }).click()
     const row = page.locator('[data-change-id="1"]')
@@ -111,7 +112,7 @@ for (const width of [1280, 390]) {
     await expect(dialog.getByRole('textbox')).toHaveCount(0)
     await dialog.getByRole('button', { name: '关闭' }).click()
     await page.reload()
-    if (width < 1200) await page.getByRole('button', { name: '专注对话', exact: true }).click()
+    await openChat(page, '章节修改')
     await page.getByRole('button', { name: '在正文中查看', exact: true }).click()
     await expect(page.locator('[data-phase="plain"]')).toHaveCount(2)
     await expect(page.locator('.diffBefore,.appliedHighlight')).toHaveCount(0)
@@ -123,6 +124,7 @@ test('reduced motion skips the transition and ignored comparisons remain availab
   await page.emulateMedia({ reducedMotion: 'reduce' })
   const state = await mockReview(page, { changes: [['游过河', '走过桥']] })
   await page.goto('/projects/p/chapters/c')
+  await openChat(page, '章节修改')
   await page.getByRole('button', { name: '在正文中查看', exact: true }).click()
   await page.getByRole('button', { name: '忽略', exact: true }).click()
   await expect(page.locator('[data-change-id="0"]')).toHaveAttribute('data-phase', 'plain')
@@ -140,6 +142,7 @@ test('reduced motion skips the transition and ignored comparisons remain availab
 test('failed saving keeps the comparison until a retry actually commits', async ({ page }) => {
   const state = await mockReview(page, { changes: [['游过河', '走过桥']], save: (body, count) => count === 1 ? 'VERSION_CONFLICT' : null })
   await page.goto('/projects/p/chapters/c')
+  await openChat(page, '章节修改')
   await page.getByRole('button', { name: '在正文中查看', exact: true }).click()
   await page.getByRole('button', { name: '应用', exact: true }).click()
   await expect(page.getByRole('button', { name: '重试保存修改' })).toBeVisible()
@@ -157,6 +160,7 @@ test('failed saving keeps the comparison until a retry actually commits', async 
 test('deleting all text restores an editable empty chapter without a persistent comparison', async ({ page }) => {
   await mockReview(page, { baseContent: '删除全文。', changes: [['删除全文。', '']] })
   await page.goto('/projects/p/chapters/c')
+  await openChat(page, '章节修改')
   await page.getByRole('button', { name: '在正文中查看', exact: true }).click()
   await page.getByRole('button', { name: '应用', exact: true }).click()
   await expect(page.locator('[data-change-id="0"]')).toHaveAttribute('data-phase', 'plain')
@@ -176,7 +180,7 @@ for (const width of [1280, 390]) {
     const baseContent = `${prefix}\n\n傍晚，林舟游过河。`
     await mockReview(page, { baseContent, changes: [['游过河', '走过桥']] })
     await page.goto('/projects/p/chapters/c')
-    if (width < 1200) await page.getByRole('button', { name: '专注对话', exact: true }).click()
+    await openChat(page, '章节修改')
     await page.getByRole('button', { name: '在正文中查看', exact: true }).click()
     const input = page.getByRole('textbox', { name: '章节正文', exact: true }).first()
     await expect(input).toBeVisible()
@@ -226,6 +230,7 @@ for (const width of [1280, 390]) {
 test('one continuous document saves suggestions immediately and preserves manual editing through reload', async ({ page }) => {
   const state = await mockReview(page)
   await page.goto('/projects/p/chapters/c')
+  await openChat(page, '章节修改')
   await page.getByRole('button', { name: '在正文中查看', exact: true }).click()
   const changes = page.locator('[data-change-id]')
   await expect(changes).toHaveCount(2)
@@ -249,6 +254,7 @@ test('one continuous document saves suggestions immediately and preserves manual
   expect(state.writes[1].content).toBe(manual)
   expect(state.writes[1].proposalReviews).toBeUndefined()
   await page.reload()
+  await openChat(page, '章节修改')
   await page.getByRole('button', { name: '在正文中查看', exact: true }).click()
   await expect(changes.first()).toHaveAttribute('data-phase', 'plain')
   await expect(changes.first().locator('.diffBefore')).toHaveCount(0)
@@ -263,6 +269,7 @@ test('one continuous document saves suggestions immediately and preserves manual
 test('an edited suggestion is saved when applied and later manual edits remain separately saveable', async ({ page }) => {
   const state = await mockReview(page)
   await page.goto('/projects/p/chapters/c')
+  await openChat(page, '章节修改')
   await page.getByRole('button', { name: '在正文中查看', exact: true }).click()
   const edited = '傍晚，林舟沿山路走到旧桥。'
   const input = page.getByRole('textbox', { name: '修改 1 建议（应用前可编辑）' })
@@ -279,6 +286,7 @@ test('an edited suggestion is saved when applied and later manual edits remain s
   expect(state.chapter.content).toBe(base.replace('林舟游过河。', `${edited}他还检查了桥板。`))
   expect(state.writes[0].proposalReviews[0].decisions[0].editedContent).toBe(edited)
   await page.reload()
+  await openChat(page, '章节修改')
   await page.getByRole('button', { name: '在正文中查看', exact: true }).click()
   await expect(page.getByRole('textbox', { name: '修改 1 后的正文' })).toHaveValue(`${edited}他还检查了桥板。`)
   await expect(page.locator('.inlineChange').last().getByRole('button', { name: '应用', exact: true })).toBeEnabled()
@@ -292,6 +300,7 @@ test('apply all preserves a same-position manual change and allows direct confli
   const manual = `${base.replace('红', '紫')}我自己补充的情节。`
   const state = await mockReview(page, { currentContent: manual })
   await page.goto('/projects/p/chapters/c')
+  await openChat(page, '章节修改')
   await page.getByRole('button', { name: '在正文中查看', exact: true }).click()
   await expect(page.locator('.inlineChange')).toHaveCount(2)
   await expect(page.locator('.inlineChange').last()).toContainText('需要手动确认')
@@ -311,7 +320,7 @@ test('mobile inline diff allows editing and navigation without tabs or overflow'
   await page.setViewportSize({ width: 390, height: 844 })
   await mockReview(page)
   await page.goto('/projects/p/chapters/c')
-  await page.getByRole('button', { name: '专注对话', exact: true }).click()
+  await openChat(page, '章节修改')
   await page.getByRole('button', { name: '在正文中查看', exact: true }).click()
   await expect(page.getByRole('region', { name: '正文行内修改' })).toBeVisible()
   await expect(page.locator('.inlineChange')).toHaveCount(2)
@@ -321,12 +330,12 @@ test('mobile inline diff allows editing and navigation without tabs or overflow'
   await expect(proposal).toBeEditable()
   expect(await proposal.evaluate(element => element.scrollHeight <= element.clientHeight + 1)).toBe(true)
   await page.screenshot({ path: 'test-results/proposal-inline-mobile.png' })
-  await page.getByRole('button', { name: '专注对话', exact: true }).click()
+  await openChat(page, '章节修改')
   const assistant = page.getByRole('region', { name: '写作助手', exact: true })
-  await expect(assistant).toContainText('共 2 处修改 · 2 处待处理')
+  await expect(assistant.getByRole('button', { name: '在正文中查看' })).toBeVisible()
   await expect(page.getByRole('button', { name: '在正文区审阅修改' })).toHaveCount(0)
   await expect(page.locator('.proposalIndex')).toHaveCount(0)
-  await page.getByRole('button', { name: '专注章节', exact: true }).click()
+  await page.getByRole('tab', { name: /第二章/ }).click()
   await page.getByRole('button', { name: '下一处待处理修改' }).click()
   await expect(page.locator('.inlineChange').last()).toHaveClass(/selectedChange/)
 })
@@ -334,6 +343,7 @@ test('mobile inline diff allows editing and navigation without tabs or overflow'
 test('refreshing server review choices keeps the current manual draft', async ({ page }) => {
   const state = await mockReview(page)
   await page.goto('/projects/p/chapters/c')
+  await openChat(page, '章节修改')
   await page.getByRole('button', { name: '在正文中查看', exact: true }).click()
   await expect(page.locator('.inlineChange')).toHaveCount(2)
   await page.locator('.inlineChange').first().getByRole('button', { name: '应用', exact: true }).click()
@@ -341,6 +351,7 @@ test('refreshing server review choices keeps the current manual draft', async ({
   const applied = page.getByRole('textbox', { name: '修改 1 后的正文' })
   await applied.fill('林舟走过桥。我的新内容。')
   Object.assign(state.proposal.items[0], { status: 'IGNORED', savedVersion: 1 })
+  state.proposal.status = 'PENDING'
   await page.getByText('更多', { exact: true }).click()
   await page.getByRole('button', { name: '刷新状态', exact: true }).click()
   await expect(page.getByRole('status')).toContainText('已同步建议处理状态')
@@ -356,6 +367,7 @@ test('refreshing server review choices keeps the current manual draft', async ({
 test('continuous typing and manual resolution preserve text and clear discarded suggestion edits', async ({ page }) => {
   const state = await mockReview(page, { currentContent: base.replace('红', '紫') })
   await page.goto('/projects/p/chapters/c')
+  await openChat(page, '章节修改')
   await page.getByRole('button', { name: '在正文中查看', exact: true }).click()
   const tail = page.getByRole('textbox', { name: '章节正文', exact: true }).last()
   await tail.focus()
@@ -378,6 +390,7 @@ test('continuous typing and manual resolution preserve text and clear discarded 
   expect(state.chapter.content).toBe(`${base.replace('他拿起红灯。', '他拿起紫灯。 manual')}extra details`)
   expect(await page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(true)
   await page.reload()
+  await openChat(page, '章节修改')
   await page.getByRole('button', { name: '在正文中查看', exact: true }).click()
   await expect(page.getByRole('textbox', { name: '修改 2 后的正文' })).toHaveValue('他拿起紫灯。 manual')
 })
@@ -387,7 +400,7 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 
     await page.setViewportSize(viewport)
     await mockReview(page, { currentContent: base + Array.from({ length: 70 }, (_, i) => `第${i}行正文内容。`).join('\n') })
     await page.goto('/projects/p/chapters/c')
-    if (viewport.width < 1200) await page.getByRole('button', { name: '专注对话', exact: true }).click()
+    await openChat(page, '章节修改')
     await page.getByRole('button', { name: '在正文中查看', exact: true }).click()
     await expect(page.locator('.inlineDocument')).toBeVisible()
     await page.evaluate(() => document.fonts.ready)
@@ -430,6 +443,7 @@ for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 
 test('clearing a text segment keeps its input focused and allows continued typing', async ({ page }) => {
   const state = await mockReview(page)
   await page.goto('/projects/p/chapters/c')
+  await openChat(page, '章节修改')
   await page.getByRole('button', { name: '在正文中查看', exact: true }).click()
   await expect(page.locator('.inlineDocument')).toBeVisible()
   for (const position of ['first', 'last']) {
@@ -454,6 +468,7 @@ test('the document toolbar skips processed changes, includes conflicts and never
     changes: [['雨', '雪'], ['游过河', '走过桥'], ['红', '蓝']] })
   Object.assign(state.proposal.items[1], { status: 'IGNORED', savedVersion: 1 })
   await page.goto('/projects/p/chapters/c')
+  await openChat(page, '章节修改')
   await page.getByRole('button', { name: '在正文中查看', exact: true }).click()
   const toolbar = page.getByRole('region', { name: '修改导航工具栏' })
   const changes = page.locator('[data-change-id]')
@@ -496,7 +511,7 @@ for (const width of [1280, 390]) {
     await mockReview(page, { currentContent: Array.from({ length: 40 }, (_, i) => `前文第 ${i} 行。`).join('\n') + '\n' + base,
       changes: [['红', '蓝']] })
     await page.goto('/projects/p/chapters/c')
-    if (width < 1200) await page.getByRole('button', { name: '专注对话', exact: true }).click()
+    await openChat(page, '章节修改')
     await page.getByRole('button', { name: '在正文中查看', exact: true }).click()
     const toolbar = page.getByRole('region', { name: '修改导航工具栏' })
     const next = toolbar.getByRole('button', { name: '下一处待处理修改' })

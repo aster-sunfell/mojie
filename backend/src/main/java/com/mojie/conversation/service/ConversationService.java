@@ -146,15 +146,20 @@ public final class ConversationService {
   }
 
   public Map<String, Object> page(String project, String cursor, int limit) {
+    return page(project, cursor, limit, null, false);
+  }
+
+  public Map<String, Object> page(String project, String cursor, int limit, String keyword, boolean recent) {
     tx.required(
         () -> {
           access.lock(project, false);
           return null;
         });
     int size = ListPaging.limit(limit);
-    String scope = "conversations:" + project;
+    String search = keyword == null ? "" : keyword.strip();
+    String scope = "conversations:" + project + (recent || !search.isEmpty() ? ":" + recent + ":" + search : "");
     var p = ListPaging.position(cursors, scope, cursor);
-    var rows = repo.page(project, p == null ? null : p.time(), p == null ? null : p.id(), size + 1);
+    var rows = repo.page(project, p == null ? null : p.time(), p == null ? null : p.id(), size + 1, search, recent);
     var items = rows.subList(0, Math.min(size, rows.size()));
     Map<String, Object> result = new LinkedHashMap<>();
     result.put("items", items);
@@ -162,7 +167,7 @@ public final class ConversationService {
     result.put(
         "nextCursor",
         rows.size() > size
-            ? ListPaging.encode(cursors, scope, items.getLast().createdAt(), items.getLast().id())
+            ? ListPaging.encode(cursors, scope, recent ? items.getLast().updatedAt() : items.getLast().createdAt(), items.getLast().id())
             : null);
     return result;
   }

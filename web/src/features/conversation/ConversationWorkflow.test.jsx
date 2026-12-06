@@ -98,13 +98,25 @@ function setup({ initial = [], initialMessages = {}, result = 'SUCCEEDED', after
 }
 const input = () => screen.getByRole('textbox', { name: '对话消息' })
 const send = () => screen.getByRole('button', { name: '发送', exact: true })
+function assistant() {
+  const tool = screen.getByRole('button', { name: '写作助手', exact: true })
+  if (tool.getAttribute('aria-expanded') === 'false') fireEvent.click(tool)
+  return within(screen.getByRole('complementary', { name: '对话导航' }))
+}
+function tab(name) { fireEvent.click(screen.getByRole('tab', { name })) }
+async function openChat() {
+  if (screen.queryByRole('textbox', { name: '对话消息' })) return
+  const id = localStorage.getItem('mojie:conversation:p')
+  if (id) await select(id)
+  else fireEvent.click(assistant().getByRole('button', { name: '新对话' }))
+}
 async function ready(text = '核对前文') {
-  await screen.findByRole('textbox', { name: '章节正文', exact: true })
+  await openChat()
   fireEvent.change(input(), { target: { value: text } })
   await waitFor(() => expect(send().disabled).toBe(false))
 }
 async function select(id) {
-  fireEvent.click(screen.getByRole('button', { name: '历史对话' }))
+  assistant()
   await waitFor(() => expect(document.querySelector(`[data-conversation-id="${id}"]`)).not.toBeNull())
   fireEvent.click(document.querySelector(`[data-conversation-id="${id}"]`))
 }
@@ -145,7 +157,6 @@ test('natural-language analysis and editing use the same conversation without a 
   expect(state.writes[0].content).toBe('只分析人物动机')
   expect(state.writes[0]).not.toHaveProperty('analysisOnly')
   expect(state.writes[0].taskType).toBeUndefined()
-  fireEvent.click(screen.getByRole('button', { name: '专注对话' }))
   fireEvent.change(input(), { target: { value: '现在修改人物设定' } })
   fireEvent.click(send())
   await waitFor(() => expect(state.writes).toHaveLength(2))
@@ -203,7 +214,9 @@ test('a proposal can target a different chapter from the preferred reference', a
 
 test('unsaved text is clearly excluded and sending retains the saved chapter reference', async () => {
   const state = setup(); await ready()
+  tab('第一章')
   fireEvent.change(screen.getByRole('textbox', { name: '章节正文', exact: true }), { target: { value: '未保存' } })
+  tab('新对话')
   expect(screen.getByText('助手读取已保存版本，本轮不包含未保存正文。')).toBeTruthy()
   fireEvent.click(send()); await screen.findByText('已核对正文')
   expect(state.saves).toHaveLength(0)
@@ -211,24 +224,23 @@ test('unsaved text is clearly excluded and sending retains the saved chapter ref
   expect(state.writes[0].targetChapterId).toBeUndefined()
 })
 
-test('changing chapters and reading modes preserve conversation and chapter drafts', async () => {
+test('switching document tabs preserves conversation and chapter drafts', async () => {
   setup({ initial: [{ id: 'a' }], initialMessages: { a: [{ id: 'm', role: 'USER', content: '之前的消息', seq: 1 }] } })
   await ready('这段输入应继续保留')
   fireEvent.click(screen.getByRole('button', { name: /第二章.*v1/ }))
   await screen.findByRole('heading', { name: '第二章' })
-  expect(input().value).toBe('这段输入应继续保留')
   fireEvent.change(screen.getByRole('textbox', { name: '章节正文', exact: true }), { target: { value: '尚未保存的第二章' } })
-  fireEvent.click(screen.getByRole('button', { name: '专注章节' }))
+
   expect(screen.queryByRole('textbox', { name: '对话消息' })).toBeNull()
-  fireEvent.click(screen.getByRole('button', { name: '专注对话' }))
+  tab('讨论 0')
   expect(screen.queryByRole('textbox', { name: '章节正文', exact: true })).toBeNull()
   expect(screen.getByText('之前的消息')).toBeTruthy()
   expect(input().value).toBe('这段输入应继续保留')
-  fireEvent.click(screen.getByRole('button', { name: '并排阅读' }))
+  tab(/第二章/)
   expect(screen.getByRole('textbox', { name: '章节正文', exact: true }).value).toBe('尚未保存的第二章')
-  expect(input().value).toBe('这段输入应继续保留')
+  tab('讨论 0')
   fireEvent.click(screen.getByRole('button', { name: '作品设定' }))
-  await screen.findByRole('dialog', { name: '作品设定' }); expect(input().value).toBe('这段输入应继续保留')
+  await screen.findByRole('complementary', { name: '作品设定导航' }); expect(input().value).toBe('这段输入应继续保留')
 })
 
 test('separate conversation drafts survive switching and new conversations are created lazily', async () => {
@@ -244,11 +256,12 @@ test('late conversation detail cannot replace the newly selected conversation', 
   let finish, wait = true
   const pending = new Promise(resolve => { finish = resolve })
   const state = setup({ initial: [{ id: 'a' }, { id: 'b' }], detail: id => id === 'a' && wait ? pending : null })
+  await select('a')
   await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/v1/conversations/a', expect.any(Object)))
   await select('b'); await ready('对话 B 的输入')
   wait = false
   await act(async () => { finish(reply({ ...state.conversations.a, title: '旧的延迟对话' })) })
-  expect(screen.queryByText('旧的延迟对话')).toBeNull()
+  expect(screen.getByRole('tab', { selected: true }).textContent).toBe('讨论 1')
   expect(input().value).toBe('对话 B 的输入')
 })
 
@@ -340,21 +353,26 @@ for (const status of ['FAILED', 'CANCELLED']) {
   })
 }
 
-test('a background reply stays connected in chapter focus and can be read without losing either draft', async () => {
+test('a background reply stays connected in the chapter tab and can be read without losing either draft', async () => {
   const state = setup({ result: 'RUNNING' }); await ready(); fireEvent.click(send())
   await screen.findByRole('button', { name: '停止', exact: true })
   fireEvent.change(input(), { target: { value: '下一轮追问' } })
-  fireEvent.click(screen.getByRole('button', { name: '专注章节', exact: true }))
+  tab('第一章')
   fireEvent.change(screen.getByRole('textbox', { name: '章节正文', exact: true }), { target: { value: '正在编辑的正文' } })
+  const row = await assistant().findByRole('button', { name: '打开对话：新对话' })
+  await within(row).findByRole('img', { name: '正在回复' })
+  expect(row.querySelector('time')).toBeNull()
+  state.conversations.d1.updatedAt = '2026-03-10T08:15:00Z'
   state.runs.r1.status = 'SUCCEEDED'; state.runs.r1.lastEventSeq = 3
   state.conversations.d1.activeRunId = null; state.conversations.d1.lastSeq = 2
   state.records.d1.push({ id: 'background-answer', seq: 2, role: 'ASSISTANT', content: '后台完成的回复', runId: 'r1', status: 'SUCCEEDED' })
   await waitFor(() => expect(FakeEventSource.instances.has('r1')).toBe(true))
   await act(async () => { FakeEventSource.instances.get('r1').dispatchEvent(new MessageEvent('run.succeeded', { data: JSON.stringify({ runId: 'r1', seq: 3 }) })) })
-  await screen.findByRole('button', { name: /专注对话.*有新回复/ })
+  await waitFor(() => expect(row.querySelector('time')?.dateTime).toBe(state.conversations.d1.updatedAt))
+  expect(within(row).queryByRole('img', { name: '正在回复' })).toBeNull()
   expect(screen.queryByRole('textbox', { name: '对话消息' })).toBeNull()
   expect(screen.getByRole('textbox', { name: '章节正文', exact: true }).value).toBe('正在编辑的正文')
-  fireEvent.click(screen.getByRole('button', { name: /专注对话/ }))
+  tab('新对话')
   expect(screen.getByText('后台完成的回复')).toBeTruthy()
   expect(input().value).toBe('下一轮追问')
   expect(screen.queryByText('有新回复')).toBeNull()
@@ -372,6 +390,8 @@ test('missing model metadata recovers without losing the input', async () => {
   vi.useFakeTimers()
   let available = false
   await act(async () => { setup({ capabilities: () => ({ modelMetadataAvailable: available }) }) })
+  await openChat()
+  await act(async () => {})
   expect(screen.getByText('模型信息暂不可用，请稍后重试；章节和设定仍可编辑。')).toBeTruthy()
   fireEvent.change(input(), { target: { value: '恢复后发送' } }); expect(send().disabled).toBe(true)
   available = true
@@ -384,46 +404,47 @@ test('a later chat reply preserves the explicitly opened proposal and saved sugg
   const state = setup({ provideProposal: true }); await ready('修改本章')
   fireEvent.click(send()); fireEvent.click(await screen.findByRole('button', { name: '在正文中查看' }))
   fireEvent.click(await screen.findByRole('button', { name: '应用全部' }))
+  tab('新对话')
   fireEvent.change(input(), { target: { value: '为什么这样改？' } }); fireEvent.click(send())
   await waitFor(() => expect(state.writes).toHaveLength(2))
   await waitFor(() => expect(document.querySelectorAll('.conversationMessage.assistant')).toHaveLength(2))
+  tab(/第一章/)
   expect(screen.getByRole('textbox', { name: '修改 1 后的正文' }).value).toBe('改写正文')
   expect(state.saves).toHaveLength(1)
   expect(state.saves[0]).toMatchObject({ content: '改写正文',
     proposalReviews: [{ proposalId: 'q-r1', decisions: [{ itemId: 0, status: 'APPLIED' }] }] })
-  expect(screen.getByRole('button', { name: '定位正文修改' })).toBeTruthy()
+  tab('新对话')
+  expect(screen.getByRole('button', { name: '在正文中查看' })).toBeTruthy()
 })
 
-test('opening historical advice in another chapter respects the unsaved draft decision', async () => {
+test('opening historical advice in another chapter preserves the unsaved draft', async () => {
   const state = setup({ provideProposal: true }); await ready('修改本章')
   fireEvent.click(send()); await screen.findByRole('button', { name: '在正文中查看' })
   fireEvent.click(screen.getByRole('button', { name: /第二章.*v1/ })); await screen.findByRole('heading', { name: '第二章' })
   fireEvent.change(screen.getByRole('textbox', { name: '章节正文', exact: true }), { target: { value: '第二章的新草稿' } })
-  const prompt = vi.spyOn(window, 'prompt').mockReturnValue('取消')
-  fireEvent.click(screen.getByRole('button', { name: '在正文中查看' }))
-  await waitFor(() => expect(prompt).toHaveBeenCalledTimes(1))
-  expect(window.location.pathname).toBe('/projects/p/chapters/c2')
-  expect(screen.getByRole('textbox', { name: '章节正文', exact: true }).value).toBe('第二章的新草稿')
-  prompt.mockReturnValue('保存')
+  tab('新对话')
   fireEvent.click(screen.getByRole('button', { name: '在正文中查看' }))
   await screen.findByRole('textbox', { name: '修改 1 建议（应用前可编辑）' })
   expect(window.location.pathname).toBe('/projects/p/chapters/c')
-  expect(state.chapters[1].content).toBe('第二章的新草稿')
+  tab(/第二章/)
+  expect(screen.getByRole('textbox', { name: '章节正文', exact: true }).value).toBe('第二章的新草稿')
+  expect(state.saves).toHaveLength(0)
 })
 
 test('refresh restores an unsent message draft without creating an empty conversation', async () => {
   const state = setup(); await ready('刷新后仍在')
   fireEvent.click(screen.getByRole('button', { name: '移除章节参考' }))
   cleanup(); render(<App />)
-  await screen.findByRole('textbox', { name: '章节正文', exact: true })
+  await screen.findByRole('textbox', { name: '对话消息' })
   expect(input().value).toBe('刷新后仍在')
-  expect(screen.getByRole('button', { name: '使用当前章节' })).toBeTruthy()
+  expect(screen.queryByRole('button', { name: '移除章节参考' })).toBeNull()
   expect(state.creates).toHaveLength(0)
 })
 
 test('empty composer has only icon actions and does not offer shortcuts or empty message expansion', async () => {
   const state = setup()
   await screen.findByRole('textbox', { name: '章节正文', exact: true })
+  await openChat()
   for (const name of ['梳理人物动机', '检查前后矛盾', '改进章节表达', '展开消息']) {
     expect(screen.queryByRole('button', { name })).toBeNull()
   }
@@ -434,15 +455,14 @@ test('empty composer has only icon actions and does not offer shortcuts or empty
   expect(state.creates).toHaveLength(0); expect(state.writes).toHaveLength(0)
 })
 
-test('history dialog lists all conversations and renames without switching drafts', async () => {
+test('conversation sidebar lists all conversations and renames without switching drafts', async () => {
   const state = setup({ initial: [{ id: 'a' }, { id: 'b', updatedAt: '2026-10-12T03:00:00Z' }] })
   await ready('保留当前草稿')
-  fireEvent.click(screen.getByRole('button', { name: '历史对话' }))
-  const dialog = within(screen.getByRole('dialog', { name: '历史对话' }))
+  assistant()
+  const dialog = assistant()
   expect(dialog.getByRole('button', { name: '打开对话：讨论 0' }).getAttribute('aria-current')).toBe('true')
-  expect(dialog.getByText(/更新于/)).toBeTruthy()
-  fireEvent.click(dialog.getByRole('button', { name: '更多操作：讨论 1' }))
-  fireEvent.click(dialog.getByRole('button', { name: '重命名' }))
+  expect(dialog.getByRole('button', { name: '打开对话：讨论 1' }).querySelector('time')).toBeTruthy()
+  fireEvent.click(dialog.getByRole('button', { name: '重命名：讨论 1' }))
   fireEvent.change(dialog.getByRole('textbox', { name: '对话标题' }), { target: { value: '人物讨论' } })
   fireEvent.click(dialog.getByRole('button', { name: '保存', exact: true }))
   await dialog.findByRole('button', { name: '打开对话：人物讨论' })
@@ -454,7 +474,7 @@ test('history dialog lists all conversations and renames without switching draft
   const listRequests = fetch.mock.calls.filter(([url]) => url.includes('/projects/p/conversations?'))
   expect(listRequests.length).toBeGreaterThan(0)
   expect(listRequests.every(([url]) => !new URL(url, 'http://localhost').searchParams.has('status'))).toBe(true)
-  fireEvent.click(dialog.getByRole('button', { name: '关闭' }))
+  fireEvent.click(screen.getByRole('button', { name: '写作助手', exact: true }))
   expect(input().value).toBe('保留当前草稿')
   expect(send().disabled).toBe(false)
 })
@@ -468,14 +488,14 @@ test('history loads further pages and recovers from a list error while retaining
       : reply({ items: [conversations.a], nextCursor: 'next' })
   } })
   await ready('正在写的草稿')
-  fireEvent.click(screen.getByRole('button', { name: '历史对话' }))
-  const dialog = within(screen.getByRole('dialog', { name: '历史对话' }))
+  assistant()
+  const dialog = assistant()
   fireEvent.click(await dialog.findByRole('button', { name: '加载更多对话' }))
   await dialog.findByRole('button', { name: '打开对话：讨论 1' })
   expect(dialog.getByRole('button', { name: '打开对话：讨论 0' })).toBeTruthy()
-  fireEvent.click(dialog.getByRole('button', { name: '关闭' }))
+  fireEvent.click(screen.getByRole('button', { name: '写作助手', exact: true }))
   broken = true
-  fireEvent.click(screen.getByRole('button', { name: '历史对话' }))
+  assistant()
   await screen.findByRole('alert')
   broken = false
   fireEvent.click(screen.getByRole('button', { name: '重试加载' }))
@@ -492,10 +512,9 @@ test('history refreshes a conflicting row version and permits retrying rename', 
     return reply({ ...c })
   } })
   await ready()
-  fireEvent.click(screen.getByRole('button', { name: '历史对话' }))
-  const dialog = within(screen.getByRole('dialog', { name: '历史对话' }))
-  fireEvent.click(dialog.getByRole('button', { name: '更多操作：讨论 1' }))
-  fireEvent.click(dialog.getByRole('button', { name: '重命名' }))
+  assistant()
+  const dialog = assistant()
+  fireEvent.click(dialog.getByRole('button', { name: '重命名：讨论 1' }))
   fireEvent.change(dialog.getByRole('textbox', { name: '对话标题' }), { target: { value: '新的标题' } })
   fireEvent.click(dialog.getByRole('button', { name: '保存', exact: true }))
   await dialog.findByRole('alert')
@@ -508,11 +527,11 @@ test('history refreshes a conflicting row version and permits retrying rename', 
 test('running history rows block management and history closes with Escape', async () => {
   setup({ initial: [{ id: 'a' }, { id: 'b', activeRunId: 'running' }] })
   await ready()
-  fireEvent.click(screen.getByRole('button', { name: '历史对话' }))
-  expect(screen.getByRole('button', { name: '更多操作：讨论 1' }).disabled).toBe(true)
+  assistant()
+  expect(screen.getByRole('button', { name: '重命名：讨论 1' }).disabled).toBe(true)
   expect(screen.getByRole('button', { name: '打开对话：讨论 1' }).disabled).toBe(false)
-  fireEvent.keyDown(document.activeElement, { key: 'Escape' })
-  expect(screen.queryByRole('dialog', { name: '历史对话' })).toBeNull()
+  fireEvent.keyDown(screen.getByRole('searchbox', { name: '搜索对话' }), { key: 'Escape' })
+  expect(screen.queryByRole('complementary', { name: '对话导航' })).toBeNull()
 })
 
 const characterSkill = { skill: { id: 's1', name: '人物检查', enabled: true, currentVersionId: 'v1' }, currentVersion: { status: 'READY', metadata: { description: '检查人物行为与设定的一致性' } } }
@@ -552,20 +571,15 @@ test('dollar autocomplete uses Enter to insert a reference before sending and re
   expect(state.writes[0].skillMentions).toEqual([])
 })
 
-test('global settings preserves unsaved chapter and conversation drafts and focuses its opener on close', async () => {
-  setup({ skillItems: [characterSkill] })
+test('switching between settings and conversation navigation preserves the composer and chapter drafts', async () => {
+  setup()
   await ready('保留对话草稿')
-  const editor = screen.getByRole('textbox', { name: '章节正文', exact: true })
-  fireEvent.change(editor, { target: { value: '保留正文草稿' } })
-  const opener = screen.getByRole('link', { name: '设置', exact: true })
-  opener.focus(); fireEvent.click(opener)
-  const settings = within(screen.getByRole('main', { name: '设置', exact: true }))
-  await settings.findByText('人物检查')
-  expect(settings.getByRole('button', { name: '添加 Skill' })).toBeTruthy()
-  expect(screen.queryByRole('checkbox', { name: '允许自动发现其他 Skill' })).toBeNull()
-  fireEvent.click(settings.getByRole('link', { name: '返回写作' }))
-  await waitFor(() => expect(document.activeElement).toBe(opener))
-  expect(editor.value).toBe('保留正文草稿')
+  tab('第一章')
+  fireEvent.change(screen.getByRole('textbox', { name: '章节正文', exact: true }), { target: { value: '保留正文草稿' } })
+  fireEvent.click(screen.getByRole('button', { name: '作品设定' }))
+  expect(screen.getByRole('textbox', { name: '章节正文', exact: true }).value).toBe('保留正文草稿')
+  assistant()
+  tab('新对话')
   expect(input().value).toBe('保留对话草稿')
-  expect(document.activeElement).toBe(opener)
+  expect(screen.queryByRole('link', { name: '设置', exact: true })).toBeNull()
 })

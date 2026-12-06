@@ -1,6 +1,6 @@
 .drawer {
   position: fixed;
-  inset: 0 0 0 auto;
+  inset: 0 auto 0 0;
   width: min(420px, 100vw);
   height: 100dvh;
   max-height: none;
@@ -10,16 +10,21 @@
   border: 0;
   background: #fafbf8;
   color: var(--color-text);
-  box-shadow: -12px 0 48px #19352826;
+  flex-direction: column;
+  transform: translateX(-100%);
+  transition: transform 200ms cubic-bezier(.2, .75, .25, 1), display 200ms allow-discrete, overlay 200ms allow-discrete;
+  box-shadow: 12px 0 48px #19352826;
 }
 
 .drawer[open] {
+  transform: translateX(0);
   display: flex;
-  flex-direction: column;
 }
 
 .drawer::backdrop {
   background: #19352866;
+  opacity: 0;
+  transition: opacity 180ms ease-out, display 200ms allow-discrete, overlay 200ms allow-discrete;
 }
 
 .header {
@@ -56,4 +61,15 @@
   flex: 1;
   min-height: 0;
   overflow: auto;
+}
+
+.drawer[open]::backdrop { opacity: 1; }
+.drawer:not([open]), .drawer:not([open])::backdrop { pointer-events: none; }
+
+@starting-style {
+  .drawer[open] { transform: translateX(-100%); }
+  .drawer[open]::backdrop { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .drawer, .drawer::backdrop { transition: none; }
 }

@@ -76,29 +76,6 @@
 .newReplyButton{display:block;width:max-content;margin:8px auto 0;font-size:12px;padding:3px 10px;position:sticky;bottom:8px;box-shadow:var(--shadow-card);z-index:1}
 .turnFailure{font-size:12px;color:#7b8981;margin-top:8px}
 .conversationSkills{display:flex;flex-direction:column;gap:14px;min-width:0}
-.conversationHistoryDialog{max-width:560px;padding:24px}
-.conversationHistory{display:flex;flex-direction:column;gap:14px;min-width:0}
-.conversationHistoryList{min-height:120px;max-height:48dvh;overflow-y:auto;overscroll-behavior:contain;padding:4px}
-.conversationHistoryRow{display:flex;align-items:flex-start;gap:8px;padding:8px;border:1px solid transparent;border-radius:10px}
-.conversationHistoryRow+.conversationHistoryRow{margin-top:4px}
-.conversationHistoryRow:hover{background:#f5f7f3}
-.conversationHistoryRow.current{background:#edf3ec;border-color:#d7e4d8}
-.conversationHistorySelect{display:flex;flex-direction:column;gap:6px;flex:1;min-width:0;padding:4px 2px;background:transparent;color:var(--color-text);text-align:left;font-weight:400}
-.conversationHistorySelect:hover:not(:disabled){background:transparent}
-.conversationHistoryTitle{width:100%;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.conversationHistoryMeta{display:flex;flex-wrap:wrap;gap:8px;color:#7b8981;font-size:11px;line-height:16px}
-.conversationHistoryRowActions{display:flex;flex-direction:column;align-items:flex-end;flex-shrink:0}
-.conversationHistoryOperations{display:flex;flex-direction:column;min-width:88px;margin-top:4px;padding:4px;border:1px solid var(--color-border);border-radius:8px;background:var(--color-surface);box-shadow:var(--shadow-card)}
-.conversationHistoryOperations button{padding:7px 10px;background:transparent;color:#526f63;text-align:left;font-size:12px;font-weight:400}
-.conversationHistoryOperations button:hover:not(:disabled){background:#edf2ee}
-.conversationHistoryRename{display:flex;flex-direction:column;gap:8px;flex:1;min-width:0;font-size:12px}
-.conversationHistoryRename input{width:100%;min-width:0;font-size:14px;padding:8px 10px}
-.conversationHistoryRenameActions{display:flex;justify-content:flex-end;gap:8px}
-.conversationHistoryRenameActions button{font-size:12px;padding:6px 12px}
-.conversationHistory .conversationHistoryEmpty{padding:28px 10px;color:#7b8981;font-size:13px;text-align:center}
-.conversationHistoryError{display:flex;align-items:center;gap:8px;font-size:12px}
-.conversationHistory .conversationHistoryError .error{color:var(--color-danger,#b44b45);font-size:12px;overflow-wrap:anywhere}
-.conversationHistoryLoadMore{align-self:center;font-size:12px;padding:4px}
 @keyframes assistant-spin{to{transform:rotate(360deg)}}
 @media(max-width:640px){
   .assistantInner{width:calc(100% - 32px)}
@@ -109,7 +86,6 @@
   .assistantContext{gap:6px}
   .assistantChapterReference{max-width:180px}
   .assistantInputBox{padding:8px}
-  .conversationHistoryDialog{padding:20px}
   .conversationPanel{padding-top:14px;padding-bottom:max(10px,env(safe-area-inset-bottom))}
   .messageProposal{padding-left:9px}
 }

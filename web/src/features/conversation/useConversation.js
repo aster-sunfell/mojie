@@ -8,81 +8,74 @@ const emptyDraft = () => ({ input: '', useChapter: true, mentions: [], pending: 
 const latestRun = (current, incoming) => current && ((current.lastEventSeq || 0) > (incoming.lastEventSeq || 0)
   || !active(current.status) && active(incoming.status)) ? current : incoming
 
-export function useConversation({ projectId, getContext, projectBusy, onActivityChange }) {
+export function useConversationStorageKey(projectId) {
   const account = useContext(AccountContext)
-  // The historical account owns existing local drafts written before user accounts existed.
-  const personalStorage = account && account.user.id !== '00000000-0000-4000-8000-000000000001'
-  const storageKey = personalStorage ? `mojie:${account.user.id}:conversation:${projectId}` : `mojie:conversation:${projectId}`
-  const [id, setId] = useState(() => localStorage.getItem(storageKey) || '')
-  const scope = useRef(id), drafts = useRef({}), mounted = useRef(true)
+  return account && account.user.id !== '00000000-0000-4000-8000-000000000001'
+    ? `mojie:${account.user.id}:conversation:${projectId}` : `mojie:conversation:${projectId}`
+}
+
+export function useConversationCapabilities(enabled) {
+  const [capabilities, setCapabilities] = useState(null)
+  useEffect(() => {
+    if (!enabled) return
+    let alive = true, timer, request = 0
+    async function refresh() {
+      clearTimeout(timer)
+      const current = ++request
+      let value
+      try { value = await api('/system/capabilities') }
+      catch { value = { unavailable: true } }
+      if (!alive || current !== request) return
+      setCapabilities(value)
+      if (!value.agentConfigured || value.modelMetadataAvailable === false) timer = setTimeout(refresh, 5000)
+    }
+    refresh()
+    window.addEventListener('mojie:providers', refresh)
+    return () => { alive = false; clearTimeout(timer); window.removeEventListener('mojie:providers', refresh) }
+  }, [enabled])
+  return capabilities
+}
+
+export function useConversation({ projectId, capabilities, initialId, draftKey, storageKey, getContext, projectBusy, onActivityChange, onCreated }) {
+  const [id, setId] = useState(initialId)
+  const scope = useRef(initialId), mounted = useRef(true)
   const [draft, setDraft] = useState(() => {
-    try { drafts.current = Object.fromEntries(Object.entries(JSON.parse(sessionStorage.getItem(`${storageKey}:drafts`) || '{}')).map(([key, value]) => { const { selected, discoveryEnabled, discoveryPending, ...draft } = value; return [key, draft] })) } catch { /* Start with a fresh draft. */ }
-    return { ...emptyDraft(), ...drafts.current[id] }
+    try { return { ...emptyDraft(), ...JSON.parse(sessionStorage.getItem(`${storageKey}:drafts`) || '{}')[initialId || draftKey] } }
+    catch { return emptyDraft() }
   })
-  drafts.current[id] = draft
+  const draftRef = useRef(draft)
   const [conversation, setConversation] = useState(null), [messages, setMessages] = useState([])
   const [runs, setRuns] = useState({}), [runId, setRunId] = useState(null)
-  const [items, setItems] = useState([]), [cursor, setCursor] = useState(null)
-  const [listLoading, setListLoading] = useState(true), [listError, setListError] = useState('')
   const [busy, setBusy] = useState(false), [loading, setLoading] = useState(Boolean(id))
   const [error, setError] = useState(''), [cancelRequested, setCancelRequested] = useState(false)
-  const [capabilities, setCapabilities] = useState(null)
-  const counter = useRef(0), listCounter = useRef(0), submitting = useRef(false)
+  const counter = useRef(0), submitting = useRef(false)
   const mutating = useRef(false), retryRequests = useRef(new Map())
-  const runCache = useRef({}), terminalSeen = useRef(new Set()), loadRef = useRef(null), listRef = useRef(null)
-  const options = useRef({ getContext, projectBusy, onActivityChange })
-  options.current = { getContext, projectBusy, onActivityChange }
+  const runCache = useRef({}), terminalSeen = useRef(new Set()), loadRef = useRef(null)
+  const options = useRef({ getContext, projectBusy, onActivityChange, onCreated })
+  options.current = { getContext, projectBusy, onActivityChange, onCreated }
 
-  function persistDrafts() {
+  function persistDraft(value, previousKey) {
     try {
-      // Pending receipts are kept in memory; edited text and preferences survive refresh.
-      sessionStorage.setItem(`${storageKey}:drafts`, JSON.stringify(Object.fromEntries(
-        Object.entries(drafts.current).map(([key, value]) => [key, { ...value, pending: null }]))))
-    } catch { /* Storage may be unavailable or full. */ }
+      const key = `${storageKey}:drafts`
+      const drafts = JSON.parse(sessionStorage.getItem(key) || '{}')
+      if (previousKey !== undefined) delete drafts[previousKey]
+      drafts[scope.current || draftKey] = { ...value, pending: null }
+      sessionStorage.setItem(key, JSON.stringify(drafts))
+    } catch { /* Keep the draft in memory when storage is unavailable. */ }
   }
   function updateDraft(value, invalidate = true) {
-    const next = { ...(drafts.current[scope.current] || emptyDraft()), ...value }
+    const next = { ...draftRef.current, ...value }
     if (invalidate) next.pending = null
-    drafts.current[scope.current] = next
+    draftRef.current = next
     setDraft(next)
-    persistDrafts()
+    persistDraft(next)
   }
-  function select(nextId, transferredDraft) {
-    if ((submitting.current || mutating.current) && !transferredDraft) return
-    counter.current++
-    scope.current = nextId
-    if (transferredDraft) {
-      drafts.current[nextId] = transferredDraft
-      delete drafts.current['']
-    }
-    setId(nextId)
-    setDraft({ ...emptyDraft(), ...drafts.current[nextId] })
-    setConversation(null); setMessages([]); setRunId(null); setError(''); setLoading(Boolean(nextId)); setCancelRequested(false)
-    if (nextId) localStorage.setItem(storageKey, nextId)
-    else localStorage.removeItem(storageKey)
-    persistDrafts()
-  }
-  const loadList = useCallback(async (after = null) => {
-    const token = ++listCounter.current
-    setListLoading(true); setListError('')
-    try {
-      const page = await api(`/projects/${projectId}/conversations?limit=50${after ? `&cursor=${encodeURIComponent(after)}` : ''}`)
-      if (!mounted.current || token !== listCounter.current) return
-      setItems(current => after ? [...new Map([...current, ...page.items].map(c => [c.id, c])).values()] : page.items)
-      setCursor(page.nextCursor)
-    } catch (e) {
-      if (mounted.current && token === listCounter.current) setListError(readableError(e))
-      throw e
-    } finally {
-      if (mounted.current && token === listCounter.current) setListLoading(false)
-    }
-  }, [projectId])
-  listRef.current = loadList
   const load = useCallback(async () => {
     const currentId = scope.current
     if (!currentId) return
     const token = ++counter.current
     const c = await api(`/conversations/${currentId}`)
+    if (c.projectId && c.projectId !== projectId) throw new Error('这个对话不属于当前作品。')
     let page, after, all = []
     do {
       page = await api(`/conversations/${currentId}/messages?limit=50${after ? `&cursor=${encodeURIComponent(after)}` : ''}`)
@@ -99,27 +92,12 @@ export function useConversation({ projectId, getContext, projectBusy, onActivity
     const activeId = c.activeRunId && (!runCache.current[c.activeRunId] || active(runCache.current[c.activeRunId].status)) ? c.activeRunId : null
     setRuns({ ...runCache.current }); setConversation({ ...c, activeRunId: activeId, lastSeq: Math.max(c.lastSeq, all.at(-1)?.seq || 0) }); setMessages(all)
     setRunId(activeId); setCancelRequested(Boolean(activeId && runCache.current[activeId]?.cancelRequested)); setLoading(false)
-  }, [])
+  }, [projectId])
   loadRef.current = load
   useEffect(() => {
     mounted.current = true
-    return () => { mounted.current = false; counter.current++; listCounter.current++ }
+    return () => { mounted.current = false; counter.current++ }
   }, [])
-  useEffect(() => { setItems([]); setCursor(null); loadList().catch(() => {}) }, [loadList])
-  useEffect(() => {
-    const refresh = () => api('/system/capabilities').then(value => { if (mounted.current) setCapabilities(value) })
-      .catch(() => { if (mounted.current) setCapabilities({ unavailable: true }) })
-    refresh()
-    window.addEventListener('mojie:providers', refresh)
-    return () => window.removeEventListener('mojie:providers', refresh)
-  }, [])
-  useEffect(() => {
-    if (!capabilities || capabilities.agentConfigured && capabilities.modelMetadataAvailable !== false && !capabilities.unavailable) return
-    const timer = window.setInterval(() => api('/system/capabilities').then(value => {
-      if (mounted.current) setCapabilities(value)
-    }).catch(() => {}), 5000)
-    return () => window.clearInterval(timer)
-  }, [capabilities])
   useEffect(() => {
     if (!id) return
     load().catch(e => {
@@ -133,7 +111,6 @@ export function useConversation({ projectId, getContext, projectBusy, onActivity
     if (!active(snapshot.status) && !terminalSeen.current.has(snapshot.id)) {
       terminalSeen.current.add(snapshot.id)
       loadRef.current?.().catch(e => { if (mounted.current) setError(readableError(e)) })
-      listRef.current?.().catch(() => {})
       options.current.onActivityChange?.()
       setCancelRequested(false)
     }
@@ -156,7 +133,7 @@ export function useConversation({ projectId, getContext, projectBusy, onActivity
     const current = scope.current
     try {
       await fn()
-      if (mounted.current && scope.current === current) { await load(); await loadList() }
+      if (mounted.current && scope.current === current) await load()
       return true
     } catch (e) {
       if (mounted.current && scope.current === current) {
@@ -167,7 +144,7 @@ export function useConversation({ projectId, getContext, projectBusy, onActivity
     } finally { mutating.current = false; if (mounted.current) setBusy(false) }
   }
   async function send(skillMentions = draft.mentions) {
-    const originalDraft = drafts.current[scope.current] || draft
+    const originalDraft = draftRef.current
     if (submitting.current || mutating.current || busy || loading || id && !conversation || taskActive || unavailableReason || options.current.projectBusy
       || !originalDraft.input.trim() || [...originalDraft.input].length > 8000) return
     const initialContext = options.current.getContext()
@@ -180,7 +157,10 @@ export function useConversation({ projectId, getContext, projectBusy, onActivity
       if (!currentId) {
         c = await api(`/projects/${projectId}/conversations`, 'POST')
         currentId = c.id
-        select(currentId, originalDraft)
+        scope.current = currentId
+        setId(currentId)
+        persistDraft(originalDraft, draftKey)
+        options.current.onCreated(c)
         setConversation(c)
         setLoading(false)
       }
@@ -208,7 +188,6 @@ export function useConversation({ projectId, getContext, projectBusy, onActivity
       setConversation(current => ({ ...(current || c), activeRunId: receipt.runId, lastSeq: receipt.conversationSeq }))
       options.current.onActivityChange?.()
       await load()
-      await loadList()
     } catch (e) {
       if (mounted.current && scope.current === currentId) {
         setError(readableError(e))
@@ -237,18 +216,7 @@ export function useConversation({ projectId, getContext, projectBusy, onActivity
       options.current.onActivityChange?.()
     })
   }
-  return { id, conversation, messages, runs, items, cursor, listLoading, listError, draft, unavailableReason,
+  return { id, conversation, messages, runs, draft, unavailableReason, capabilities,
     loading, busy, error: error || live.error, taskActive, cancelRequested,
-    connection: live.connection, updateDraft, select, send, stop, retry, action, loadList,
-    patchConversation: (item, value) => action(async () => {
-      try {
-        await api(`/conversations/${item.id}`, 'PATCH', { expectedVersion: item.version, ...value })
-      } catch (e) {
-        if (e.code === 'CONVERSATION_VERSION_CONFLICT') await loadList().catch(() => {})
-        throw e
-      }
-    }),
-    patch: value => action(async () => {
-      await api(`/conversations/${scope.current}`, 'PATCH', { expectedVersion: conversation.version, ...value })
-    }) }
+    connection: live.connection, updateDraft, send, stop, retry }
 }

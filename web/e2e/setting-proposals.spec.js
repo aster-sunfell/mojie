@@ -1,3 +1,4 @@
+import { openChat, showAssistant } from './fixtures/workspace.mjs'
 import { test, expect } from '@playwright/test'
 
 const api = '/api/v1'
@@ -32,6 +33,7 @@ test('setting edits preserve the chapter draft and save reviewed content with hi
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto(`/projects/${project.id}/chapters/${chapter.id}`)
   await page.locator('.editor').fill('用户未保存的章节草稿。')
+  await openChat(page, null)
   await propose(page)
   const runs = (await (await request.get(`${api}/agent/runs?projectId=${project.id}`)).json()).data.items
   expect(runs[0].targetType).toBe('SETTING')
@@ -39,7 +41,7 @@ test('setting edits preserve the chapter draft and save reviewed content with hi
   expect(runs[0].targetChapterId).toBeNull()
   expect((await (await request.get(`${api}/settings/${setting.id}`)).json()).data.version).toBe(1)
   await page.getByRole('button', { name: '在设定中查看' }).click()
-  const dialog = page.getByRole('dialog', { name: '作品设定' })
+  const dialog = page.getByRole('region', { name: '设定详情' })
   await expect(dialog.getByRole('form', { name: '审阅设定修改' })).toBeVisible()
   await dialog.getByRole('button', { name: '应用全部修改' }).click()
   await dialog.getByLabel('设定内容', { exact: true }).fill('用户审阅后调整：林舟谨慎，会选择石桥。')
@@ -48,7 +50,7 @@ test('setting edits preserve the chapter draft and save reviewed content with hi
   await expect(dialog).toContainText('设定已保存')
   await dialog.getByText('设定历史 · v2', { exact: true }).click()
   await expect(dialog.locator('.settingRevision')).toHaveCount(2)
-  await dialog.getByRole('button', { name: '关闭作品设定' }).click()
+  await page.getByRole('button', { name: '关闭：林舟的行动规则' }).click()
   await expect(page.locator('.messageProposal')).toContainText('处理完成')
   await expect(page.locator('.editor')).toHaveValue('用户未保存的章节草稿。')
   const saved = (await (await request.get(`${api}/settings/${setting.id}`)).json()).data
@@ -57,9 +59,11 @@ test('setting edits preserve the chapter draft and save reviewed content with hi
   expect(revisions[0]).toMatchObject({ source: 'AGENT', proposalId: runs[0].proposalId })
   await request.put(`${api}/edit-proposals/${runs[0].proposalId}/setting`, { data: { ...saved, expectedVersion: 1 } })
   expect((await (await request.get(`${api}/settings/${setting.id}/revisions`)).json()).data).toHaveLength(2)
+  await page.getByRole('tab', { name: /第一章/ }).click()
   await page.getByRole('button', { name: '保存正文' }).click()
   await expect(page.locator('.editorHeader')).toContainText('已保存')
   await page.reload()
+  await (await showAssistant(page)).getByRole('button', { name: /打开对话：/ }).first().click()
   await page.getByRole('button', { name: '在设定中查看' }).click()
   await expect(dialog).toContainText('这份设定建议已处理并保存。')
   await expect(dialog.getByRole('heading', { name: '林舟的行动规则' })).toBeVisible()
@@ -71,7 +75,7 @@ test('a stale setting proposal cannot overwrite a newer manual save', async ({ p
   expect((await request.patch(`${api}/settings/${setting.id}`, { data: {
     type: 'CHARACTER', title: '林舟', content: '另一个窗口保存的新设定。', expectedVersion: 1 } })).status()).toBe(200)
   await page.getByRole('button', { name: '在设定中查看' }).click()
-  const dialog = page.getByRole('dialog', { name: '作品设定' })
+  const dialog = page.getByRole('region', { name: '设定详情' })
   await expect(dialog.getByRole('alert')).toContainText('设定已发生变化')
   await expect(dialog.getByRole('button', { name: '应用全部修改' })).toBeDisabled()
   await expect(dialog.getByRole('button', { name: '保存设定' })).toBeDisabled()
@@ -93,7 +97,7 @@ test('mobile natural-language analysis reads settings without proposals and edit
   expect(runs[0].targetChapterId).toBeNull()
   await propose(page)
   await page.getByRole('button', { name: '在设定中查看' }).click()
-  const dialog = page.getByRole('dialog', { name: '作品设定' })
+  const dialog = page.getByRole('region', { name: '设定详情' })
   await expect(dialog.getByRole('button', { name: '应用全部修改' })).toBeVisible()
   await dialog.getByRole('button', { name: '应用全部修改' }).click()
   const save = dialog.getByRole('button', { name: '保存设定' })

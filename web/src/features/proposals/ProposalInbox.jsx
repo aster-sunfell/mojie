@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { api, readableError } from '../../shared/api/client.js'
-import { Dialog } from '../../shared/ui/Dialog.jsx'
 import './inbox.css'
 
 const dates = new Intl.DateTimeFormat('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
@@ -9,7 +8,7 @@ function createdTime(value) {
   return Number.isNaN(date.getTime()) ? '' : dates.format(date)
 }
 
-export function ProposalInbox({ projectId, counts, onRefresh, onReview, onConversation, onClose }) {
+export function ProposalInbox({ projectId, counts, onRefresh, onReview, onConversation, revision }) {
   const [items, setItems] = useState([]), [cursor, setCursor] = useState(null)
   const [filter, setFilter] = useState('all'), [loading, setLoading] = useState(true)
   const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(null)
@@ -28,7 +27,7 @@ export function ProposalInbox({ projectId, counts, onRefresh, onReview, onConver
   useEffect(() => {
     setItems([]); setCursor(null); setNotice(''); load()
     return () => { request.current++ }
-  }, [load])
+  }, [load, revision])
   async function review(item) {
     if (busy) return
     setBusy(item.id); setError(''); setNotice('')
@@ -37,7 +36,7 @@ export function ProposalInbox({ projectId, counts, onRefresh, onReview, onConver
       if (!['PENDING', 'PARTIALLY_APPLIED', 'CONFLICTED'].includes(proposal.status)) {
         setNotice('这份建议已处理，列表已更新。'); onRefresh(); await load(); return
       }
-      if (await onReview({ ...item, ...proposal, proposalId: item.id, status: 'SUCCEEDED' })) onClose()
+      await onReview({ ...item, ...proposal, proposalId: item.id, status: 'SUCCEEDED' })
     } catch (e) { setError(readableError(e)) }
     finally { setBusy(null) }
   }
@@ -49,7 +48,7 @@ export function ProposalInbox({ projectId, counts, onRefresh, onReview, onConver
     groups.get(key).items.push(item)
   }
   const ordered = [...groups.values()].sort((a, b) => (a.type === 'CHAPTER' ? 0 : 1) - (b.type === 'CHAPTER' ? 0 : 1) || a.order - b.order)
-  return <Dialog title="待处理建议" onCancel={onClose} showClose busy={!!busy} size="wide" className="proposalInboxDialog">
+  return <section className="proposalInboxPage" aria-label="待处理建议"><h2>待处理建议</h2>
     <div className="proposalInboxIntro">
       <p>{counts ? `待处理 ${counts.pendingCount} 份 · 需核对 ${counts.conflictedCount} 份 · 涉及 ${counts.targetCount} 个目标` : '汇总本作品所有对话产生的未处理建议。'}</p>
       <button className="link" disabled={loading || !!busy} onClick={() => { onRefresh(); load() }}>刷新列表</button>
@@ -74,7 +73,7 @@ export function ProposalInbox({ projectId, counts, onRefresh, onReview, onConver
           <p className="proposalInboxReason" title={item.reason}>{item.reason || '请打开建议查看修改内容。'}</p>
           <div className="proposalInboxItemBottom"><span className="proposalInboxSource">来源：{item.conversationTitle || '独立任务'}</span>
             <div className="proposalInboxActions">
-              {item.conversationId && <button className="link" disabled={!!busy} onClick={() => { onConversation(item); onClose() }}>查看对话</button>}
+              {item.conversationId && <button className="link" disabled={!!busy} onClick={() => onConversation(item)}>查看对话</button>}
               <button disabled={!!busy} onClick={() => review(item)}>{busy === item.id ? '正在打开…' : '审阅'}</button>
             </div></div>
         </article>)}
@@ -85,5 +84,5 @@ export function ProposalInbox({ projectId, counts, onRefresh, onReview, onConver
       </p>}
     </div>
     {cursor && <button className="secondary proposalInboxMore" disabled={loading || !!busy} onClick={() => load(cursor)}>加载更多建议</button>}
-  </Dialog>
+  </section>
 }

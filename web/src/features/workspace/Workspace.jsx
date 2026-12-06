@@ -1,300 +1,288 @@
-import { NewChapterProposal } from '../proposals/NewChapterProposal.jsx'
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, readableError } from '../../shared/api/client.js'
-import { ConversationPanel } from '../conversation/ConversationPanel.jsx'
-import { ChapterEditor } from '../editor/ChapterEditor.jsx'
-import { active } from '../agent/status.js'
-import { ChapterSidebar } from './ChapterSidebar.jsx'
-import { useMediaQuery } from '../../shared/useMediaQuery.js'
-import { Drawer } from '../../shared/ui/Drawer.jsx'
-import { RouteLink } from '../../shared/ui/RouteLink.jsx'
 import { Icon } from '../../shared/ui/Icon.jsx'
+import { BackLink } from '../../shared/ui/BackLink.jsx'
+import { Drawer } from '../../shared/ui/Drawer.jsx'
+import { useMediaQuery } from '../../shared/useMediaQuery.js'
+import { ChapterSidebar } from './ChapterSidebar.jsx'
+import { ChapterTab } from './ChapterTab.jsx'
+import { ConversationPanel } from '../conversation/ConversationPanel.jsx'
+import { ConversationHistory } from '../conversation/ConversationHistory.jsx'
+import { useConversationCapabilities, useConversationStorageKey } from '../conversation/useConversation.js'
+import { active } from '../agent/status.js'
 import { Settings } from '../settings/Settings.jsx'
-import { useProposalReview } from '../proposals/useProposalReview.js'
-import { useProposalInbox } from '../proposals/useProposalInbox.js'
+import { SettingList } from '../settings/SettingList.jsx'
 import { ProposalInbox } from '../proposals/ProposalInbox.jsx'
+import { useProposalInbox } from '../proposals/useProposalInbox.js'
+import { NewChapterProposal } from '../proposals/NewChapterProposal.jsx'
+import './tabs.css'
 
-export function Workspace({ projectId, selectedChapterId, navigate, onSettings, applicationSettingsOpen, skillRevision }) {
-  const [project, setProject] = useState(null)
-  const [chapters, setChapters] = useState([])
-  const [chapterCursor, setChapterCursor] = useState(null)
-  const [chapter, setChapter] = useState(null)
-  const [draft, setDraft] = useState('')
-  const [saveStatus, setSaveStatus] = useState('已保存')
-  const [error, setError] = useState('')
-  const [reviewRun, setReviewRun] = useState(null)
-  const [showSettings, setShowSettings] = useState(false)
-  const [settingProposalId, setSettingProposalId] = useState(null)
-  const [newChapterProposalId, setNewChapterProposalId] = useState(null)
-  const [proposalStatuses, setProposalStatuses] = useState({})
-  const inbox = useProposalInbox(projectId)
-  const [inboxOpen, setInboxOpen] = useState(() => new URLSearchParams(window.location.search).get('proposals') === 'pending')
-  const [conversationRequest, setConversationRequest] = useState(null)
-  const conversationRequestId = useRef(0)
-  function closeInbox() {
-    setInboxOpen(false)
-    const url = new URL(window.location.href)
-    if (url.searchParams.get('proposals') === 'pending') {
-      url.searchParams.delete('proposals')
-      window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash)
-    }
-  }
-  const proposalChanged = useCallback((id, status) => {
-    setProposalStatuses(current => ({ ...current, [id]: status }))
-    inbox.refresh()
-  }, [inbox.refresh])
-  const [showHistory, setShowHistory] = useState(false)
-  const [runBusy, setRunBusy] = useState(false)
-  const [assistantHasReply, setAssistantHasReply] = useState(false)
-  const accepting = false
-  const [showChapters, setShowChapters] = useState(false)
-  const mobile = useMediaQuery('(max-width: 640px)')
-  const compact = useMediaQuery('(max-width: 1199px)')
-  const [readingMode, setReadingMode] = useState(() => selectedChapterId ? compact ? 'chapter' : 'split' : 'conversation')
-  const previousChapterId = useRef(selectedChapterId)
-  const layoutMode = !selectedChapterId ? 'conversation' : readingMode === 'split' && compact ? 'chapter' : readingMode
-  useEffect(() => {
-    if (previousChapterId.current === selectedChapterId) return
-    previousChapterId.current = selectedChapterId
-    setReadingMode(current => !selectedChapterId ? 'conversation' : current === 'chapter' || compact ? 'chapter' : 'split')
-  }, [selectedChapterId, compact])
-  const selectedRef = useRef(selectedChapterId)
-  const chapterRef = useRef(chapter)
-  const draftRef = useRef(draft)
-  const saveInFlight = useRef(null)
-  const saveRequest = useRef(null)
-  const reviewDirtyRef = useRef(false)
-  const workspaceRef = useRef(null)
-  selectedRef.current = selectedChapterId
-  chapterRef.current = chapter
-  const dirty = chapter && (draft !== chapter.content || reviewDirtyRef.current)
-  useEffect(() => {
-    const viewport = window.visualViewport
-    if (!mobile || !viewport) return
-    const resize = () => { if (workspaceRef.current) workspaceRef.current.style.height = `${viewport.height}px` }
-    resize(); viewport.addEventListener('resize', resize)
-    return () => { viewport.removeEventListener('resize', resize); if (workspaceRef.current) workspaceRef.current.style.height = '' }
-  }, [mobile])
-  const changeDraft = useCallback(value => {
-    draftRef.current = value; setDraft(value); setSaveStatus('未保存')
+const icons = { chapters: 'book', conversations: 'message', drafts: 'message', inbox: 'edit', settings: 'book', settingReviews: 'edit', newSettings: 'book' }
+const names = { chapters: '章节', conversations: '对话', drafts: '新对话', inbox: '待处理建议', settings: '作品设定', settingReviews: '审阅设定', newSettings: '新增设定' }
+function tabFor(type, id = '', title = names[type]) {
+  const key = type + '/' + id
+  return { key, mountKey: key, type, id, title }
+}
+function routeTab(path, restored) {
+  const url = new URL(path, window.location.origin)
+  if (url.searchParams.get('proposals') === 'pending') return tabFor('inbox')
+  if (url.searchParams.has('draft')) return tabFor('drafts')
+  if (url.searchParams.has('empty')) return null
+  const [, , , type, id] = url.pathname.split('/')
+  if (id && Object.hasOwn(icons, type)) return tabFor(type, decodeURIComponent(id))
+  return restored ? tabFor('conversations', restored) : tabFor('drafts')
+}
+
+export function Workspace({ projectId, path, navigate, leaveGuard, applicationSettingsOpen, skillRevision }) {
+  const base = '/projects/' + projectId
+  const storageKey = useConversationStorageKey(projectId)
+  const [restored] = useState(() => localStorage.getItem(storageKey))
+  const route = routeTab(path, restored)
+  const activeKey = route?.key
+  const [tabs, setTabs] = useState(() => route ? [route] : [])
+  if (route && !tabs.some(t => t.key === activeKey)) setTabs([...tabs, route])
+  const capabilities = useConversationCapabilities(tabs.some(t => t.type === 'conversations' || t.type === 'drafts'))
+  const [project, setProject] = useState(null), [chapters, setChapters] = useState([])
+  const [cursor, setCursor] = useState(null), [error, setError] = useState('')
+  const [tool, setTool] = useState(null), [showChapters, setShowChapters] = useState(false)
+  const [renderedTool, setRenderedTool] = useState(null)
+  const toolSlot = useRef(null)
+  if (tool && tool !== renderedTool) setRenderedTool(tool)
+
+  useLayoutEffect(() => {
+    if (tool || !renderedTool) return
+    // Keep the outgoing list visible until it fades, then stop its subscriptions.
+    const transitions = toolSlot.current.getAnimations?.() || []
+    if (!transitions.length) { setRenderedTool(null); return }
+    let cancelled = false
+    Promise.allSettled(transitions.map(t => t.finished)).then(() => {
+      if (!cancelled) setRenderedTool(null)
+    })
+    return () => { cancelled = true }
+  }, [tool, renderedTool])
+
+  const [runBusy, setRunBusy] = useState(false), [activityRevision, setActivityRevision] = useState(0)
+  const [settingsRevision, setSettingsRevision] = useState(0), [proposalStatuses, setProposalStatuses] = useState({})
+  const [reviewInfo, setReviewInfo] = useState({})
+  const onReviewInfo = useCallback((id, total, remaining) => {
+    setReviewInfo(old => old[id]?.total === total && old[id]?.remaining === remaining ? old : { ...old, [id]: { total, remaining } })
   }, [])
-  const review = useProposalReview({ chapterId: selectedChapterId,
-    run: reviewRun?.targetChapterId === selectedChapterId ? reviewRun : null, draftRef,
-    onSave: () => saveRequest.current(),
-    onStatusChange: proposalChanged,
-    onDraftChange: changeDraft, onDirtyChange: value => {
-      reviewDirtyRef.current = value
-      if (value) setSaveStatus(current => current === '保存中' ? current : '未保存')
-      else if (draftRef.current === chapterRef.current?.content)
-        setSaveStatus(current => current === '保存中' ? current : '已保存')
-    } })
-  const loadChapters = useCallback((after = null) => api(`/projects/${projectId}/chapters?limit=50${after ? `&cursor=${encodeURIComponent(after)}` : ''}`)
-    .then(page => {
-      setChapters(current => after
-        ? [...new Map([...current, ...page.items].map(item => [item.id, item])).values()]
-          .sort((a, b) => a.chapterOrder - b.chapterOrder)
-        : page.items)
-      setChapterCursor(page.nextCursor)
-    }), [projectId])
-  const refreshChapter = useCallback(async () => {
-    if (!selectedChapterId) return null
-    const value = await api(`/chapters/${selectedChapterId}`)
-    if (selectedRef.current !== selectedChapterId) return null
-    const hasLocalDraft = chapterRef.current?.id === selectedChapterId
-      && draftRef.current !== chapterRef.current.content
-    chapterRef.current = value
-    setChapter(value)
-    setChapters(items => items.map(item => item.id === value.id
-      ? { ...item, title: value.title, version: value.version } : item))
-    if (!hasLocalDraft) { draftRef.current = value.content; setDraft(value.content); setSaveStatus('已保存') }
-    else setSaveStatus('未保存')
-    return value
-  }, [selectedChapterId])
-  useEffect(() => { api(`/projects/${projectId}`).then(setProject).catch(e => setError(readableError(e))); loadChapters().catch(e => setError(readableError(e))) }, [projectId, loadChapters])
-  useEffect(() => {
-    chapterRef.current = null; draftRef.current = ''
-    setChapter(null); setDraft('')
-    if (selectedChapterId) refreshChapter().catch(e => setError(readableError(e)))
-    setShowChapters(false)
-  }, [selectedChapterId, refreshChapter])
-  useEffect(() => {
-    const check = event => { if (dirty || review.hasPendingEdits) { event.preventDefault(); event.returnValue = '' } }
-    window.addEventListener('beforeunload', check)
-    return () => window.removeEventListener('beforeunload', check)
-  }, [dirty, review.hasPendingEdits])
-  const save = useCallback(() => {
-    const currentChapter = chapterRef.current
-    if (!currentChapter || accepting) return Promise.resolve(false)
-    const chapterId = currentChapter.id
-    const submitted = draftRef.current
-    const proposalReviews = review.snapshot()
-    const previous = saveInFlight.current
-    setSaveStatus('保存中')
-    const pending = (async () => {
-      // Each request keeps its own draft and decisions, then uses the version
-      // returned by the preceding save. A failed save stops the queued writes.
-      if (previous && !(await previous)) return false
-      if (selectedRef.current !== chapterId || chapterRef.current?.id !== chapterId) return false
-      try {
-        const decisions = review.pendingReviews(proposalReviews)
-        const value = await api(`/chapters/${chapterId}/content`, 'PUT', { content: submitted, expectedVersion: chapterRef.current.version,
-          ...(decisions.length ? { proposalReviews: decisions } : {}) })
-        if (selectedRef.current !== chapterId) return false
-        chapterRef.current = value; setChapter(value)
-        setChapters(items => items.map(item => item.id === chapterId
-          ? { ...item, title: value.title, version: value.version } : item))
-        review.commit(decisions, value.version)
-        const unchanged = draftRef.current === submitted && !reviewDirtyRef.current
-        if (unchanged) { draftRef.current = value.content; setDraft(value.content) }
-        setSaveStatus(saveInFlight.current !== pending ? '保存中' : unchanged ? '已保存' : '未保存')
-        setError('')
-        return true
-      } catch (e) {
-        if (selectedRef.current === chapterId) {
-          setSaveStatus(e.code === 'VERSION_CONFLICT' ? '版本冲突' : '保存失败')
-          setError(readableError(e))
-        }
-        return false
-      }
-    })()
-    saveInFlight.current = pending
-    pending.finally(() => { if (saveInFlight.current === pending) saveInFlight.current = null })
-    return pending
-  }, [accepting, review.snapshot, review.pendingReviews, review.commit])
-  saveRequest.current = save
-  useEffect(() => { const key = event => { if (!showSettings && !newChapterProposalId && !applicationSettingsOpen && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') { event.preventDefault(); save() } }; window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key) }, [save, showSettings, newChapterProposalId, applicationSettingsOpen])
-  async function prepareLeave() {
-    if (accepting) return
-    // An already confirmed suggestion needs no second confirmation while saving.
-    while (saveInFlight.current) await saveInFlight.current
-    if ((chapterRef.current && draftRef.current !== chapterRef.current.content) || reviewDirtyRef.current || review.hasPendingEdits) {
-      const decision = window.prompt(review.hasPendingEdits
-        ? '还有未应用的建议调整。输入“保存”保存正文后离开（未应用的建议调整会丢弃）、“放弃”直接离开，或“取消”继续编辑。'
-        : '正文未保存。输入“保存”后离开、“放弃”直接离开，或“取消”继续编辑。', '取消')
-      if (decision === '保存') return await save()
-        && draftRef.current === chapterRef.current?.content && !reviewDirtyRef.current
-      if (decision !== '放弃') return false
-    }
-    return true
+  const [reviewRuns, setReviewRuns] = useState({}), [request, setRequest] = useState(null)
+  const [newChapterProposal, setNewChapterProposal] = useState(null)
+  const [lastChapterId, setLastChapterId] = useState(route?.type === 'chapters' ? route.id : null)
+  const [chapterRecords, setChapterRecords] = useState({})
+  const [dirtyChapters, setDirtyChapters] = useState({})
+  const guards = useRef(new Map()), leaving = useRef(false), currentKey = useRef(activeKey)
+  currentKey.current = activeKey
+  const mobile = useMediaQuery('(max-width: 640px)')
+  const overlay = useMediaQuery('(max-width: 960px)')
+  useEffect(() => { if (overlay) setTool(null) }, [overlay])
+  const inbox = useProposalInbox(projectId)
+  const contextId = route?.type === 'chapters' ? route.id : lastChapterId
+  const chapter = chapterRecords[contextId] || null
+  const context = useRef(null)
+  context.current = chapter
+  const getContext = useCallback(() => ({ chapter: context.current }), [])
+
+  function tabUrl(tab) {
+    if (!tab) return base + '?empty=1'
+    if (tab.type === 'inbox') return base + '?proposals=pending'
+    if (tab.type === 'drafts' && !tab.id) return base + '?draft=1'
+    return base + '/' + tab.type + '/' + encodeURIComponent(tab.id)
   }
-  async function leave(path) {
-    if (!(await prepareLeave())) return
-    navigate(path)
+  function activate(tab) {
+    setTabs(list => list.some(t => t.key === tab.key) ? list : [...list, tab])
+    navigate(tabUrl(tab))
+    setShowChapters(false)
+    if (overlay) setTool(null)
+  }
+  useLayoutEffect(() => {
+    const tab = tabs.find(item => item.key === activeKey)
+    if (tab) document.getElementById('tab-' + tab.mountKey)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }, [activeKey])
+  const chapterId = route?.type === 'chapters' ? route.id : null
+  useEffect(() => { if (chapterId) setLastChapterId(chapterId) }, [chapterId])
+  const conversationId = route?.type === 'conversations' ? route.id : null
+  useEffect(() => {
+    if (conversationId) localStorage.setItem(storageKey, conversationId)
+    else if (route?.type === 'drafts') localStorage.removeItem(storageKey)
+  }, [storageKey, conversationId, route?.type])
+
+  const loadChapters = useCallback(async (after = null) => {
+    const page = await api(`/projects/${projectId}/chapters?limit=50${after ? '&cursor=' + encodeURIComponent(after) : ''}`)
+    setChapters(items => after ? [...new Map([...items, ...page.items].map(c => [c.id, c])).values()] : page.items)
+    setCursor(page.nextCursor)
+  }, [projectId])
+  useEffect(() => {
+    api(base).then(setProject).catch(e => setError(readableError(e)))
+    loadChapters().catch(e => setError(readableError(e)))
+  }, [base, loadChapters])
+  const onChapter = useCallback(value => {
+    setChapterRecords(records => ({ ...records, [value.id]: value }))
+    setChapters(items => items.map(c => c.id === value.id ? { ...c, title: value.title, version: value.version } : c))
+  }, [])
+  const onDirty = useCallback((id, dirty) => setDirtyChapters(old => old[id] === dirty ? old : { ...old, [id]: dirty }), [])
+  const busyRequest = useRef(0)
+  const refreshBusy = useCallback(async () => {
+    const token = ++busyRequest.current
+    try {
+      const page = await api(`/agent/runs?projectId=${projectId}&limit=20`)
+      if (token === busyRequest.current) setRunBusy(page.items.some(r => active(r.status)))
+    } catch { /* Keep the last known status. */ }
+  }, [projectId])
+  useEffect(() => {
+    refreshBusy()
+    const timer = setInterval(refreshBusy, 5000)
+    return () => { clearInterval(timer); busyRequest.current++ }
+  }, [refreshBusy])
+  const onActivity = useCallback(() => {
+    refreshBusy(); inbox.refresh(); setActivityRevision(n => n + 1)
+  }, [refreshBusy, inbox.refresh])
+  const onProposalChange = useCallback((id, status) => {
+    setProposalStatuses(old => ({ ...old, [id]: status })); inbox.refresh()
+  }, [inbox.refresh])
+  const hasDirty = tabs.some(t => t.dirty || t.type === 'chapters' && dirtyChapters[t.id])
+  const hasBusy = tabs.some(t => t.busy)
+  useEffect(() => {
+    if (!hasDirty && !hasBusy) return
+    const warn = e => { e.preventDefault(); e.returnValue = '' }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [hasDirty, hasBusy])
+  useLayoutEffect(() => {
+    if (applicationSettingsOpen) return
+    leaveGuard.current = next => leaving.current || next === base || next.startsWith(base + '/') || next.startsWith(base + '?')
+      || next.startsWith('/settings') || (!hasBusy && (!hasDirty || window.confirm('离开作品并放弃未保存的修改？')))
+    return () => { leaveGuard.current = null }
+  }, [base, leaveGuard, applicationSettingsOpen, hasDirty, hasBusy])
+  async function canClose(tab) {
+    if (tab.busy) return false
+    if (tab.type === 'chapters') return await guards.current.get(tab.id)?.() !== false
+    return !tab.dirty || window.confirm('放弃未保存的修改？')
+  }
+  async function closeTab(tab, force = false) {
+    if (!force && !(await canClose(tab))) return
+    const others = tabs.filter(t => t.key !== tab.key)
+    if (currentKey.current === tab.key) {
+      const next = others[Math.min(tabs.findIndex(t => t.key === tab.key), others.length - 1)]
+      navigate(tabUrl(next), { replace: true })
+    }
+    setTabs(list => list.filter(t => t.key !== tab.key))
+    if (tab.type === 'chapters') {
+      onDirty(tab.id, false)
+      if (lastChapterId === tab.id) setLastChapterId(null)
+    }
+  }
+  async function leave(url) {
+    if (url === '/') {
+      for (const tab of tabs) if (!(await canClose(tab))) return
+      leaving.current = true; navigate('/'); leaving.current = false
+    } else activate(tabFor('chapters', url.split('/').at(-1)))
   }
   async function addChapter() {
     const title = window.prompt('新章节标题')
     if (!title) return
-    if (!(await prepareLeave())) return
     try {
-      const created = await api(`/projects/${projectId}/chapters`, 'POST', { title })
-      setChapters(items => [...items, created].sort((a, b) => a.chapterOrder - b.chapterOrder))
-      navigate(`/projects/${projectId}/chapters/${created.id}`)
-    }
-    catch (e) { setError(readableError(e)) }
+      const value = await api(base + '/chapters', 'POST', { title })
+      setChapters(list => [...list, value]); activate(tabFor('chapters', value.id, value.title))
+    } catch (e) { setError(readableError(e)) }
   }
-  const busyRequest = useRef(0)
-  const refreshBusy = useCallback(async () => {
-    const request = ++busyRequest.current
-    try {
-      const page = await api(`/agent/runs?projectId=${projectId}&limit=20`)
-      if (request === busyRequest.current) setRunBusy(page.items.some(item => active(item.status)))
-    } catch { /* Keep the last known activity state until the next poll. */ }
-  }, [projectId])
-  useEffect(() => {
-    refreshBusy()
-    const timer = window.setInterval(refreshBusy, 5000)
-    return () => { window.clearInterval(timer); busyRequest.current++ }
-  }, [refreshBusy])
-  const refreshActivity = useCallback(() => { refreshBusy(); inbox.refresh() }, [refreshBusy, inbox.refresh])
+  function adopt(tab, next) {
+    setTabs(list => list.map(t => t.mountKey === tab.mountKey ? { ...t, ...next, mountKey: t.mountKey } : t))
+    if (currentKey.current === tab.key) navigate(tabUrl(next), { replace: true })
+  }
+  const updateInfo = useCallback((mountKey, title, busy, dirty = false) => {
+    setTabs(list => {
+      const tab = list.find(t => t.mountKey === mountKey)
+      if (!tab || (!title || title === tab.title) && !!tab.busy === busy && !!tab.dirty === dirty) return list
+      return list.map(t => t === tab ? { ...t, title: title || t.title, busy, dirty } : t)
+    })
+  }, [])
   async function openProposal(run) {
     if (run?.status !== 'SUCCEEDED' || !run.proposalId) return false
-    if (run.targetType === 'SETTING') {
-      setSettingProposalId(run.proposalId); setShowSettings(true)
-      return true
-    }
-    if (run.operation === 'CREATE') { setNewChapterProposalId(run.proposalId); return true }
-    if (!run.targetChapterId) return false
-    if (run.targetChapterId !== selectedRef.current) {
-      if (!(await prepareLeave())) return false
-      setReviewRun(run)
-      navigate(`/projects/${projectId}/chapters/${run.targetChapterId}`)
-    } else {
-      // Same-chapter review sessions remain cached, including unsaved choices.
-      setReviewRun(run)
-      requestAnimationFrame(() => workspaceRef.current?.querySelector('.inlineChange')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' }))
-    }
-    setReadingMode(compact ? 'chapter' : 'split')
+    if (run.targetType === 'SETTING') activate(tabFor('settingReviews', run.proposalId, run.targetTitle || '审阅设定'))
+    else if (run.operation === 'CREATE') setNewChapterProposal(run.proposalId)
+    else if (run.targetChapterId) {
+      setReviewRuns(old => ({ ...old, [run.targetChapterId]: { ...run } }))
+      activate(tabFor('chapters', run.targetChapterId))
+    } else return false
     return true
   }
-  const getContext = useCallback(() => ({ chapter: chapterRef.current }), [])
-  useEffect(() => {
-    if (!review.proposal || review.loading) return
-    const frame = requestAnimationFrame(() => workspaceRef.current?.querySelector('.inlineChange')?.scrollIntoView?.({ block: 'start' }))
-    return () => cancelAnimationFrame(frame)
-  }, [review.id, review.loading])
-  if (error && !project) return <main className="home"><p className="error">{error}</p><button onClick={() => navigate('/')}>返回作品列表</button></main>
-  const sidebar = <ChapterSidebar projectId={projectId} project={project} chapters={chapters} selectedChapterId={selectedChapterId}
-    busy={runBusy} cursor={chapterCursor} inert={showSettings || !!newChapterProposalId || inboxOpen}
-    onLeave={leave} onAddChapter={addChapter}
-    onLoadMore={() => loadChapters(chapterCursor).catch(e => setError(readableError(e)))} />
+  function openConversation(item) {
+    activate(tabFor('conversations', item.id, item.title))
+  }
+  function toggleTool(name) {
+    setShowChapters(false)
+    setTool(current => current === name ? null : name)
+  }
+  const directory = <ChapterSidebar projectId={projectId} project={project} chapters={chapters} selectedChapterId={chapterId}
+    busy={runBusy} cursor={cursor} onLeave={leave} onAddChapter={addChapter} onLoadMore={() => loadChapters(cursor).catch(e => setError(readableError(e)))} />
+  const count = inbox.counts ? inbox.counts.pendingCount + inbox.counts.conflictedCount : null
+  const titleOf = t => t.type === 'chapters' ? (chapterRecords[t.id]?.title || chapters.find(c => c.id === t.id)?.title || t.title) : t.title
 
-  return <div ref={workspaceRef} className="workspace">
-    {!mobile && sidebar}
-    <div className="writingColumn" inert={showSettings || !!newChapterProposalId || inboxOpen}>
-      <header className="workspaceToolbar" aria-label="作品工具栏">
-        {mobile && <button className="secondary" onClick={() => setShowChapters(true)}>
-          <Icon name="menu" size={16} />章节
-        </button>}
-        <div className="readingModes" role="group" aria-label="阅读布局">
-          <button aria-pressed={layoutMode === 'chapter'} disabled={!selectedChapterId}
-            onClick={() => setReadingMode('chapter')}><Icon name="book" size={16} />专注章节</button>
-          {!compact && <button aria-pressed={layoutMode === 'split'} disabled={!selectedChapterId}
-            onClick={() => setReadingMode('split')}><Icon name="columns" size={16} />并排阅读</button>}
-          <button aria-pressed={layoutMode === 'conversation'} onClick={() => setReadingMode('conversation')}>
-            <Icon name="message" size={16} />专注对话{assistantHasReply && <span className="assistantReplyBadge" role="status">有新回复</span>}</button>
+  return <div className="workspace tabWorkspace" data-tool-open={Boolean(tool)}>
+    {!mobile && directory}
+    <div className="writingColumn">
+      <div className="workTabBar">
+        {mobile && <><BackLink href="/" onNavigate={leave} aria-label="返回作品列表" title="返回作品列表">作品列表</BackLink><button className="railButton" aria-label="章节目录" aria-expanded={showChapters} aria-controls="chapter-drawer" onClick={() => { setTool(null); setShowChapters(true) }}><Icon name="menu" /></button></>}
+        <div className="workTabs" role="tablist" aria-label="已打开的内容">
+          {tabs.map(t => <div className="workTab" key={t.mountKey} data-current={t.key === activeKey}>
+            <button role="tab" tabIndex={t.key === activeKey ? 0 : -1} aria-selected={t.key === activeKey} id={'tab-' + t.mountKey} aria-controls={'panel-' + t.mountKey}
+              title={titleOf(t)} onClick={() => activate(t)} onKeyDown={event => {
+                if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+                event.preventDefault()
+                const index = tabs.indexOf(t)
+                const next = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs.at(-1) : tabs[(index + (event.key === 'ArrowLeft' ? -1 : 1) + tabs.length) % tabs.length]
+                activate(next); document.getElementById('tab-' + next.mountKey)?.focus()
+              }}><Icon name={icons[t.type]} size={15} /><span>{titleOf(t)}</span>{(t.dirty || t.type === 'chapters' && dirtyChapters[t.id]) && <i aria-label="未保存">•</i>}</button>
+            <button className="tabClose" disabled={t.busy} aria-label={'关闭：' + titleOf(t)} onClick={() => closeTab(t)}><Icon name="close" size={12} /></button>
+          </div>)}
         </div>
-        <div className="proposalInboxEntry"><button className={`secondary proposalInboxButton ${inbox.counts && inbox.counts.pendingCount + inbox.counts.conflictedCount > 0 ? 'hasSuggestions' : ''}`}
-          aria-haspopup="dialog" title={inbox.error ? '建议状态暂不可用，点击重试查看' : '查看本作品所有对话的未处理建议'}
-          onClick={() => { inbox.refresh(); setInboxOpen(true) }}>
-          <Icon name="edit" size={16} />待处理建议
-          <span className="proposalInboxCount">{inbox.counts ? inbox.counts.pendingCount + inbox.counts.conflictedCount : '—'}</span>
-        </button>{inbox.arrival && <span className="proposalInboxArrival" role="status">新增 {inbox.arrival.count} 份待处理建议</span>}</div>
-        <button className="secondary workspaceSettingsButton" aria-haspopup="dialog" onClick={() => { setSettingProposalId(null); setShowSettings(true) }}>
-          <Icon name="book" size={16} />作品设定
-        </button>
-        <RouteLink className="secondary appSettingsButton" href="/settings" onNavigate={onSettings}><Icon name="settings" size={17} />设置</RouteLink>
-      </header>
-      <div className={`workspacePanes ${layoutMode}`}>
-        <div className="chapterPane" hidden={layoutMode === 'conversation'}>
-          <ChapterEditor chapter={chapter} draft={draft}
-            saveStatus={saveStatus} dirty={dirty} accepting={accepting} error={error}
-            showHistory={showHistory}
-            onHistoryChange={setShowHistory} onSave={save}
-            review={review}
-            onDraftChange={changeDraft} />
-        </div>
-        <ConversationPanel key={projectId} projectId={projectId} chapter={chapter} dirty={dirty} skillRevision={skillRevision}
-          visible={layoutMode !== 'chapter'} onUnreadChange={setAssistantHasReply}
-          projectBusy={runBusy} review={review} getContext={getContext} proposalStatuses={proposalStatuses}
-          onOpenProposal={openProposal} onActivityChange={refreshActivity} requestedConversation={conversationRequest} />
       </div>
+      {error && <p role="alert" className="error">{error}</p>}
+      {!activeKey && <div className="emptyEditor">选择章节或打开写作助手</div>}
+      {tabs.map(t => {
+        const visible = t.key === activeKey
+        return <div role="tabpanel" key={t.mountKey} hidden={!visible} className="workTabPanel" id={'panel-' + t.mountKey} aria-labelledby={'tab-' + t.mountKey}>
+          {t.type === 'chapters' && <ChapterTab projectId={projectId} id={t.id} active={visible && !applicationSettingsOpen && !newChapterProposal}
+            reviewRun={reviewRuns[t.id]} onChapter={onChapter} onDirty={onDirty} onReviewInfo={onReviewInfo} guards={guards} onStatusChange={onProposalChange} />}
+          {['conversations', 'drafts'].includes(t.type) && <ConversationPanel projectId={projectId} chapters={chapters} title={t.title} capabilities={capabilities} initialId={t.type === 'drafts' ? '' : t.id}
+            draftKey={t.id ? t.mountKey : ''} storageKey={storageKey} visible={visible} chapter={chapter} dirty={dirtyChapters[contextId]}
+            getContext={getContext} projectBusy={runBusy} skillRevision={skillRevision} navigate={navigate} reviewInfo={reviewInfo} proposalStatuses={proposalStatuses}
+            requestedConversation={request} onOpenProposal={openProposal} onActivityChange={onActivity}
+            onCreated={c => adopt(t, tabFor('conversations', c.id, c.title))} mountKey={t.mountKey} onInfo={updateInfo} />}
+          {t.type === 'inbox' && visible && <ProposalInbox projectId={projectId} counts={inbox.counts} onRefresh={inbox.refresh}
+            revision={proposalStatuses} onReview={openProposal} onConversation={item => {
+              setRequest({ id: item.conversationId, runId: item.runId, requestId: crypto.randomUUID() })
+              openConversation({ id: item.conversationId, title: item.conversationTitle })
+            }} />}
+          {['settings', 'settingReviews', 'newSettings'].includes(t.type) && <Settings tab projectId={projectId} active={visible && !applicationSettingsOpen}
+            itemId={t.type === 'settings' ? t.id : null} creatingNew={t.type === 'newSettings'} proposalId={t.type === 'settingReviews' ? t.id : null}
+            mountKey={t.mountKey} onInfo={updateInfo} onClose={() => closeTab(t, true)} onProposalChange={onProposalChange} disabled={runBusy}
+            onChanged={item => { setSettingsRevision(n => n + 1); if (item && t.type === 'newSettings') adopt(t, tabFor('settings', item.id, item.title)) }} />}
+        </div>
+      })}
     </div>
-    {mobile && showChapters && <Drawer title="章节导航" onClose={() => setShowChapters(false)}>{sidebar}</Drawer>}
-    {newChapterProposalId && <NewChapterProposal key={newChapterProposalId} proposalId={newChapterProposalId} disabled={runBusy}
-      onClose={() => setNewChapterProposalId(null)}
-      onStatusChange={proposalChanged}
-      onSaved={async id => {
-        await loadChapters()
-        if (await prepareLeave()) { setNewChapterProposalId(null); navigate(`/projects/${projectId}/chapters/${id}`) }
-      }} />}
-    {showSettings && <Settings key={projectId} projectId={projectId} disabled={runBusy} proposalId={settingProposalId}
-      onProposalChange={proposalChanged}
-      onClose={() => { setShowSettings(false); setSettingProposalId(null) }} />}
-    {inboxOpen && <ProposalInbox projectId={projectId} counts={inbox.counts} onRefresh={inbox.refresh}
-      onReview={openProposal} onClose={closeInbox}
-      onConversation={item => {
-        setConversationRequest({ id: item.conversationId, runId: item.runId, requestId: ++conversationRequestId.current })
-        setReadingMode(selectedRef.current && !compact ? 'split' : 'conversation')
-      }} />}
+    <div id="workspace-tool-panel" className="workToolSlot" ref={toolSlot} inert={!tool} aria-hidden={!tool}>
+      {renderedTool && <aside key={renderedTool} className="workToolPanel" aria-label={renderedTool === 'assistant' ? '对话导航' : '作品设定导航'} onKeyDown={e => {
+      if (e.key === 'Escape' && !e.defaultPrevented) { setTool(null); document.getElementById('work-tool-' + tool)?.focus() }
+    }}>
+      {renderedTool === 'assistant' ? <><ConversationHistory projectId={projectId} selectedId={conversationId} revision={activityRevision}
+        onSelect={openConversation} onNew={() => activate(tabFor('drafts', crypto.randomUUID()))}
+        onRename={(id, title) => setTabs(list => list.map(t => t.type === 'conversations' && t.id === id ? { ...t, title } : t))} />
+          <button className="link toolInbox" onClick={() => activate(tabFor('inbox'))}>待处理建议 <span className="proposalInboxCount">{count ?? '—'}</span></button></>
+        : <><header className="toolPanelHeading"><h2>作品设定</h2></header><SettingList projectId={projectId} selectedId={route?.type === 'settings' && route.id}
+          revision={settingsRevision} disabled={runBusy} onSelect={item => activate(tabFor('settings', item.id, item.title))}
+          onAdd={() => activate(tabFor('newSettings', crypto.randomUUID()))} /></>}
+      </aside>}
+    </div>
+    <nav className="workRail" aria-label="作品工具">
+      {[['assistant', '写作助手', 'message'], ['settings', '作品设定', 'book']].map(([id, label, icon]) =>
+        <button key={id} id={'work-tool-' + id} className="railButton" title={label} aria-label={label} aria-expanded={tool === id} aria-controls="workspace-tool-panel" onClick={() => toggleTool(id)}><Icon name={icon} /></button>)}
+    </nav>
+    {mobile && <Drawer id="chapter-drawer" open={showChapters} title="章节导航" onClose={() => setShowChapters(false)}>{directory}</Drawer>}
+    {newChapterProposal && <NewChapterProposal key={newChapterProposal} proposalId={newChapterProposal} disabled={runBusy}
+      onClose={() => setNewChapterProposal(null)} onStatusChange={onProposalChange}
+      onSaved={async id => { await loadChapters(); setNewChapterProposal(null); activate(tabFor('chapters', id)) }} />}
   </div>
 }

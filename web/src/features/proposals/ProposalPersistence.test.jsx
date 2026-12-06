@@ -67,6 +67,8 @@ function setup({ beforeSave, content = base } = {}) {
   return { chapter, proposal, writes }
 }
 async function open() {
+  fireEvent.click(screen.getByRole('button', { name: '写作助手', exact: true }))
+  fireEvent.click(await screen.findByRole('button', { name: '打开对话：历史任务' }))
   fireEvent.click(await screen.findByRole('button', { name: '在正文中查看' }))
   await screen.findByRole('textbox', { name: '修改 1 建议（应用前可编辑）' })
 }
@@ -92,6 +94,8 @@ test('applying edited suggestions saves the current manual draft and survives re
   expect(document.querySelector('.messageProposal').textContent).toContain('处理完成')
   expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true)
   cleanup(); render(<App />)
+  fireEvent.click(screen.getByRole('button', { name: '写作助手', exact: true }))
+  fireEvent.click(await screen.findByRole('button', { name: '打开对话：历史任务' }))
   fireEvent.click(await screen.findByRole('button', { name: '在正文中查看' }))
   await screen.findByRole('textbox', { name: '修改 1 后的正文' })
   expect(screen.getByRole('textbox', { name: '修改 1 后的正文' }).value).toBe('自定义甲。')
@@ -196,7 +200,7 @@ test('an application queues behind a manual save and navigation awaits both with
   apply(0)
   const prompt = vi.spyOn(window, 'prompt')
   fireEvent.click(screen.getByRole('button', { name: /第二章.*v1/ }))
-  expect(window.location.pathname).toBe('/projects/p/chapters/c')
+  expect(window.location.pathname).toBe('/projects/p/chapters/c2')
   await act(async () => { first.resolve() })
   await waitFor(() => expect(window.location.pathname).toBe('/projects/p/chapters/c2'))
   expect(prompt).not.toHaveBeenCalled()

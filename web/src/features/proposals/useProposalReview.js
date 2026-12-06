@@ -46,7 +46,10 @@ export function useProposalReview({ chapterId, run, draftRef, onDraftChange, onD
         }
         return { ...current, [id]: { proposal, choices, previews, replacements } }
       })
-      if (forced) setNotice('已同步建议处理状态，你的正文草稿仍然保留。')
+      if (forced) {
+        onStatusChange?.(id, proposal.status)
+        setNotice('已同步建议处理状态，你的正文草稿仍然保留。')
+      }
     }).catch(e => { if (!cancelled) setError(readableError(e)) })
       .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
