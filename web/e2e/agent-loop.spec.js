@@ -171,9 +171,10 @@ test('SSE rejects the 21st subscription and releases capacity after completion',
     instruction: 'E2E_SLOW 检查目标章节。', clientRequestId: randomUUID(),
   } })).json()).data
   const path = `${api}/agent/runs/${run.runId}/events`
+  const session = (await request.storageState()).cookies.find(c => c.name === 'mojie_session')
   const streams = []
   const open = () => new Promise((resolve, reject) => {
-    const socket = http.get(`http://127.0.0.1:18080${path}`, response => {
+    const socket = http.get(`http://127.0.0.1:18080${path}`, { headers: { Cookie: `mojie_session=${session.value}` } }, response => {
       let text = ''
       response.setEncoding('utf8')
       response.on('data', chunk => { text += chunk })
@@ -261,9 +262,10 @@ test('live audit rejects a different server model before creating data or callin
   const directory = mkdtempSync(path.join(tmpdir(), 'mojie-model-check-'))
   const output = path.join(directory, 'audit.json')
   try {
+    const session = (await request.storageState()).cookies.find(c => c.name === 'mojie_session')
     const result = spawnSync('python3', ['../scripts/check-agent-loop-live.py',
       '--base-url', 'http://127.0.0.1:18080/api/v1', '--model', 'deepseek-ai/DeepSeek-V3.2',
-      '--output', output, '--cases', 'readonly'], { encoding: 'utf8', timeout: 10_000 })
+      '--output', output, '--cases', 'readonly'], { encoding: 'utf8', timeout: 10_000, env: { ...process.env, MOJIE_SESSION_TOKEN: session.value } })
     expect(result.status).toBe(2)
     expect(result.stderr).toContain('Expected model deepseek-ai/DeepSeek-V3.2')
     expect(result.stderr).toContain('no tasks submitted')

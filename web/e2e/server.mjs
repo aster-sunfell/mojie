@@ -1,6 +1,8 @@
 // Start the real Java API and Vite with a deterministic local model. Only use a disposable test database.
 import { spawn, spawnSync } from 'node:child_process'
 import http from 'node:http'
+import { mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -151,11 +153,15 @@ const model = http.createServer(async (request, reply) => {
 })
 
 await new Promise((resolve, reject) => { model.once('error', reject); model.listen(18081, '127.0.0.1', resolve) })
+const fixtureDir = path.join(root, 'web/node_modules/.cache/mojie-e2e')
+mkdirSync(fixtureDir, { recursive: true, mode: 0o700 })
+const keyFile = path.join(fixtureDir, 'provider.keys')
+writeFileSync(keyFile, '1=' + randomBytes(32).toString('base64'), { mode: 0o600 })
 const backend = spawn('java', ['-jar', path.join(root, 'backend/target/mojie-agent-core-0.1.0-SNAPSHOT-exec.jar')], {
   cwd: root,
   env: { ...process.env, MOJIE_DB_URL: jdbc, MOJIE_DB_USER: process.env.MOJIE_TEST_DB_USER || 'mojie',
     MOJIE_DB_PASSWORD: process.env.MOJIE_TEST_DB_PASSWORD || 'mojie_dev_only',
-    MOJIE_PORT: '18080', MOJIE_BIND_HOST: '127.0.0.1', MOJIE_MODEL_API_PATH: '/v1/messages',
+    MOJIE_PROVIDER_ALLOWED_ORIGINS: 'http://127.0.0.1:18081', MOJIE_DATA_DIR: path.join(fixtureDir, 'data'), MOJIE_PROVIDER_KEY_FILE: keyFile, MOJIE_SESSION_SECURE: 'false', MOJIE_PORT: '18080', MOJIE_BIND_HOST: '127.0.0.1', MOJIE_MODEL_API_PATH: '/v1/messages',
     MOJIE_MODEL_BASE_URL: 'http://127.0.0.1:18081', MOJIE_MODEL_API_KEY: 'browser-test-key',
     MOJIE_MODEL_ID: 'browser-test', MOJIE_MODEL_CONTEXT_TOKENS: '200000' },
   stdio: ['ignore', 'pipe', 'pipe'],
@@ -171,6 +177,7 @@ function shutdown() {
   vite?.kill('SIGTERM')
   backend.kill('SIGTERM')
   model.close()
+  rmSync(fixtureDir, { recursive: true, force: true })
 }
 process.on('SIGTERM', shutdown)
 process.on('SIGINT', shutdown)
@@ -184,6 +191,12 @@ for (let attempt = 0; attempt < 300; attempt++) {
   await new Promise(resolve => setTimeout(resolve, 100))
 }
 if (!healthy) throw new Error(`Java did not become healthy: ${recentLog}`)
+const seeded = spawnSync('java', [
+  '-Dloader.main=com.mojie.support.BrowserTestAccount', '-Dloader.path=' + path.join(root, 'backend/target/test-classes'),
+  '-cp', path.join(root, 'backend/target/mojie-agent-core-0.1.0-SNAPSHOT-exec.jar'),
+  'org.springframework.boot.loader.launch.PropertiesLauncher', path.join(fixtureDir, 'session.json')
+], { stdio: 'inherit' })
+if (seeded.status !== 0) { shutdown(); throw new Error('Could not provision browser test account') }
 vite = spawn('npm', ['run', 'dev', '--', '--port', '15173', '--strictPort'], {
   cwd: path.join(root, 'web'),
   env: { ...process.env, MOJIE_API_URL: 'http://127.0.0.1:18080', MOJIE_HMR_CLIENT_PORT: '15173' },

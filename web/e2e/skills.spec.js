@@ -7,6 +7,7 @@ async function mockSkills(page, { unsupported = false } = {}) {
     { skill: { id: 'outline', name: '大纲整理', enabled: false, version: 1, currentVersionId: 'v-outline' }, currentVersion: { id: 'v-outline', status: 'READY', metadata: { description: '梳理故事结构与章节节奏' } } },
   ]
   const body = item => `---\nname: ${item.skill.name}\ndescription: ${item.currentVersion.metadata.description}\n---\n\n按需检查，不读取无关章节。`
+  await page.route('**/api/v1/auth/me', route => route.fulfill({ json: { data: { id: 'mock', username: '作者' } } }))
   await page.route('**/api/v1/skills**', async route => {
     const request = route.request(), path = new URL(request.url()).pathname.replace('/api/v1', '')
     const data = value => route.fulfill({ json: { data: value } })

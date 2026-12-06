@@ -9,7 +9,7 @@ import org.junit.jupiter.api.Test;
 class RunServiceTest {
   @Test
   void unconfiguredModelPreservesItsErrorBeforeNullableVersionValidation() {
-    var runs = new RunService(null, null, null, null, null, null, null, false);
+    var runs = new RunService(null, null, null, null, null, null, null, () -> false);
     Request request = new Request("project", "chapter", (Long) null, "instruction", "key");
     assertEquals(
         "MODEL_ERROR", assertThrows(BusinessException.class, () -> runs.submit(request)).code());
@@ -17,7 +17,7 @@ class RunServiceTest {
 
   @Test
   void configuredModelRequiresVersionBeforeRuntimeAccess() {
-    var runs = new RunService(null, null, null, null, null, null, null, true);
+    var runs = new RunService(null, null, null, null, null, null, null, () -> true);
     Request request = new Request("project", "chapter", (Long) null, "instruction", "key");
     assertEquals(
         "expectedVersion is required",

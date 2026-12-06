@@ -39,7 +39,7 @@ public final class JdbcModelMetadataRepository implements ModelMetadataRepositor
         """
         INSERT INTO tb_model_metadata_cache(provider, base_url, model_id,
             context_window_tokens, source, fetched_at) VALUES (?, ?, ?, ?, ?, ?)
-        ON CONFLICT (provider, base_url, model_id) DO UPDATE SET
+        ON CONFLICT (owner_id, provider, base_url, model_id) DO UPDATE SET
             context_window_tokens = EXCLUDED.context_window_tokens,
             source = EXCLUDED.source, fetched_at = EXCLUDED.fetched_at
         """,

@@ -16,10 +16,11 @@ async function mockReview(page, { baseContent = base, currentContent = baseConte
     reason: '修正游泳设定与灯笼颜色。', status: 'PENDING', items }
   const writes = []
   const conversation = { id: 'd', title: '章节修改', lastSeq: 2, version: 1 }
-  await page.addInitScript(() => localStorage.setItem('mojie:conversation:p', 'd'))
+  await page.addInitScript(() => localStorage.setItem('mojie:mock:conversation:p', 'd'))
   await page.route('**/api/v1/**', async route => {
     const request = route.request(), url = new URL(request.url()), path = url.pathname.replace('/api/v1', '')
     const data = value => route.fulfill({ json: { data: value } })
+    if (path === '/auth/me') return data({ id: 'mock', username: '作者' })
     if (path === '/projects/p') return data({ id: 'p', title: '林舟演示' })
     if (path === '/projects/p/chapters') return data({ items: [chapter], nextCursor: null })
     if (path === '/chapters/c') return data(chapter)

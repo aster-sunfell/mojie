@@ -2,20 +2,94 @@ openapi: 3.1.0
 info:
   title: Mojie local author API
   version: 0.1.0
-  description: Single-author MVP API. SSE payload details are in HTTP_SSE_contract_v0.1.md.
+  description: Account-scoped API. Send X-Mojie-Request with value 1 for unsafe methods, including login. SSE payload details are in HTTP_SSE_contract_v0.1.md.
+security:
+  - session: []
 servers:
   - url: /api/v1
 paths:
+  /auth/login:
+    post:
+      security: []
+      operationId: login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [username, password]
+              properties:
+                username: { type: string }
+                password: { type: string, format: password }
+      responses:
+        '200': { $ref: '#/components/responses/CurrentUser', description: Sets the session cookie and returns the current user }
+        '401': { $ref: '#/components/responses/Error' }
+  /auth/me:
+    get:
+      operationId: currentUser
+      responses:
+        '200': { $ref: '#/components/responses/CurrentUser' }
+        '401': { $ref: '#/components/responses/Error' }
+  /auth/logout:
+    post:
+      operationId: logout
+      responses:
+        '204': { description: Session revoked }
+  /providers:
+    get:
+      operationId: listProviders
+      responses:
+        '200': { description: Returns items without credentials and allowed origins }
+    post:
+      operationId: createProvider
+      requestBody: { $ref: '#/components/requestBodies/ProviderInput' }
+      responses:
+        '200': { $ref: '#/components/responses/Data' }
+  /providers/{id}:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    put:
+      operationId: updateProvider
+      requestBody: { $ref: '#/components/requestBodies/ProviderInput' }
+      responses:
+        '200': { $ref: '#/components/responses/Data' }
+        '409': { $ref: '#/components/responses/Error' }
+    delete:
+      operationId: deleteProvider
+      responses:
+        '204': { description: Configuration deleted }
+  /providers/{id}/test:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      operationId: testProvider
+      responses:
+        '204': { description: Success }
+  /providers/{id}/default:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+    post:
+      operationId: selectDefaultProvider
+      responses:
+        '204': { description: Success }
   /health:
     get:
+      security: []
       operationId: health
       responses:
         '200': { $ref: '#/components/responses/Data' }
         '503': { $ref: '#/components/responses/Data' }
+  /system/maintenance:
+    get:
+      security: []
+      operationId: checkMaintenance
+      responses:
+        '200': { $ref: '#/components/responses/Data' }
   /system/capabilities:
     get:
       operationId: capabilities
-      description: Includes agentConfigured, modelMetadataAvailable and the server's selected modelId. Missing metadata temporarily blocks new task admission while content editing remains available.
+      description: Includes agentConfigured, modelMetadataAvailable and the user's selected modelId. Missing metadata temporarily blocks new task admission while content editing remains available.
       responses:
         '200': { $ref: '#/components/responses/Data' }
   /projects:
@@ -872,6 +946,8 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
 components:
+  securitySchemes:
+    session: { type: apiKey, in: cookie, name: mojie_session }
   parameters:
     Id:
       name: id
@@ -887,6 +963,21 @@ components:
       in: query
       schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
   requestBodies:
+    ProviderInput:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [name, baseUrl, apiPath, modelId]
+            properties:
+              name: { type: string }
+              baseUrl: { type: string, format: uri }
+              apiPath: { enum: [/v1/messages, /v1/chat/completions] }
+              modelId: { type: string }
+              contextTokens: { type: [integer, "null"], minimum: 1 }
+              apiKey: { type: string, writeOnly: true, description: Required on creation or origin change }
+              revision: { type: integer, description: Required on update }
     Title:
       required: true
       content:
@@ -1036,6 +1127,21 @@ components:
         items: { type: array, items: { type: object } }
         nextCursor: { type: [string, 'null'] }
   responses:
+    CurrentUser:
+      description: Current account details.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data:
+                type: object
+                required: [id, username, createdAt]
+                properties:
+                  id: { type: string, format: uuid }
+                  username: { type: string }
+                  createdAt: { type: string, format: date-time }
     Data:
       description: Success envelope.
       content:

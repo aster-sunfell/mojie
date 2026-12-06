@@ -1,5 +1,7 @@
 package com.mojie.agent.service;
 
+import java.util.function.BooleanSupplier;
+
 import com.mojie.agent.model.CancelResult;
 import com.mojie.agent.model.RunAdmission.*;
 import com.mojie.agent.service.loop.LoopOutcome;
@@ -17,7 +19,7 @@ public final class RunService {
   private final RunExecutor executor;
   private final AgentRunner runner;
   private final Supplier<Config> config;
-  private final boolean modelConfigured;
+  private final BooleanSupplier modelConfigured;
 
   public RunService(
       RunAdmissionService admission,
@@ -27,7 +29,7 @@ public final class RunService {
       RunExecutor executor,
       AgentRunner runner,
       Supplier<Config> config,
-      boolean modelConfigured) {
+      BooleanSupplier modelConfigured) {
     this.admission = admission;
     this.lifecycle = lifecycle;
     this.completion = completion;
@@ -39,7 +41,7 @@ public final class RunService {
   }
 
   public Receipt submit(Request request) {
-    if (!modelConfigured) throw new BusinessException("MODEL_ERROR", "Model is not configured");
+    if (!modelConfigured.getAsBoolean()) throw new BusinessException("MODEL_ERROR", "Model is not configured");
     if (request.expectedVersion() == null)
       throw new IllegalArgumentException("expectedVersion is required");
     ensureReady();

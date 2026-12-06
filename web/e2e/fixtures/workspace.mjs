@@ -10,10 +10,11 @@ export async function mockWorkspace(page, { history = true,
   const messages = history ? { d: [{ id: 'u-old', role: 'USER', content: runs[0].instruction, seq: 1, runId: 'old', status: 'SUCCEEDED' },
     { id: 'a-old', role: 'ASSISTANT', content: analysis, seq: 2, runId: 'old', status: 'SUCCEEDED' }] } : {}
   const writes = [], saves = [], cancelled = [], creates = []
-  if (history) await page.addInitScript(() => { if (!localStorage.getItem('mojie:conversation:p')) localStorage.setItem('mojie:conversation:p', 'd') })
+  if (history) await page.addInitScript(() => { if (!localStorage.getItem('mojie:mock:conversation:p')) localStorage.setItem('mojie:mock:conversation:p', 'd') })
   await page.route('**/api/v1/**', async route => {
     const request = route.request(), url = new URL(request.url()), path = url.pathname.replace('/api/v1', '')
     const data = value => route.fulfill({ json: { data: value } })
+    if (path === '/auth/me') return data({ id: 'mock', username: '作者' })
     if (path === '/system/maintenance') return data({ active: false })
     if (path === '/projects/p') return data({ id: 'p', title: '林舟演示' })
     if (path === '/projects/p/chapters') return data({ items: chapters, nextCursor: null })

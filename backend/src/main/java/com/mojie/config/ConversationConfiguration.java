@@ -1,9 +1,12 @@
 package com.mojie.config;
 
+import com.mojie.provider.ProviderRuntime;
+
+import com.mojie.common.security.UserScope;
+
 import static com.mojie.common.model.JsonSupport.*;
 
 import com.mojie.agent.model.ModelApiConfig;
-import com.mojie.agent.service.ModelMetadataResolver;
 import com.mojie.agent.repository.jdbc.*;
 import com.mojie.agent.service.port.ModelGateway;
 import com.mojie.common.pagination.PageCursor;
@@ -40,8 +43,10 @@ public class ConversationConfiguration {
     }
 
     public void start() {
-      skills.recover();
-      skills.maintain();
+      UserScope.runMaintenance(() -> {
+        skills.recover();
+        skills.maintain();
+      });
     }
   }
 
@@ -61,7 +66,7 @@ public class ConversationConfiguration {
         initialDelay = 3600000,
         fixedDelay = 3600000)
     public void clean() {
-      skills.maintain();
+      UserScope.runMaintenance(skills::maintain);
     }
   }
 
@@ -78,13 +83,10 @@ public class ConversationConfiguration {
       ContentConfiguration.Services content,
       AgentConfiguration.Services agent,
       SkillService skills,
-      ModelApiConfig modelConfig,
-      ModelGateway model,
-      UUID processId,
-      ModelMetadataResolver metadata) {
-    return createConversationService(
-        db, tx, cursor, content, agent, skills, modelConfig, model,
-        processId, () -> metadata.requireMetadata().snapshot());
+      ProviderRuntime runtime,
+      UUID processId) {
+    return createConversationService(db, tx, cursor, content, agent, skills, runtime::config,
+        runtime, processId, runtime::metadata);
   }
 
   ConversationService createConversationService(
@@ -98,6 +100,21 @@ public class ConversationConfiguration {
       ModelGateway model,
       UUID processId,
       Supplier<Map<String, Object>> metadata) {
+    return createConversationService(db, tx, cursor, content, agent, skills, () -> modelConfig, model,
+        processId, metadata);
+  }
+
+  ConversationService createConversationService(
+      DataSource db,
+      TransactionRunner tx,
+      PageCursor cursor,
+      ContentConfiguration.Services content,
+      AgentConfiguration.Services agent,
+      SkillService skills,
+      Supplier<ModelApiConfig> modelConfig,
+      ModelGateway model,
+      UUID processId,
+      Supplier<Map<String, Object>> metadata) {
     var repository = new JdbcConversationRepository(db);
     var event = new JdbcRunEventRepository(db);
     var tools = new SkillTools(skills, repository);
@@ -106,13 +123,11 @@ public class ConversationConfiguration {
         .conversationRuntime(new ContextBuilder(repository, tools, model, agent.trace(), tx));
     Map<String, Object> config = new LinkedHashMap<>();
     config.put("maxOutputTokens", 16000);
-    config.put("apiPath", modelConfig.apiPath());
     config.put("maxModelCalls", 16);
     config.put("maxToolCalls", 32);
     config.put("maxToolTextCodePoints", 120000);
     config.put("runTimeoutSeconds", 300);
     config.put("queueTimeoutSeconds", 60);
-    config.put("baseUrl", modelConfig.baseUrl());
     var contentTools =
         com.mojie.agent.service.tool.ContentTools.all(
             agent.toolContent(),
@@ -133,14 +148,19 @@ public class ConversationConfiguration {
         tx,
         cursor,
         agent.runs(),
-        modelConfig.modelId(),
+        () -> modelConfig.get().modelId(),
         () -> {
           Map<String, Object> snapshot = new LinkedHashMap<>(config);
-          snapshot.putAll(metadata.get());
+          ModelApiConfig selected = modelConfig.get();
+          snapshot.put("apiPath", selected.apiPath());
+          if (selected.configured()) {
+            snapshot.put("baseUrl", selected.baseUrl());
+            snapshot.putAll(metadata.get());
+          }
           return Map.copyOf(snapshot);
         },
         encode(schemas),
         processId,
-        modelConfig.configured());
+        () -> modelConfig.get().configured());
   }
 }

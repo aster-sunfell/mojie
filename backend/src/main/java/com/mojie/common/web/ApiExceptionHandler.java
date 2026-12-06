@@ -26,6 +26,8 @@ public final class ApiExceptionHandler {
     String code = e instanceof BusinessException business ? business.code() : "VALIDATION_ERROR";
     HttpStatus status =
         switch (code) {
+          case "UNAUTHENTICATED" -> HttpStatus.UNAUTHORIZED;
+          case "LOGIN_BUSY" -> HttpStatus.TOO_MANY_REQUESTS;
           case "ARTIFACT_EXPIRED" -> HttpStatus.GONE;
           case "RESOURCE_NOT_FOUND" -> HttpStatus.NOT_FOUND;
           case "RESOURCE_BUSY",

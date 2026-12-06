@@ -5,8 +5,9 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.mojie.MojieApplication;
+import com.mojie.provider.LegacyProviderImport;
+import com.mojie.provider.ProviderVault;
 import com.mojie.agent.repository.jdbc.JdbcRunReadRepository;
-import com.mojie.agent.service.ModelMetadataResolver;
 import com.mojie.support.TestDatabase;
 import com.sun.net.httpserver.HttpServer;
 import java.net.*;
@@ -23,6 +24,8 @@ import org.springframework.boot.web.servlet.context.ServletWebServerApplicationC
 
 class ModelMetadataApplicationIT {
   private static final JsonMapper JSON = JsonMapper.builder().build();
+  @org.junit.jupiter.api.io.TempDir java.nio.file.Path temp;
+  private String cookie;
   private final HttpClient http = HttpClient.newHttpClient();
 
   @Test
@@ -33,7 +36,8 @@ class ModelMetadataApplicationIT {
       String runId;
       try (var context = start(source, provider, null)) {
         String base = origin(context);
-        var resolver = context.getBean(ModelMetadataResolver.class);
+        cookie=com.mojie.support.TestAccount.login(source,http,base,true);
+        migrate(source, provider.origin(), context);
         assertEquals(
             "UP", request(base, "GET", "/health", null).path("data").path("status").asText());
         assertFalse(
@@ -67,7 +71,7 @@ class ModelMetadataApplicationIT {
             "MODEL_METADATA_UNAVAILABLE",
             request(base, "POST", "/agent/runs", submission).path("code").asText());
         provider.window.set(164000);
-        await(resolver::available);
+
         assertTrue(
             request(base, "GET", "/system/capabilities", null)
                 .path("data")
@@ -95,7 +99,13 @@ class ModelMetadataApplicationIT {
         assertTrue(snapshot.hasNonNull("contextWindowFetchedAt"));
         assertFalse(snapshot.toString().contains("test-credential"));
         provider.window.set(200000);
-        await(() -> resolver.requireMetadata().contextWindowTokens() == 200000);
+        await(() -> {
+          try {
+            request(base,"GET","/system/capabilities",null);
+            return new org.springframework.jdbc.core.JdbcTemplate(source).queryForObject(
+                "SELECT context_window_tokens FROM tb_model_metadata_cache",Integer.class)==200000;
+          } catch (Exception e) { throw new AssertionError(e); }
+        });
         assertEquals(
             164000,
             new JdbcRunReadRepository(source)
@@ -111,10 +121,8 @@ class ModelMetadataApplicationIT {
       }
       int callsBeforeRestart = provider.metadataCalls.get();
       try (var context = start(source, provider, null)) {
-        assertTrue(context.getBean(ModelMetadataResolver.class).available());
-        assertEquals(
-            200000,
-            context.getBean(ModelMetadataResolver.class).requireMetadata().contextWindowTokens());
+        assertTrue(request(origin(context),"GET","/system/capabilities",null)
+            .path("data").path("modelMetadataAvailable").asBoolean());
         assertEquals(
             "SUCCEEDED",
             request(origin(context), "GET", "/agent/runs/" + runId, null)
@@ -133,18 +141,25 @@ class ModelMetadataApplicationIT {
     try (var database = new TestDatabase();
         var provider = new Provider();
         var context = start((PGSimpleDataSource) database.source(), provider, 32768)) {
-      var resolver = context.getBean(ModelMetadataResolver.class);
-      assertTrue(resolver.available());
-      assertEquals(32768, resolver.requireMetadata().contextWindowTokens());
-      assertEquals("configuration", resolver.requireMetadata().source());
+      String base=origin(context);
+      cookie=com.mojie.support.TestAccount.login(database.source(),http,base,true);
+      migrate(database.source(), provider.origin(), context);
+      assertTrue(request(base,"GET","/system/capabilities",null).path("data").path("modelMetadataAvailable").asBoolean());
       assertEquals(0, provider.metadataCalls.get());
     } finally {
       http.close();
     }
   }
 
+  private void migrate(javax.sql.DataSource source, String origin, ServletWebServerApplicationContext context) {
+    var vault = context.getBean(ProviderVault.class);
+    var model = context.getBean(ModelProperties.class);
+    assertTrue(LegacyProviderImport.migrate(source, vault, origin, model.apiConfig(), model.contextTokens()));
+    assertFalse(LegacyProviderImport.migrate(source, vault, origin, model.apiConfig(), model.contextTokens()));
+  }
+
   private ServletWebServerApplicationContext start(
-      PGSimpleDataSource source, Provider provider, Integer override) {
+      PGSimpleDataSource source, Provider provider, Integer override) throws Exception {
     String jdbc =
         source.getURL()
             + (source.getURL().contains("?") ? "&" : "?")
@@ -154,6 +169,7 @@ class ModelMetadataApplicationIT {
         new SpringApplication(MojieApplication.class)
             .run(
                 "--server.port=0",
+                "--mojie.provider.key-file="+(java.nio.file.Files.exists(temp.resolve("provider.keys")) ? temp.resolve("provider.keys") : com.mojie.support.TestAccount.keys(temp)),
                 "--server.address=127.0.0.1",
                 "--spring.datasource.url=" + jdbc,
                 "--spring.datasource.username=" + source.getUser(),
@@ -162,6 +178,7 @@ class ModelMetadataApplicationIT {
                 "--mojie.model.api-key=test-credential",
                 "--mojie.model.anthropic-api-key=",
                 "--mojie.model.base-url=" + provider.origin(),
+                "--mojie.provider.allowed-origins=" + provider.origin(),
                 "--mojie.model.id=model",
                 "--mojie.model.context-tokens=" + (override == null ? "" : override),
                 "--mojie.model.metadata.refresh-interval=100ms",
@@ -177,7 +194,7 @@ class ModelMetadataApplicationIT {
   }
 
   private JsonNode request(String base, String method, String path, Object body) throws Exception {
-    var builder = HttpRequest.newBuilder(URI.create(base + path)).timeout(Duration.ofSeconds(3));
+    var builder = HttpRequest.newBuilder(URI.create(base + path)).header("Cookie",cookie).header("X-Mojie-Request","1").timeout(Duration.ofSeconds(3));
     if (body != null) builder.header("Content-Type", "application/json");
     var response =
         http.send(

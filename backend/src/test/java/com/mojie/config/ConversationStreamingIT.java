@@ -22,6 +22,8 @@ import org.springframework.boot.web.servlet.context.ServletWebServerApplicationC
 
 class ConversationStreamingIT {
   private static final JsonMapper JSON = JsonMapper.builder().build();
+  @org.junit.jupiter.api.io.TempDir java.nio.file.Path temp;
+  private String cookie;
   private final HttpClient http = HttpClient.newHttpClient();
 
   @Test void publicDraftsAreDurableReplayableAndNeverPublishedOnCancellationOrTruncation() throws Exception {
@@ -29,13 +31,17 @@ class ConversationStreamingIT {
       var source = (PGSimpleDataSource) database.source();
       String jdbc = source.getURL() + (source.getURL().contains("?") ? "&" : "?") + "currentSchema=" + source.getCurrentSchema();
       try (var context = (ServletWebServerApplicationContext) new SpringApplication(MojieApplication.class).run(
-          "--server.port=0", "--server.address=127.0.0.1",
+          "--server.port=0", "--mojie.provider.key-file="+com.mojie.support.TestAccount.keys(temp), "--server.address=127.0.0.1",
           "--spring.datasource.url=" + jdbc, "--spring.datasource.username=" + source.getUser(),
           "--spring.datasource.password=" + source.getPassword(), "--spring.main.banner-mode=off", "--logging.level.root=ERROR",
-          "--mojie.model.api-key=test-key", "--mojie.model.api-path=/v1/chat/completions",
-          "--mojie.model.base-url=http://127.0.0.1:" + provider.server.getAddress().getPort(),
+          "--mojie.provider.allowed-origins=http://127.0.0.1:" + provider.server.getAddress().getPort(),
           "--mojie.model.id=test", "--mojie.model.context-tokens=1000000")) {
         String base = "http://127.0.0.1:" + context.getWebServer().getPort() + "/api/v1";
+        cookie=com.mojie.support.TestAccount.login(source,http,base,true);
+        String providerId = request(base, "POST", "/providers", Map.of("name", "Stream test",
+            "baseUrl", "http://127.0.0.1:" + provider.server.getAddress().getPort(), "apiPath",
+            "/v1/chat/completions", "apiKey", "test-key", "modelId", "test", "contextTokens", 1000000)).asText();
+        String other=com.mojie.support.TestAccount.login(source,http,base,false);
         String project = request(base, "POST", "/projects", Map.of("title", "流式验证")).path("id").asText();
         String conversation = request(base, "POST", "/projects/" + project + "/conversations", null).path("id").asText();
         for (int attempt = 1; attempt <= 3; attempt++) {
@@ -52,7 +58,7 @@ class ConversationStreamingIT {
             assertTrue(draft.path("output").path("lastEventSeq").asLong() <= draft.path("lastEventSeq").asLong());
             assertEquals("第一段😀", request(base, "GET", "/agent/runs/" + run, null).path("output").path("text").asText());
             try (InputStream replay = http.send(HttpRequest.newBuilder(URI.create(base + "/agent/runs/" + run + "/events?afterSeq=0"))
-                .timeout(Duration.ofSeconds(3)).build(), HttpResponse.BodyHandlers.ofInputStream()).body();
+                .header("Cookie",cookie).timeout(Duration.ofSeconds(3)).build(), HttpResponse.BodyHandlers.ofInputStream()).body();
                  var worker = Executors.newSingleThreadExecutor()) {
               Future<JsonNode> event = worker.submit(() -> {
                 var reader = new BufferedReader(new InputStreamReader(replay, StandardCharsets.UTF_8));
@@ -64,6 +70,16 @@ class ConversationStreamingIT {
                 throw new AssertionError("No model text event received");
               });
               assertEquals("第一段😀", event.get(3, TimeUnit.SECONDS).path("payload").path("text").asText());
+            }
+            if (attempt == 1) {
+              for (String suffix : List.of("", "/events", "/resources")) {
+                var stranger=http.send(HttpRequest.newBuilder(URI.create(base+"/agent/runs/"+run+suffix))
+                    .header("Cookie",other).build(),HttpResponse.BodyHandlers.ofString());
+                assertEquals(404,stranger.statusCode());
+              }
+              request(base,"PUT","/providers/"+providerId,Map.of("revision",1,"name","新版本","modelId","new-model",
+                  "apiPath","/v1/chat/completions","contextTokens",1000000,
+                  "baseUrl","http://127.0.0.1:"+provider.server.getAddress().getPort(),"apiKey","replacement"));
             }
             if (attempt == 2) request(base, "POST", "/agent/runs/" + run + "/cancel", null);
             else provider.release.countDown();
@@ -105,7 +121,7 @@ class ConversationStreamingIT {
     throw new AssertionError("Streaming run did not terminate");
   }
   private JsonNode request(String base, String method, String path, Object body) throws Exception {
-    var builder = HttpRequest.newBuilder(URI.create(base + path)).timeout(Duration.ofSeconds(4));
+    var builder = HttpRequest.newBuilder(URI.create(base + path)).header("Cookie",cookie).header("X-Mojie-Request","1").timeout(Duration.ofSeconds(4));
     if (body != null) builder.header("Content-Type", "application/json");
     var response = http.send(builder.method(method, body == null ? HttpRequest.BodyPublishers.noBody()
         : HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body))).build(), HttpResponse.BodyHandlers.ofString());
@@ -121,7 +137,10 @@ class ConversationStreamingIT {
       server.createContext("/v1/chat/completions", exchange -> {
         CountDownLatch gate = release;
         int index = calls.incrementAndGet();
-        assertTrue(JSON.readTree(exchange.getRequestBody()).path("stream").asBoolean());
+        var body=JSON.readTree(exchange.getRequestBody());
+        assertTrue(body.path("stream").asBoolean());
+        assertEquals(index==1 ? "test" : "new-model",body.path("model").asText());
+        assertEquals(index==1 ? "Bearer test-key" : "Bearer replacement",exchange.getRequestHeaders().getFirst("Authorization"));
         exchange.getResponseHeaders().set("Content-Type", "text/event-stream");
         exchange.sendResponseHeaders(200, 0);
         try (var output = exchange.getResponseBody()) {

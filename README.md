@@ -22,15 +22,15 @@ Skill 仅按需加载角色、方法和参考文本，结合当前作品的系�
 docker compose -f deploy/compose.yaml -p deploy up -d postgres nginx
 ```
 
-新检出的仓库先将 `deploy/.env.example` 复制为 `deploy/.env`，填写 `MOJIE_MODEL_API_KEY` 即可启用示例模型；通过 `MOJIE_MODEL_API_PATH` 在 `/v1/messages` 与 `/v1/chat/completions` 间切换。模型上下文窗口默认联网获取并缓存；自定义服务无法提供元数据时，可设置 `MOJIE_MODEL_CONTEXT_TOKENS` 覆盖。后端终端运行以下脚本。它会构建 JAR，并从 `deploy/.env` 导出配置后启动 Java：
+将 `deploy/.env.example` 复制为 `deploy/.env`，准备加密主密钥，然后运行后端启动脚本。首次启动会迁移数据库，之后可以直接在 PostgreSQL 开户。账号创建、旧数据认领、Web 模型配置和 HTTPS 部署步骤见 [账号与供应商指南](docs/user-guide/accounts-and-providers.md)。
 
 ```bash
 sh scripts/start-local-backend.sh
 ```
 
-前端终端运行 `(cd web && npm ci && npm run dev)`。浏览器打开 `http://127.0.0.1:8088`，通过容器中的 Nginx 访问。只测后端 API 时可只启动 `postgres`；结束后按需执行 `docker compose -f deploy/compose.yaml -p deploy stop nginx postgres`，数据卷会保留。`deploy` 是原有本地 Compose 项目名，沿用它可继续使用现有数据库卷。本地 Nginx 使用 Linux 主机网络，Java 与 Vite 可继续只监听 `127.0.0.1`。在 `deploy/.env` 中留空 `MOJIE_MODEL_API_KEY` 时可编辑内容，任务提交入口会说明模型未配置。`MOJIE_MODEL_BASE_URL` 填域名根地址，不包含 `/v1`；切换接口后重启后端生效。不支持的接口路径会使后端在启动时明确报错。
+前端终端运行 `(cd web && npm ci && npm run dev)`。浏览器打开 `http://127.0.0.1:8088`，通过容器中的 Nginx 访问。只测后端 API 时可只启动 `postgres`；结束后按需执行 `docker compose -f deploy/compose.yaml -p deploy stop nginx postgres`，数据卷会保留。`deploy` 是原有本地 Compose 项目名，沿用它可继续使用现有数据库卷。本地 Nginx 使用 Linux 主机网络，Java 与 Vite 可继续只监听 `127.0.0.1`。登录后在「设置 → 模型供应商」选择协议、模型和密钥。可在无模型时编辑作品。
 
-固定演示数据可在服务启动后用 `node scripts/seed-demo.mjs` 创建；加 `--scale` 会创建 100 章与 200 条设定，并打印作品及目标章节 ID。对扩展数据执行 `node scripts/check-m4-load.mjs PROJECT_ID TARGET_CHAPTER_ID`，检查分页无重复和 20 次非模型请求延迟。两脚本使用 `MOJIE_API_URL` 指定 API 根地址，默认为 `http://127.0.0.1:8080/api/v1`；要经 Nginx 检查时设为 `http://127.0.0.1:8088/api/v1`。
+已登录的测试账号可将自己的会话值放入临时环境变量 `MOJIE_SESSION_TOKEN`，然后用 `node scripts/seed-demo.mjs` 创建；加 `--scale` 会创建 100 章与 200 条设定，并打印作品及目标章节 ID。对扩展数据执行 `node scripts/check-m4-load.mjs PROJECT_ID TARGET_CHAPTER_ID`，检查分页无重复和 20 次非模型请求延迟。两脚本使用 `MOJIE_API_URL` 指定 API 根地址，默认为 `http://127.0.0.1:8080/api/v1`；要经 Nginx 检查时设为 `http://127.0.0.1:8088/api/v1`。
 
 浏览器端到端回归使用独立、可丢弃的 PostgreSQL 数据库和本地模拟模型，不读取 `deploy/.env` 的真实密钥。先创建测试库并安装 Chromium Headless Shell，然后执行；Playwright 启动脚本会自动构建 Java 后端：
 
@@ -47,7 +47,7 @@ MOJIE_TEST_JDBC_URL=jdbc:postgresql://127.0.0.1:5432/mojie_browser_e2e \
 
 采用 GitHub Actions 构建镜像 → GHCR 发布 → 服务器拉取运行。推送 `main` 后，[镜像工作流](.github/workflows/images.yml) 执行后端单元 / PostgreSQL 集成 / 本地模拟模型测试、部署故障测试、前端测试与静态构建，通过后发布 backend、web 两个镜像。全部构建成功后生成包含两个 digest 的 `deployment-release`，并用 GitHub artifact attestation 证明来源。PR 只测试，不发布镜像；手动运行工作流时也只发布 `main`。当前镜像平台是 `linux/amd64`。
 
-首次手动部署需要 Docker 和 Compose，无需在服务器安装 Maven、Java、Node 或构建镜像。接入自动更新还需要 Python 3、GitHub CLI 和 systemd。首次部署选择 Actions 全部成功的提交，服务器检出同一提交后，复制 `deploy/.env.example` 为 `deploy/.env.prod`，填写数据库密码、稳定的 `MOJIE_CURSOR_SIGNING_KEY` 和 `MOJIE_IMAGE_TAG`（该提交的完整 SHA），按需填写 `MOJIE_MODEL_API_KEY`。GHCR 包默认可能为私有；私有包先执行 `docker login ghcr.io -u aster-sunfell`，在密码提示中输入具有 `read:packages` 权限的 PAT。公开包无需登录。从仓库根目录启动：
+首次手动部署需要 Docker 和 Compose，无需在服务器安装 Maven、Java、Node 或构建镜像。接入自动更新还需要 Python 3、GitHub CLI 和 systemd。首次部署选择 Actions 全部成功的提交，服务器检出同一提交后，复制 `deploy/.env.example` 为 `deploy/.env.prod`，填写数据库密码、稳定的 `MOJIE_CURSOR_SIGNING_KEY` 和 `MOJIE_IMAGE_TAG`（该提交的完整 SHA），按账号与供应商指南准备主密钥文件。GHCR 包默认可能为私有；私有包先执行 `docker login ghcr.io -u aster-sunfell`，在密码提示中输入具有 `read:packages` 权限的 PAT。公开包无需登录。从仓库根目录启动：
 
 ```bash
 cp deploy/.env.example deploy/.env.prod
@@ -56,7 +56,7 @@ docker compose --env-file deploy/.env.prod -f deploy/compose.prod.yaml -p mojie-
 docker compose --env-file deploy/.env.prod -f deploy/compose.prod.yaml -p mojie-prod up -d --no-build --wait --wait-timeout 180
 ```
 
-CI 使用仓库自带的 `GITHUB_TOKEN` 发布镜像，不需要配置服务器 SSH 或生产模型密钥。按 [自动更新操作说明](docs/design/safe-update-operations.md) 完成服务器的一次性接入后，定时器会验签并拉取成功发布，在维护期间用独立数据库和文件卷迁移，失败则恢复旧环境。维护页面阻止操作并保留已打开页面的草稿；开放新版本写入后，恢复会保留新数据。未安装定时器的服务器仍需手动更新。生产入口默认只监听回环地址；公开访问前须配置受保护的 HTTPS 入口，当前 API 没有完整鉴权。保证边界见 [更新与回退方案](docs/design/safe-update-and-rollback.md)，实际验证范围见 [验证记录](docs/verification/safe-update-and-maintenance-2026-10-10.md)。
+CI 使用仓库自带的 `GITHUB_TOKEN` 发布镜像，不需要配置服务器 SSH 或生产模型密钥。按 [自动更新操作说明](docs/design/safe-update-operations.md) 完成服务器的一次性接入后，定时器会验签并拉取成功发布，在维护期间用独立数据库和文件卷迁移，失败则恢复旧环境。维护页面阻止操作并保留已打开页面的草稿；开放新版本写入后，恢复会保留新数据。未安装定时器的服务器仍需手动更新。生产入口默认只监听回环地址；公开访问前须配置受保护的 HTTPS 入口，登录会话通过 Secure Cookie 传递。保证边界见 [更新与回退方案](docs/design/safe-update-and-rollback.md)，实际验证范围见 [验证记录](docs/verification/safe-update-and-maintenance-2026-10-10.md)。
 
 实际进程重启回归可运行 `node scripts/check-active-run-restart.mjs`：先构建 Java 可执行 JAR，并将 `MOJIE_TEST_JDBC_URL` 指向专用可丢弃的 PostgreSQL 数据库；使用 Java 21。脚本会启动和强制中断它自己的 Java 进程，验证活动任务标为 `SERVICE_RESTARTED`，并核对已成功任务、建议及 SSE 事件；不会调用真实模型。
 

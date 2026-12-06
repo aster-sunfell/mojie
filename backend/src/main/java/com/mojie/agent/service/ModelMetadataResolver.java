@@ -8,7 +8,7 @@ import com.mojie.common.error.BusinessException;
 import java.time.Clock;
 import java.time.Duration;
 
-/** One selected model's metadata; admission reads memory without making network requests. */
+/** Resolves context limits from an override, a provider refresh, or an eligible cached result. */
 public final class ModelMetadataResolver {
   private final ModelApiConfig config;
   private final Integer override;

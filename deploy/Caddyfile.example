@@ -1,0 +1,6 @@
+write.example.com {
+    respond /__mojie_deploy_probe 404
+    reverse_proxy 127.0.0.1:8088 {
+        header_up X-Forwarded-Proto {scheme}
+    }
+}

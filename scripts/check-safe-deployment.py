@@ -42,7 +42,10 @@ def main():
     records = []
     config = {'root': str(root), 'applicationPorts': ports, 'gatewayPort': gateway_port,
               'gatewayContainer': 'mojie-verify-gateway-' + token, 'drainTimeoutSeconds': 10}
-    env = dict(os.environ, MOJIE_IMAGE_TAG='verify', MOJIE_DB_PASSWORD='isolated_test_only',
+    # The historical image fixtures do not read this file. Keep the bind inside the test directory.
+    key_file = root / 'provider.keys'
+    key_file.touch(mode=0o600)
+    env = dict(os.environ, MOJIE_PROVIDER_KEY_FILE=str(key_file), MOJIE_IMAGE_TAG='verify', MOJIE_DB_PASSWORD='isolated_test_only',
                MOJIE_CURSOR_SIGNING_KEY='isolated-test-cursor-key', MOJIE_MODEL_API_KEY='',
                ANTHROPIC_API_KEY='', MOJIE_CONTROL_DIR=str(root / 'control'),
                MOJIE_BACKEND_IMAGE=args.old_backend,

@@ -9,6 +9,7 @@ Model credentials stay in the Java process; this script never reads them.
 import argparse
 from datetime import datetime, timezone
 import json
+import os
 from pathlib import Path
 import subprocess
 import time
@@ -51,6 +52,7 @@ class Audit:
     def __init__(self, args):
         self.base = args.base_url.rstrip("/")
         self.output = args.output
+        self.headers = {"X-Mojie-Request": "1", "Cookie": "mojie_session=" + os.environ.get("MOJIE_SESSION_TOKEN", "")}
         commit = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
         self.report = dict(startedAt=self.now(), gitCommit=commit, api=self.base,
                            expectedModel=args.model, cases=[],
@@ -68,7 +70,7 @@ class Audit:
     def api(self, path, method="GET", body=None):
         request = urllib.request.Request(self.base + path, method=method,
                   data=None if body is None else json.dumps(body, ensure_ascii=False).encode(),
-                  headers={"Content-Type": "application/json"})
+                  headers={**self.headers, "Content-Type": "application/json"})
         try:
             with urllib.request.urlopen(request, timeout=15) as response:
                 return json.load(response)["data"]
@@ -147,7 +149,7 @@ class Audit:
                          and latest["content"] == proposal["proposedContent"]
                          and sum(r["source"] == "AGENT" for r in history) == 1)
         with urllib.request.urlopen(urllib.request.Request(self.base + "/agent/runs/" + run_id + "/events",
-                                     headers={"Last-Event-ID": "2"}), timeout=15) as response:
+                                     headers={**self.headers, "Last-Event-ID": "2"}), timeout=15) as response:
             events = [json.loads(line[5:]) for line in response.read().decode().splitlines() if line.startswith("data:")]
         entry["sseReplay"] = dict(count=len(events), lastType=events[-1]["type"] if events else None)
         checks["sseContinuousToTerminal"] = bool(events) and all(e["seq"] == 3 + i for i, e in enumerate(events)) \

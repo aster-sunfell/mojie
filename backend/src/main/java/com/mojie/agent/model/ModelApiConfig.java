@@ -3,7 +3,7 @@ package com.mojie.agent.model;
 import java.net.URI;
 import java.util.Map;
 
-/** Validated, process-wide selection of one model wire protocol. */
+/** One provider endpoint, credential and model selection. */
 public record ModelApiConfig(String apiPath, String baseUrl, String apiKey, String modelId) {
   public static final String MESSAGES = "/v1/messages";
   public static final String CHAT_COMPLETIONS = "/v1/chat/completions";
@@ -78,7 +78,7 @@ public record ModelApiConfig(String apiPath, String baseUrl, String apiKey, Stri
     return raw == null || raw.isBlank() ? null : raw.trim();
   }
 
-  private static String normalizeBaseUrl(String raw) {
+  public static String normalizeBaseUrl(String raw) {
     try {
       URI uri = URI.create(raw);
       if (!(uri.getScheme().equals("http") || uri.getScheme().equals("https"))

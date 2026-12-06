@@ -1,5 +1,7 @@
 package com.mojie.infrastructure.model;
 
+import com.mojie.common.security.UserScope;
+
 import com.mojie.agent.service.port.ModelGateway.TextDelta;
 import java.util.function.Consumer;
 import java.util.concurrent.*;
@@ -22,7 +24,7 @@ public final class ModelTextBuffer implements AutoCloseable {
 
   public ModelTextBuffer(Consumer<TextDelta> sink) {
     this.sink = sink;
-    timer = TIMER.scheduleAtFixedRate(this::scheduledFlush, 100, 100, TimeUnit.MILLISECONDS);
+    timer = TIMER.scheduleAtFixedRate(UserScope.capture(this::scheduledFlush), 100, 100, TimeUnit.MILLISECONDS);
   }
 
   public synchronized void accept(TextDelta delta) {

@@ -9,13 +9,15 @@ export async function api(path, method = 'GET', body) {
   }
   const response = await fetch(`/api/v1${path}`, {
     method,
-    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    headers: { ...(!['GET', 'HEAD', 'OPTIONS'].includes(method) && { 'X-Mojie-Request': '1' }),
+      ...(body !== undefined && { 'Content-Type': 'application/json' }) },
     body: body === undefined ? undefined : JSON.stringify(body)
   })
   if (response.status === 204) return null
   let value
   try { value = await response.json() } catch { throw new Error('服务器返回了无法读取的响应') }
   if (!response.ok) {
+    if (response.status === 401 && !path.startsWith('/auth/')) window.dispatchEvent(new Event('mojie:unauthenticated'))
     if (value.code === 'MAINTENANCE_MODE') reportMaintenance()
     const error = new Error(value.message || '请求失败')
     error.code = value.code

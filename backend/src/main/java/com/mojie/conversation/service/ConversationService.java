@@ -1,5 +1,7 @@
 package com.mojie.conversation.service;
 
+import java.util.function.BooleanSupplier;
+
 import static com.mojie.common.model.JsonSupport.*;
 
 import com.mojie.agent.model.RunAdmission;
@@ -89,9 +91,10 @@ public final class ConversationService {
   private final TransactionRunner tx;
   private final PageCursor cursors;
   private final RunService scheduler;
-  private final String model, schema, process;
+  private final Supplier<String> model;
+  private final String schema, process;
   private final Supplier<Map<String, Object>> config;
-  private final boolean configured;
+  private final BooleanSupplier configured;
 
   public ConversationService(
       ConversationRepository repo,
@@ -104,11 +107,11 @@ public final class ConversationService {
       TransactionRunner tx,
       PageCursor cursors,
       RunService scheduler,
-      String model,
+      Supplier<String> model,
       Supplier<Map<String, Object>> config,
       String schema,
       UUID process,
-      boolean configured) {
+      BooleanSupplier configured) {
     this.repo = repo;
     this.runs = runs;
     this.trace = trace;
@@ -130,7 +133,7 @@ public final class ConversationService {
     return tx.required(
         () -> {
           access.lock(project, false);
-          return repo.insert(project, model, encode(config.get()));
+          return repo.insert(project, model.get(), encode(config.get()));
         });
   }
 
@@ -343,7 +346,7 @@ public final class ConversationService {
     Conversation before = get(id);
     Existing existing = repo.existing(input.clientRequestId());
     if (existing != null) return existing(existing, digest);
-    if (!configured)
+    if (!configured.getAsBoolean())
       throw new BusinessException(
           "CONVERSATION_MODEL_UNAVAILABLE", "Model configuration is unavailable");
     String selectedConfig = encode(config.get());
@@ -360,12 +363,6 @@ public final class ConversationService {
                     receipt[0] = existing(winner, digest);
                     return new RunAdmission.Receipt(winner.id(), winner.status(), false);
                   }
-                  if (!c.modelId().equals(model)
-                      || !compatibleConfig(c.modelConfig(), tree(selectedConfig)))
-                    throw new BusinessException(
-                        "CONVERSATION_MODEL_UNAVAILABLE",
-                        "The conversation's original model configuration is unavailable; create a"
-                            + " new conversation");
                   if (c.lastSeq() != input.expectedConversationSeq()) throw conflict();
                   if (c.activeRunId() != null || runs.activeSlot(c.projectId()) != null)
                     throw busy();
@@ -435,7 +432,7 @@ public final class ConversationService {
                           digest,
                           prompt,
                           schemaHash,
-                          model,
+                          model.get(),
                           selectedConfig,
                           process,
                           retry == null ? null : retry.runId());
@@ -485,18 +482,6 @@ public final class ConversationService {
                   return new RunAdmission.Receipt(run, "QUEUED", true);
                 }));
     return receipt[0];
-  }
-
-  private static boolean compatibleConfig(
-      com.fasterxml.jackson.databind.JsonNode original,
-      com.fasterxml.jackson.databind.JsonNode current) {
-    var originalSkillVersion =
-        ((com.fasterxml.jackson.databind.node.ObjectNode) original).deepCopy();
-    var currentSkillVersion = ((com.fasterxml.jackson.databind.node.ObjectNode) current).deepCopy();
-    var metadata = List.of("contextWindowTokens", "contextWindowSource", "contextWindowFetchedAt");
-    originalSkillVersion.remove(metadata);
-    currentSkillVersion.remove(metadata);
-    return originalSkillVersion.equals(currentSkillVersion);
   }
 
   private Receipt existing(Existing e, String digest) {

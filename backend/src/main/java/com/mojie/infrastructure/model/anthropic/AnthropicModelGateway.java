@@ -1,7 +1,8 @@
 package com.mojie.infrastructure.model.anthropic;
 
 import com.anthropic.client.AnthropicClient;
-import com.anthropic.client.okhttp.AnthropicOkHttpClient;
+import com.anthropic.client.AnthropicClientImpl;
+import com.anthropic.core.ClientOptions;
 import com.anthropic.core.JsonValue;
 import com.anthropic.core.RequestOptions;
 import com.anthropic.core.Timeout;
@@ -44,12 +45,11 @@ public final class AnthropicModelGateway implements ModelGateway, AutoCloseable 
     }
 
     static AnthropicClient createClient(String apiKey, String baseUrl) {
-        AnthropicOkHttpClient.Builder builder = AnthropicOkHttpClient.builder()
-                .apiKey(apiKey)
+        String origin = baseUrl == null ? "https://api.anthropic.com" : baseUrl;
+        return new AnthropicClientImpl(ClientOptions.builder()
+                .baseUrl(origin).httpClient(new MessagesTransport(origin, apiKey))
                 .timeout(Timeout.builder().connect(Duration.ofSeconds(10)).request(Duration.ofSeconds(60)).build())
-                .maxRetries(0);
-        if (baseUrl != null) builder.baseUrl(baseUrl);
-        return builder.build();
+                .maxRetries(0).build());
     }
 
     /** Injection constructor for deterministic adapter tests. */

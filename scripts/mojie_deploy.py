@@ -293,6 +293,8 @@ class DockerDriver:
         postgres = self.container(candidate, 'postgres')
         if self.sql(candidate, "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'") != '0':
             raise RuntimeError('Restore target must be an empty database')
+        # pg_dump includes table grants but excludes cluster-wide roles.
+        self.sql(candidate, "DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='mojie_tenant') THEN CREATE ROLE mojie_tenant NOLOGIN NOBYPASSRLS; END IF; END $$")
         with (backup / 'postgres.dump').open('rb') as source:
             execute(['docker', 'exec', '-i', postgres, 'pg_restore', '-U', 'mojie', '-d', 'mojie', '--exit-on-error', '--single-transaction'], stdin=source)
         volume = self.volumes(candidate)['files']
@@ -351,8 +353,16 @@ class DockerDriver:
             raise RuntimeError('Flyway contains failed migrations')
         if expected is not None and self.fingerprint(record) != expected:
             raise RuntimeError('User content changed during migration or startup')
-        http_json(record['port'], '/api/v1/projects?limit=1')
-        http_json(record['port'], '/api/v1/system/capabilities')
+        protected = self.sql(record, "SELECT to_regclass('tb_user') IS NOT NULL") == 't'
+        for path in ('/api/v1/projects?limit=1', '/api/v1/system/capabilities'):
+            try:
+                http_json(record['port'], path)
+            except urllib.error.HTTPError as error:
+                if not protected or error.code != 401 or json.load(error).get('code') != 'UNAUTHENTICATED':
+                    raise
+            else:
+                if protected:
+                    raise RuntimeError('Protected API accepted an anonymous request')
 
     def verify_gateway(self, record):
         port = self.config.get('gatewayPort', 8088)

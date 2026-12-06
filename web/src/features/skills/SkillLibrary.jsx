@@ -70,7 +70,7 @@ export function SkillLibrary({ onChange, onBusyChange, onDirtyChange }) {
         form.append('files', file)
         form.append('paths', file.webkitRelativePath || (files.length === 1 && file.name.endsWith('.md') ? 'SKILL.md' : file.name))
       })
-      const response = await fetch(`/api/v1/skills${update ? `/${update}/versions` : '/import'}`, { method: 'POST', body: form })
+      const response = await fetch(`/api/v1/skills${update ? `/${update}/versions` : '/import'}`, { method: 'POST', headers: { 'X-Mojie-Request': '1' }, body: form })
       const value = await response.json()
       if (!response.ok) { const e = new Error(value.message || '上传失败'); e.code = value.code; throw e }
       let result = value.data

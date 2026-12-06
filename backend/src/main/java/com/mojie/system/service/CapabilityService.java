@@ -6,14 +6,14 @@ import java.util.function.BooleanSupplier;
 
 public final class CapabilityService {
   private final RuntimeStatus runtime;
-  private final boolean configured;
-  private final String modelId;
+  private final BooleanSupplier configured;
+  private final java.util.function.Supplier<String> modelId;
   private final BooleanSupplier metadataAvailable;
 
   public CapabilityService(
       RuntimeStatus runtime,
-      boolean configured,
-      String modelId,
+      BooleanSupplier configured,
+      java.util.function.Supplier<String> modelId,
       BooleanSupplier metadataAvailable) {
     this.runtime = runtime;
     this.configured = configured;
@@ -23,8 +23,8 @@ public final class CapabilityService {
 
   public Capabilities capabilities() {
     return new Capabilities(
-        configured && runtime.healthy(),
-        modelId,
+        configured.getAsBoolean() && runtime.healthy(),
+        modelId.get(),
         metadataAvailable.getAsBoolean(),
         2000,
         6000,

@@ -1,8 +1,11 @@
 package com.mojie.config;
 
+import java.util.function.BooleanSupplier;
+
+import com.mojie.provider.ProviderRuntime;
+
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.mojie.agent.api.sse.RunEventStream;
-import com.mojie.agent.model.ModelApiConfig;
 import com.mojie.agent.model.RunAdmission.Config;
 import com.mojie.agent.repository.jdbc.*;
 import com.mojie.agent.service.*;
@@ -14,8 +17,6 @@ import com.mojie.common.transaction.TransactionRunner;
 import com.mojie.content.repository.jdbc.JdbcContentReadRepository;
 import com.mojie.content.service.ContentReadService;
 import com.mojie.infrastructure.model.*;
-import com.mojie.infrastructure.model.anthropic.AnthropicModelGateway;
-import com.mojie.infrastructure.model.openai.ChatCompletionsModelGateway;
 import com.mojie.infrastructure.runtime.*;
 import com.mojie.proposal.repository.jdbc.JdbcProposalRepository;
 import com.mojie.system.repository.jdbc.JdbcDatabaseProbe;
@@ -71,12 +72,12 @@ public class AgentConfiguration {
         clock,
         processId,
         prompt,
-        modelId,
+        () -> modelId,
         outputTokens,
         cursorKey,
-        apiPath,
+        () -> apiPath,
         () -> Map.of("contextWindowTokens", contextWindow),
-        configured,
+        () -> configured,
         traceEnabled);
   }
 
@@ -89,12 +90,12 @@ public class AgentConfiguration {
       Clock clock,
       UUID processId,
       String prompt,
-      String modelId,
+      Supplier<String> modelId,
       int outputTokens,
       byte[] cursorKey,
-      String apiPath,
+      Supplier<String> apiPath,
       Supplier<Map<String, Object>> modelMetadata,
-      boolean configured,
+      BooleanSupplier configured,
       boolean traceEnabled) {
     var runRepository = new JdbcRunRepository(source);
     var traceRepository = new JdbcRunTraceRepository(source);
@@ -149,9 +150,9 @@ public class AgentConfiguration {
         () -> {
           Map<String, Object> snapshot = new LinkedHashMap<>();
           snapshot.put("maxOutputTokens", outputTokens);
-          snapshot.put("apiPath", apiPath);
+          snapshot.put("apiPath", apiPath.get());
           snapshot.putAll(modelMetadata.get());
-          return new Config(prompt, schema, modelId, Map.copyOf(snapshot));
+          return new Config(prompt, schema, modelId.get(), Map.copyOf(snapshot));
         };
     var runs =
         new RunService(
@@ -174,53 +175,10 @@ public class AgentConfiguration {
         startup);
   }
 
-  @Bean
-  ModelApiConfig modelApiConfig(ModelProperties properties) {
-    return properties.apiConfig();
-  }
-
   @Bean(destroyMethod = "close")
   HttpModelMetadataClient modelMetadataClient(ModelProperties properties, Clock clock) {
     var metadata = properties.metadata();
     return new HttpModelMetadataClient(metadata.catalogUrl(), metadata.requestTimeout(), clock);
-  }
-
-  @Bean
-  ModelMetadataResolver modelMetadataResolver(
-      ModelApiConfig config,
-      ModelProperties properties,
-      DataSource source,
-      HttpModelMetadataClient client,
-      Clock clock) {
-    return new ModelMetadataResolver(
-        config,
-        properties.contextTokens(),
-        new JdbcModelMetadataRepository(source),
-        client,
-        clock,
-        properties.metadata().refreshInterval(),
-        properties.metadata().maxCacheAge());
-  }
-
-  @Bean(initMethod = "start", destroyMethod = "close")
-  ModelMetadataRefresher modelMetadataRefresher(
-      ModelMetadataResolver resolver, ModelProperties properties, StartupLifecycle startup) {
-    return new ModelMetadataRefresher(resolver, properties.metadata().refreshInterval());
-  }
-
-  @Bean
-  ModelGateway modelGateway(ModelApiConfig config, ModelStreamingProperties streaming) {
-    return !config.configured()
-        ? request -> {
-          throw new ModelGateway.ModelException("MODEL_ERROR", "Model is not configured");
-        }
-        : switch (config.apiPath()) {
-          case ModelApiConfig.MESSAGES ->
-              AnthropicModelGateway.configured(config.apiKey(), config.baseUrl(), streaming.timeouts());
-          case ModelApiConfig.CHAT_COMPLETIONS ->
-              new ChatCompletionsModelGateway(config.apiKey(), config.baseUrl(), streaming.timeouts());
-          default -> throw new IllegalStateException("Unsupported model API path");
-        };
   }
 
   @Bean
@@ -230,8 +188,7 @@ public class AgentConfiguration {
       TransactionRunner transactions,
       PageCursor cursors,
       ModelGateway model,
-      ModelApiConfig config,
-      ModelMetadataResolver metadata,
+      ProviderRuntime runtime,
       Clock clock,
       UUID processId) {
     String secret =
@@ -245,12 +202,12 @@ public class AgentConfiguration {
         clock,
         processId,
         systemPrompt(),
-        config.modelId(),
+        () -> runtime.config().modelId(),
         16_000,
         secret.getBytes(StandardCharsets.UTF_8),
-        config.apiPath(),
-        () -> metadata.requireMetadata().snapshot(),
-        config.configured(),
+        () -> runtime.config().apiPath(),
+        runtime::metadata,
+        () -> runtime.config().configured(),
         "true".equalsIgnoreCase(System.getenv("MOJIE_DEV_TRACE")));
   }
 
@@ -297,9 +254,9 @@ public class AgentConfiguration {
 
   @Bean
   CapabilityService capabilityService(
-      ModelApiConfig config, BoundedRunExecutor executor, ModelMetadataResolver metadata) {
+      ProviderRuntime runtime, BoundedRunExecutor executor) {
     return new CapabilityService(
-        executor, config.configured(), config.modelId(), metadata::available);
+        executor, () -> runtime.config().configured(), () -> runtime.config().modelId(), runtime::available);
   }
 
   private static String systemPrompt() {

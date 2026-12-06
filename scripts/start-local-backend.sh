@@ -16,4 +16,6 @@ set -a
 . "$env_file"
 set +a
 
+# Local Vite/Nginx listens on loopback HTTP.
+export MOJIE_SESSION_SECURE="${MOJIE_SESSION_SECURE:-false}"
 exec java -jar target/mojie-agent-core-0.1.0-SNAPSHOT-exec.jar

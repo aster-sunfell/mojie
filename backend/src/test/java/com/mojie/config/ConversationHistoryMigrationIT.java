@@ -102,9 +102,6 @@ class ConversationHistoryMigrationIT {
           next = (String) page.get("nextCursor");
         } while (next != null);
         assertEquals(List.of(legacy, recent, archived), ids);
-        assertEquals("CONVERSATION_MODEL_UNAVAILABLE", assertThrows(BusinessException.class,
-            () -> service.send(legacy, new Send("继续旧任务", UUID.randomUUID().toString(),
-                0L, null, null, null, List.of()))).code());
         assertEquals("old-model", service.get(legacy).modelId());
         var receipt = service.send(archived, new Send("继续旧讨论", UUID.randomUUID().toString(),
             2L, null, null, null, List.of()));

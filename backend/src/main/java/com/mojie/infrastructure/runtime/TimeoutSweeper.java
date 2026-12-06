@@ -2,6 +2,7 @@ package com.mojie.infrastructure.runtime;
 
 import com.mojie.agent.service.*;
 import com.mojie.agent.service.loop.LoopOutcome;
+import com.mojie.common.security.UserScope;
 import java.util.concurrent.*;
 
 public final class TimeoutSweeper implements AutoCloseable {
@@ -18,7 +19,8 @@ public final class TimeoutSweeper implements AutoCloseable {
   }
 
   public void start() {
-    timer.scheduleAtFixedRate(this::sweepSafely, 2, 2, TimeUnit.SECONDS);
+    timer.scheduleAtFixedRate(
+        () -> UserScope.runMaintenance(this::sweepSafely), 2, 2, TimeUnit.SECONDS);
   }
 
   private void sweepSafely() {

@@ -163,9 +163,11 @@ VALUES(?::uuid,?::uuid,?::uuid,?,?,?::uuid,?,?,?::uuid,?,?,?,?::uuid,?,?,?,?,?::
   public int occupy(String conversation, long expected, String run, boolean retry, String title) {
     return db.update(
         "UPDATE tb_conversation SET"
+            + " (model_id,model_config)=(SELECT model_id,config_snapshot FROM tb_agent_run WHERE id=?::uuid),"
             + " active_run_id=?::uuid,last_seq=last_seq+?,version=version+1,title=CASE WHEN"
             + " title='新对话' THEN ? ELSE title END,updated_at=now() WHERE id=?::uuid AND last_seq=?"
             + " AND active_run_id IS NULL",
+        run,
         run,
         retry ? 0 : 1,
         title,

@@ -161,7 +161,6 @@ public final class JdbcSkillRepository implements SkillRepository {
   }
 
   public void finishExpiration(String id) {
-    lockQuota();
     var a =
         db.first(
             "UPDATE tb_artifact SET status='EXPIRED' WHERE id=?::uuid AND status='DELETING'"
@@ -169,7 +168,7 @@ public final class JdbcSkillRepository implements SkillRepository {
             id);
     if (a != null)
       db.update(
-          "UPDATE tb_skill_quota SET used_bytes=used_bytes-? WHERE singleton", a.get("sizeBytes"));
+          "UPDATE tb_skill_quota SET used_bytes=used_bytes-? WHERE owner_id=(SELECT owner_id FROM tb_project WHERE id=(SELECT project_id FROM tb_artifact WHERE id=?::uuid))", a.get("sizeBytes"), id);
   }
 
   public void validating(String upload) {
@@ -236,11 +235,11 @@ public final class JdbcSkillRepository implements SkillRepository {
   }
 
   public void fail(String upload, String code, String detail) {
-    lockQuota();
+    db.first("SELECT owner_id FROM tb_skill_quota WHERE owner_id=(SELECT owner_id FROM tb_skill_upload WHERE id=?::uuid) FOR UPDATE", upload);
     db.update(
         "UPDATE tb_skill_quota SET reserved_bytes=reserved_bytes-COALESCE((SELECT reserved_bytes"
-            + " FROM tb_skill_upload WHERE id=?::uuid AND status<>'READY'),0) WHERE singleton",
-        upload);
+            + " FROM tb_skill_upload WHERE id=?::uuid AND status<>'READY'),0) WHERE owner_id=(SELECT owner_id FROM tb_skill_upload WHERE id=?::uuid)",
+        upload, upload);
     db.update(
         "UPDATE tb_skill_upload SET status='FAILED',reserved_bytes=0,error_code=?,error_detail=?"
             + " WHERE id=?::uuid AND status<>'READY'",

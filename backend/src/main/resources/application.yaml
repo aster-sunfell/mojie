@@ -22,6 +22,11 @@ server:
   address: "${MOJIE_BIND_HOST:127.0.0.1}"
 
 mojie:
+  session:
+    secure: "${MOJIE_SESSION_SECURE:true}"
+  provider:
+    key-file: "${MOJIE_PROVIDER_KEY_FILE:}"
+    allowed-origins: "${MOJIE_PROVIDER_ALLOWED_ORIGINS:}"
   model:
     api-path: "${MOJIE_MODEL_API_PATH:/v1/messages}"
     base-url: "${MOJIE_MODEL_BASE_URL:}"

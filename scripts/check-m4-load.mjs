@@ -12,7 +12,8 @@ async function api(path, method = 'GET', body) {
   const started = performance.now()
   const response = await fetch(`${base}${path}`, {
     method,
-    headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+    headers: { 'X-Mojie-Request': '1', Cookie: `mojie_session=${process.env.MOJIE_SESSION_TOKEN || ''}`,
+      ...(body !== undefined && { 'content-type': 'application/json' }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   const result = await response.json()

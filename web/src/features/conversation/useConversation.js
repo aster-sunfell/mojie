@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { api, readableError } from '../../shared/api/client.js'
+import { AccountContext } from '../account/AccountBoundary.jsx'
 import { useRun } from '../agent/useRun.js'
 import { active } from '../agent/status.js'
 
@@ -8,7 +9,10 @@ const latestRun = (current, incoming) => current && ((current.lastEventSeq || 0)
   || !active(current.status) && active(incoming.status)) ? current : incoming
 
 export function useConversation({ projectId, getContext, projectBusy, onActivityChange }) {
-  const storageKey = `mojie:conversation:${projectId}`
+  const account = useContext(AccountContext)
+  // The historical account owns existing local drafts written before user accounts existed.
+  const personalStorage = account && account.user.id !== '00000000-0000-4000-8000-000000000001'
+  const storageKey = personalStorage ? `mojie:${account.user.id}:conversation:${projectId}` : `mojie:conversation:${projectId}`
   const [id, setId] = useState(() => localStorage.getItem(storageKey) || '')
   const scope = useRef(id), drafts = useRef({}), mounted = useRef(true)
   const [draft, setDraft] = useState(() => {
@@ -103,8 +107,11 @@ export function useConversation({ projectId, getContext, projectBusy, onActivity
   }, [])
   useEffect(() => { setItems([]); setCursor(null); loadList().catch(() => {}) }, [loadList])
   useEffect(() => {
-    api('/system/capabilities').then(value => { if (mounted.current) setCapabilities(value) })
+    const refresh = () => api('/system/capabilities').then(value => { if (mounted.current) setCapabilities(value) })
       .catch(() => { if (mounted.current) setCapabilities({ unavailable: true }) })
+    refresh()
+    window.addEventListener('mojie:providers', refresh)
+    return () => window.removeEventListener('mojie:providers', refresh)
   }, [])
   useEffect(() => {
     if (!capabilities || capabilities.agentConfigured && capabilities.modelMetadataAvailable !== false && !capabilities.unavailable) return
@@ -139,7 +146,7 @@ export function useConversation({ projectId, getContext, projectBusy, onActivity
   }, [conversation?.activeRunId, load])
   const taskActive = Boolean(conversation?.activeRunId || runs[runId] && active(runs[runId].status))
   const unavailableReason = !capabilities ? '正在连接写作助手…' : capabilities.unavailable ? '暂时无法连接写作助手，请稍后重试。'
-    : !capabilities.agentConfigured ? '模型尚未配置；章节和设定仍可编辑。'
+    : !capabilities.agentConfigured ? '请在设置中的「模型供应商」配置默认模型。'
       : capabilities.modelMetadataAvailable === false ? '模型信息暂不可用，请稍后重试；章节和设定仍可编辑。' : ''
 
   async function action(fn) {

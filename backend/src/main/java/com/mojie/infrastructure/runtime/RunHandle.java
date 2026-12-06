@@ -1,5 +1,7 @@
 package com.mojie.infrastructure.runtime;
 
+import com.mojie.common.security.UserScope;
+
 import com.mojie.agent.service.port.RunExecutor.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.*;
@@ -24,12 +26,13 @@ final class RunHandle implements ExecutionControl {
     projectId = execution.projectId();
     runId = execution.runId();
     this.release = release;
+    Runnable work = UserScope.capture(() -> execution.work().accept(this));
     task =
         new FutureTask<>(
             () -> {
               if (!phase.compareAndSet(Phase.REGISTERED, Phase.STARTED)) return null;
               try {
-                execution.work().accept(this);
+                work.run();
               } finally {
                 phase.set(Phase.EXITED);
                 exited.accept(this);

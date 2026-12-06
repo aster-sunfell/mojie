@@ -93,6 +93,7 @@ public final class JdbcAccess {
     ResultSetMetaData metadata = rs.getMetaData();
     for (int i = 1; i <= metadata.getColumnCount(); i++) {
       String name = metadata.getColumnLabel(i);
+      if (name.equals("owner_id")) continue;
       String[] parts = name.split("_");
       StringBuilder key = new StringBuilder(parts[0]);
       for (int j = 1; j < parts.length; j++)

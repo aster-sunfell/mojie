@@ -1,0 +1,122 @@
+package com.mojie.provider;
+
+import com.mojie.agent.model.*;
+import com.mojie.agent.repository.jdbc.JdbcModelMetadataRepository;
+import com.mojie.agent.service.ModelMetadataResolver;
+import com.mojie.agent.service.port.ModelGateway;
+import com.mojie.common.error.BusinessException;
+import com.mojie.common.security.UserScope;
+import com.mojie.config.*;
+import com.mojie.infrastructure.model.HttpModelMetadataClient;
+import com.mojie.infrastructure.model.anthropic.AnthropicModelGateway;
+import com.mojie.infrastructure.model.openai.ChatCompletionsModelGateway;
+import java.time.Clock;
+import java.util.*;
+import java.util.function.Consumer;
+import javax.sql.DataSource;
+import org.springframework.stereotype.Component;
+
+@Component
+public final class ProviderRuntime implements ModelGateway {
+  private final Providers providers;
+  private final ModelProperties properties;
+  private final ModelStreamingProperties streaming;
+  private final JdbcModelMetadataRepository cache;
+  private final HttpModelMetadataClient client;
+  private final Clock clock;
+
+  public ProviderRuntime(
+      Providers providers,
+      ModelProperties properties,
+      ModelStreamingProperties streaming,
+      DataSource db,
+      HttpModelMetadataClient client,
+      Clock clock) {
+    this.providers = providers;
+    this.properties = properties;
+    this.streaming = streaming;
+    cache = new JdbcModelMetadataRepository(db);
+    this.client = client;
+    this.clock = clock;
+  }
+
+  public Providers.Selection selected() {
+    return UserScope.once(this, () -> providers.selection(null));
+  }
+
+  public ModelApiConfig config() {
+    return selected().config();
+  }
+
+  public Map<String, Object> metadata() {
+    var selected = selected();
+    if (!selected.config().configured())
+      throw new BusinessException("MODEL_ERROR", "请先在设置中添加默认供应商");
+    var resolver =
+        new ModelMetadataResolver(
+            selected.config(),
+            selected.contextTokens(),
+            cache,
+            client,
+            clock,
+            properties.metadata().refreshInterval(),
+            properties.metadata().maxCacheAge());
+    resolver.loadCache();
+    try {
+      resolver.refreshIfNeeded();
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+    } catch (Exception ignored) {
+      /* requireMetadata checks the age of the last successful result. */
+    }
+    var snapshot = new HashMap<>(resolver.requireMetadata().snapshot());
+    snapshot.put("providerId", selected.id().toString());
+    snapshot.put("providerRevision", selected.revision());
+    return snapshot;
+  }
+
+  public boolean available() {
+    if (!config().configured()) return false;
+    try {
+      metadata();
+      return true;
+    } catch (BusinessException e) {
+      return false;
+    }
+  }
+
+  public Response call(Request request) throws ModelException {
+    return invoke(config(), request, null);
+  }
+
+  public Response call(Request request, Consumer<TextDelta> onDelta) throws ModelException {
+    return invoke(config(), request, onDelta);
+  }
+
+  public void test(UUID id) {
+    var c = providers.selection(id).config();
+    try {
+      invoke(
+          c,
+          new Request(
+              "Reply briefly.", List.of(Message.user("OK?")), List.of(), c.modelId(), 16, 15000),
+          null);
+    } catch (ModelException e) {
+      throw new BusinessException("MODEL_ERROR", "供应商测试失败，请检查地址、协议、模型和密钥");
+    }
+  }
+
+  private Response invoke(ModelApiConfig c, Request request, Consumer<TextDelta> sink)
+      throws ModelException {
+    if (ModelApiConfig.MESSAGES.equals(c.apiPath())) {
+      try (var gateway =
+          AnthropicModelGateway.configured(c.apiKey(), c.baseUrl(), streaming.timeouts())) {
+        return sink == null ? gateway.call(request) : gateway.call(request, sink);
+      }
+    }
+    try (var gateway =
+        new ChatCompletionsModelGateway(c.apiKey(), c.baseUrl(), streaming.timeouts())) {
+      return sink == null ? gateway.call(request) : gateway.call(request, sink);
+    }
+  }
+}

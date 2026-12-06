@@ -1,6 +1,7 @@
 package com.mojie.config;
 
 import com.mojie.agent.service.RunLifecycleService;
+import com.mojie.common.security.UserScope;
 import com.mojie.infrastructure.runtime.*;
 import java.util.UUID;
 import org.flywaydb.core.Flyway;
@@ -28,8 +29,11 @@ public final class StartupLifecycle {
 
   public synchronized void start() {
     if (started) return;
-    flyway.migrate();
-    lifecycle.failPreviousProcessRuns(processId);
+    UserScope.runMaintenance(
+        () -> {
+          flyway.migrate();
+          lifecycle.failPreviousProcessRuns(processId);
+        });
     sweeper.start();
     executor.markReady();
     started = true;

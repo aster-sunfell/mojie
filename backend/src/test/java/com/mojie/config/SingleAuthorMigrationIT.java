@@ -38,7 +38,7 @@ class SingleAuthorMigrationIT {
           + " JOIN tb_agent_run r ON r.id=m.run_id ORDER BY c.id,m.seq";
       var historyBefore = db.query(historySql);
       assertEquals(2, historyBefore.size());
-      Flyway.configure().dataSource(source).load().migrate();
+      Flyway.configure().dataSource(source).target("16").load().migrate();
       assertEquals(historyBefore, db.query(historySql));
       var content = TestServices.content(source);
       assertEquals(

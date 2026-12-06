@@ -32,22 +32,23 @@ services:
         condition: service_completed_successfully
     volumes:
       - mojie_files:/data
+      - type: bind
+        source: "${MOJIE_PROVIDER_KEY_FILE:-/etc/mojie/provider.keys}"
+        target: /run/secrets/provider.keys
+        read_only: true
+        bind: { create_host_path: false, selinux: z }
       - "${MOJIE_CONTROL_DIR:-./control}:/run/mojie-control:ro,z"
     environment:
       MOJIE_DATA_DIR: /data
+      MOJIE_SESSION_SECURE: "true"
+      MOJIE_PROVIDER_KEY_FILE: /run/secrets/provider.keys
+      MOJIE_PROVIDER_ALLOWED_ORIGINS: "${MOJIE_PROVIDER_ALLOWED_ORIGINS:-}"
       MOJIE_MAINTENANCE_FILE: /run/mojie-control/maintenance
       MOJIE_DB_URL: jdbc:postgresql://postgres:5432/mojie
       MOJIE_DB_USER: mojie
       MOJIE_DB_PASSWORD: "${MOJIE_DB_PASSWORD:?Set MOJIE_DB_PASSWORD in deploy/.env.prod}"
       MOJIE_BIND_HOST: 0.0.0.0
       MOJIE_CURSOR_SIGNING_KEY: "${MOJIE_CURSOR_SIGNING_KEY:?Set MOJIE_CURSOR_SIGNING_KEY in deploy/.env.prod}"
-      MOJIE_MODEL_API_PATH: "${MOJIE_MODEL_API_PATH:-/v1/messages}"
-      MOJIE_MODEL_BASE_URL: "${MOJIE_MODEL_BASE_URL:-}"
-      MOJIE_MODEL_API_KEY: "${MOJIE_MODEL_API_KEY:-}"
-      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:-}"
-      MOJIE_ANTHROPIC_BASE_URL: "${MOJIE_ANTHROPIC_BASE_URL:-}"
-      MOJIE_MODEL_ID: "${MOJIE_MODEL_ID:-}"
-      MOJIE_MODEL_CONTEXT_TOKENS: "${MOJIE_MODEL_CONTEXT_TOKENS:-}"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/api/v1/health | grep -Eq '\"status\"[[:space:]]*:[[:space:]]*\"UP\"'"]
       interval: 10s

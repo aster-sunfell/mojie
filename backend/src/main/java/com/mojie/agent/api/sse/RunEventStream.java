@@ -1,5 +1,7 @@
 package com.mojie.agent.api.sse;
 
+import com.mojie.common.security.UserScope;
+
 import com.mojie.agent.model.RunEvent;
 import com.mojie.agent.service.RunEventQueryService;
 import com.mojie.common.error.BusinessException;
@@ -67,6 +69,7 @@ public final class RunEventStream implements AutoCloseable {
 
   private final class Subscription {
 
+    final Runnable deliver = UserScope.capture(this::send);
     final String runId;
     final SseEmitter emitter = new SseEmitter(0L);
     final AtomicBoolean closed = new AtomicBoolean();
@@ -94,7 +97,7 @@ public final class RunEventStream implements AutoCloseable {
     void dispatch() {
       if (closed.get() || !inFlight.compareAndSet(false, true)) return;
       try {
-        delivery.execute(this::send);
+        delivery.execute(deliver);
       } catch (RejectedExecutionException e) {
         inFlight.set(false);
         stop();
@@ -105,6 +108,11 @@ public final class RunEventStream implements AutoCloseable {
     void send() {
       try {
         if (closed.get()) return;
+        if (!UserScope.sessionValid()) {
+          stop();
+          emitter.complete();
+          return;
+        }
         var batch = query.events(runId, cursor, 100);
         for (RunEvent event : batch) {
           if (closed.get()) return;
