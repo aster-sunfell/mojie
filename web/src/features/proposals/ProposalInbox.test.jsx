@@ -120,6 +120,7 @@ test('direct review protects drafts and badges change only after the suggestion 
   expect(screen.queryByRole('region', { name: '待处理建议' })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '应用', exact: true }))
   await screen.findByRole('button', { name: '重试保存修改' })
+  fireEvent.click(screen.getByRole('button', { name: '写作助手' }))
   expect(screen.getByRole('button', { name: '待处理建议 3' })).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: '重试保存修改' }))
   await screen.findByRole('button', { name: '待处理建议 2' })

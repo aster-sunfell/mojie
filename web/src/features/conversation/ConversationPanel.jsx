@@ -9,7 +9,8 @@ import { activeSkillQuery, mentionsFromText, removeSkillMention, skillToken } fr
 import { useConversation } from './useConversation.js'
 import { ConversationTurn } from './ConversationTurn.jsx'
 import { ConversationSkills } from './ConversationSkills.jsx'
-import { RouteLink } from '../../shared/ui/RouteLink.jsx'
+import { ComposerModel } from './ComposerModel.jsx'
+import { ConversationProposals, proposalsForRun } from './ConversationProposals.jsx'
 import './conversation.css'
 
 export function ConversationPanel({ projectId, capabilities, chapters, title, initialId, draftKey, storageKey, mountKey, onCreated, onInfo, navigate,
@@ -120,6 +121,9 @@ export function ConversationPanel({ projectId, capabilities, chapters, title, in
   const replies = new Map(chat.messages.filter(m => m.role === 'ASSISTANT' && m.runId).map(m => [m.runId, m]))
   const userRuns = new Set(chat.messages.filter(m => m.role === 'USER' && m.runId).map(m => m.runId))
   const turns = chat.messages.filter(m => m.role === 'USER' || !userRuns.has(m.runId))
+  const proposals = turns.flatMap((turn, index) => proposalsForRun(chat.runs[turn.runId]).map(proposal => ({
+    ...proposal, turnNumber: index + 1,
+  })))
   const status = chat.taskActive ? chat.cancelRequested ? '正在停止…' : chat.connection === 'reconnecting' ? '连接中断，正在重连并查询状态…' : '正在处理…'
     : ''
   const inputLength = [...chat.draft.input].length
@@ -143,7 +147,7 @@ export function ConversationPanel({ projectId, capabilities, chapters, title, in
       <div className="assistantInner messageList">
         {chat.loading && <p className="muted">正在恢复对话…</p>}
         {turns.map(m => <ConversationTurn key={m.id} message={m} reply={m.role === 'USER' ? replies.get(m.runId) : null} run={chat.runs[m.runId]} chapterNames={chapterNames}
-          reviewInfo={reviewInfo} proposalStatuses={proposalStatuses} connection={chat.connection} onOpenProposal={onOpenProposal} onSource={(value, run) => setSource({ value, run })}
+          connection={chat.connection} onSource={(value, run) => setSource({ value, run })}
           cancelRequested={chat.cancelRequested && chat.conversation?.activeRunId === m.runId}
           onRetry={chat.retry} canRetry={lastUser?.id === m.id && !chat.taskActive && !chat.busy && !projectBusy} />)}
         {!chat.loading && chat.messages.length === 0 && <p className="assistantEmptyMessage">告诉助手你的需求，它会按需查阅作品、分析问题或提出修改建议。</p>}
@@ -151,6 +155,8 @@ export function ConversationPanel({ projectId, capabilities, chapters, title, in
       {unseen && <button className="newReplyButton" onClick={scrollToBottom}>查看新回复 ↓</button>}
     </ScrollArea>
     <form onSubmit={send} className="assistantInner conversationComposer" aria-label="写作助手输入区">
+      {proposals.length > 0 && <ConversationProposals key={chat.id} proposals={proposals} chapterNames={chapterNames}
+        reviewInfo={reviewInfo} statuses={proposalStatuses} onOpen={onOpenProposal} />}
       <div className="assistantInputBox">
         <textarea ref={textarea} aria-label="对话消息" rows={1} placeholder="告诉助手你想做什么…"
           value={chat.draft.input} disabled={chat.busy}
@@ -186,19 +192,20 @@ export function ConversationPanel({ projectId, capabilities, chapters, title, in
             updateInput(value, value.length); setSkillQuery(null)
           }}><Icon name="close" size={12} /></button>
         </span>)}</div>}
+        {chapter && chat.draft.useChapter !== false ? <div className="assistantChapterReference">
+          <Tooltip label={`优先参考：${chapter.title} · 已保存 v${chapter.version}`}>
+            <span className="assistantChapterLabel"><Icon name="book" size={14} /><span>本轮参考：{chapter.title}</span></span>
+          </Tooltip>
+          <Tooltip label="移除章节参考"><button type="button" className="assistantReferenceRemove" aria-label="移除章节参考" disabled={chat.busy}
+            onClick={() => chat.updateDraft({ useChapter: false })}><Icon name="close" size={12} /></button></Tooltip>
+        </div> : chapter && <button type="button" className="link assistantUseChapter" disabled={chat.busy}
+          onClick={() => chat.updateDraft({ useChapter: true })}>使用当前章节</button>}
         <div className="assistantInputTools"><div className="assistantContext">
+          <ComposerModel capabilities={capabilities} navigate={navigate} visible={visible} />
           <Tooltip label={skillLabel}><button type="button" className="assistantIconButton assistantSkillButton" aria-label="引用 Skill"
             disabled={chat.busy} onClick={() => { setSkillQuery(null); setSkillPicker(true); loadSkills() }}>
             <Icon name="skill" />
           </button></Tooltip>
-          {chapter && chat.draft.useChapter !== false ? <div className="assistantChapterReference">
-            <Tooltip label={`优先参考：${chapter.title} · 已保存 v${chapter.version}`}>
-              <span className="assistantChapterLabel"><Icon name="book" size={14} /><span>{chapter.title}</span></span>
-            </Tooltip>
-            <Tooltip label="移除章节参考"><button type="button" className="assistantReferenceRemove" aria-label="移除章节参考" disabled={chat.busy}
-              onClick={() => chat.updateDraft({ useChapter: false })}><Icon name="close" size={12} /></button></Tooltip>
-          </div> : chapter && <button type="button" className="link assistantUseChapter" disabled={chat.busy}
-            onClick={() => chat.updateDraft({ useChapter: true })}>使用当前章节</button>}
         </div>
           <Tooltip label={sendLabel}><button type={chat.taskActive ? 'button' : 'submit'} className="assistantSend" aria-label={sendLabel}
             disabled={chat.taskActive ? chat.cancelRequested || chat.busy : !canSend}
@@ -207,9 +214,7 @@ export function ConversationPanel({ projectId, capabilities, chapters, title, in
           </button></Tooltip>
         </div>
       </div>
-      <div className="assistantHelp"><span>{chat.capabilities?.agentConfigured === false
-        ? <RouteLink className="configureProvider" href="/settings/providers" onNavigate={navigate}>配置模型供应商</RouteLink>
-        : chat.unavailableReason || (dirty && chat.draft.useChapter !== false ? '助手读取已保存版本，本轮不包含未保存正文。' : projectBusy && !chat.taskActive ? '作品有任务正在执行，结束后可发送。' : 'Enter 发送 · Shift+Enter 换行')}
+      <div className="assistantHelp"><span>{(capabilities?.agentConfigured === false ? '配置默认模型后即可发送。' : chat.unavailableReason) || (dirty && chat.draft.useChapter !== false ? '助手读取已保存版本，本轮不包含未保存正文。' : projectBusy && !chat.taskActive ? '作品有任务正在执行，结束后可发送。' : 'Enter 发送 · Shift+Enter 换行')}
       </span>{(inputFocused || inputLength >= 6000) && <span className={inputLength > 8000 ? 'error' : ''}>{inputLength}/8000</span>}</div>
       {chat.error && <p className="error assistantError" role="alert">{chat.error}</p>}
     </form>

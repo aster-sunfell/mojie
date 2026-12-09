@@ -95,7 +95,7 @@ test('late proposal detail from a previously selected task cannot appear under a
   window.history.replaceState({}, '', '/projects/p/chapters/c')
   let finishOldProposal
   const oldProposal = new Promise(resolve => { finishOldProposal = resolve })
-  const run = id => ({ id, projectId: 'p', targetChapterId: 'c', status: 'SUCCEEDED', proposalId: `q-${id}`,
+  const run = id => ({ id, projectId: 'p', targetChapterId: 'c', status: 'SUCCEEDED', proposalId: `q-${id}`, proposalStatus: 'PENDING',
     lastEventSeq: 1, queuedAt: id === 'r1' ? '2026-09-29T00:00:00Z' : '2026-09-29T01:00:00Z', steps: [], sources: [] })
   globalThis.fetch = vi.fn(url => {
     if (url === '/api/v1/projects/p') return Promise.resolve(reply(project))
@@ -114,10 +114,11 @@ test('late proposal detail from a previously selected task cannot appear under a
   renderApp(['r1', 'r2'])
   fireEvent.click(screen.getByRole('button', { name: '写作助手' }))
   fireEvent.click(await screen.findByRole('button', { name: '打开对话：章节讨论' }))
-  fireEvent.click((await screen.findAllByRole('button', { name: '在正文中查看' }))[0])
+  fireEvent.click(await screen.findByRole('button', { name: '待审阅修改 · 2 项' }))
+  fireEvent.click(screen.getByRole('button', { name: /第 1 轮.*章节修改/ }))
   await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/v1/edit-proposals/q-r1', expect.any(Object)))
   fireEvent.click(screen.getByRole('tab', { name: '章节讨论' }))
-  fireEvent.click(screen.getAllByRole('button', { name: '在正文中查看' }).at(-1))
+  fireEvent.click(screen.getByRole('button', { name: /第 2 轮.*章节修改/ }))
   await screen.findByRole('textbox', { name: '修改 1 建议（应用前可编辑）' })
   await act(async () => { finishOldProposal(reply({ id: 'q-r1', status: 'PENDING', baseVersion: 1, baseContent: '原文', proposedContent: '第一份旧建议', reason: '旧理由', items: [] })) })
   expect(screen.getByRole('textbox', { name: '修改 1 建议（应用前可编辑）' }).value).toBe('第二份建议')
@@ -258,7 +259,7 @@ test('applying suggestions saves immediately and preserves newer typing without 
   renderApp(['r'])
   fireEvent.click(screen.getByRole('button', { name: '写作助手' }))
   fireEvent.click(await screen.findByRole('button', { name: '打开对话：章节讨论' }))
-  fireEvent.click(await screen.findByRole('button', { name: '在正文中查看' }))
+  fireEvent.click(await screen.findByRole('button', { name: '审阅', exact: true }))
   fireEvent.click(await screen.findByRole('button', { name: '应用全部' }))
   expect(screen.queryByRole('button', { name: '编辑正文' })).toBeNull()
   expect(screen.getByRole('textbox', { name: '修改 1 后的正文' }).value).toBe('采纳后的正文')

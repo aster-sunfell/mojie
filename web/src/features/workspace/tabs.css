@@ -32,16 +32,22 @@
   align-items: center;
   padding-right: 5px;
   border-right: 1px solid var(--color-border);
+  color: #53675d;
 }
 .workTab[data-current='true'] {
+  color: var(--color-primary);
   background: var(--color-surface);
   box-shadow: inset 0 2px var(--color-primary);
 }
-.workTab button, .workRail button, .workTabBar .railButton, .toolItem {
+.workTab button {
+  background: transparent;
+  color: inherit;
+}
+.workRail button, .workTabBar .railButton, .toolItem {
   background: transparent;
   color: #53675d;
 }
-.workTab button:hover:not(:disabled), .workRail button:hover, .workTabBar .railButton:hover, .toolItem:hover {
+.workTab:hover, .workRail button:hover, .workTabBar .railButton:hover, .toolItem:hover {
   background: var(--color-hover-surface);
 }
 .workTab button[role='tab'] {
@@ -62,8 +68,8 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.workTab [aria-selected='true'] { color: var(--color-primary); }
 .workTab .tabClose { display: grid; place-items: center; padding: 3px; width: 23px; height: 23px; }
+.workTab .tabClose:hover:not(:disabled) svg { stroke-width: 2.5; }
 .workTab i { font-style: normal; color: var(--color-primary); }
 .workTabPanel, .workTabPanel > .chapterPane, .workTabPanel > .conversationPanel, .settingTab {
   display: flex;

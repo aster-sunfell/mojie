@@ -69,7 +69,7 @@ function setup({ beforeSave, content = base } = {}) {
 async function open() {
   fireEvent.click(screen.getByRole('button', { name: '写作助手', exact: true }))
   fireEvent.click(await screen.findByRole('button', { name: '打开对话：历史任务' }))
-  fireEvent.click(await screen.findByRole('button', { name: '在正文中查看' }))
+  fireEvent.click(await screen.findByRole('button', { name: '审阅', exact: true }))
   await screen.findByRole('textbox', { name: '修改 1 建议（应用前可编辑）' })
 }
 const changes = () => [...document.querySelectorAll('.inlineChange')]
@@ -91,12 +91,10 @@ test('applying edited suggestions saves the current manual draft and survives re
   expect(state.chapter.content).toBe(base.replace('甲。', '自定义甲。').replace('乙', '新乙') + '手写补充。')
   expect(state.writes).toHaveLength(1)
   expect(state.writes[0].proposalReviews[0].decisions[0].editedContent).toBe('自定义甲。')
-  expect(document.querySelector('.messageProposal').textContent).toContain('处理完成')
+  expect(document.querySelector('.composerProposals')).toBeNull()
   expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true)
   cleanup(); render(<App />)
-  fireEvent.click(screen.getByRole('button', { name: '写作助手', exact: true }))
-  fireEvent.click(await screen.findByRole('button', { name: '打开对话：历史任务' }))
-  fireEvent.click(await screen.findByRole('button', { name: '在正文中查看' }))
+  fireEvent.click(await screen.findByRole('button', { name: /修改 1.*已应用/ }))
   await screen.findByRole('textbox', { name: '修改 1 后的正文' })
   expect(screen.getByRole('textbox', { name: '修改 1 后的正文' }).value).toBe('自定义甲。')
   expect(changes().every(element => element.textContent.includes('已应用 · 版本 2'))).toBe(true)
@@ -113,7 +111,7 @@ test('ignoring all saves decisions immediately without changing content or chapt
   expect(state.writes[0].proposalReviews[0].decisions).toEqual([
     { itemId: 0, status: 'IGNORED' }, { itemId: 1, status: 'IGNORED' },
   ])
-  expect(document.querySelector('.messageProposal').textContent).toContain('已忽略')
+  expect(document.querySelector('.composerProposals')).toBeNull()
   expect(screen.getByRole('button', { name: '保存正文' }).disabled).toBe(true)
 })
 
@@ -125,7 +123,7 @@ test('consecutive applications queue writes with returned versions and preserve 
   fireEvent.click(firstButton); fireEvent.click(firstButton)
   apply(1)
   expect(state.writes).toHaveLength(1)
-  expect(document.querySelector('.messageProposal').textContent).not.toContain('处理完成')
+  expect(document.querySelector('.composerProposals')).toBeTruthy()
   expect(screen.queryByText('已应用 · 版本 2')).toBeNull()
   fireEvent.change(screen.getByRole('textbox', { name: '修改 2 后的正文' }), { target: { value: '新乙。继续输入。' } })
   await act(async () => { first.resolve() })
@@ -151,7 +149,7 @@ test('a failed write stops queued applications, preserves edits and retries all 
   expect(state.writes).toHaveLength(1)
   expect(state.chapter.content).toBe(base)
   expect(state.proposal.status).toBe('PENDING')
-  expect(document.querySelector('.messageProposal').textContent).not.toContain('处理完成')
+  expect(document.querySelector('.composerProposals')).toBeTruthy()
   expect(changes().every(element => element.textContent.includes('保存失败'))).toBe(true)
   expect(screen.getByRole('textbox', { name: '修改 1 后的正文' }).value).toBe('新甲。')
   fireEvent.click(screen.getByRole('button', { name: '重试保存修改' }))

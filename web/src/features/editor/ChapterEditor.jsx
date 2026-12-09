@@ -8,11 +8,11 @@ import { ScrollArea } from '../../shared/ui/ScrollArea.jsx'
 export function ChapterEditor({ chapter, draft, saveStatus, dirty, accepting,
   error, showHistory, onHistoryChange, onSave, onDraftChange,
   review }) {
-  return <ScrollArea as="main" className="editorArea">
+  return <ScrollArea as="main" className={review ? 'editorArea reviewPage' : 'editorArea'}>
     {chapter ? <>
       <div className="editorHeader">
         <div>
-          <span className="eyebrow">CHAPTER {chapter.chapterOrder}</span>
+          <span className="eyebrow">{review ? '修改审阅' : 'CHAPTER ' + chapter.chapterOrder}</span>
           <h1>{chapter.title}</h1>
           <p>版本 {chapter.version} · {cp(draft)} 字 · {saveStatus}</p>
         </div>
@@ -22,7 +22,8 @@ export function ChapterEditor({ chapter, draft, saveStatus, dirty, accepting,
         </div>
       </div>
       {error && <p className="error">{error}</p>}
-      {review?.proposal ? <Proposal review={review} draft={draft}
+      {review && !review.proposal ? <div role="status">{review.error || '正在载入修改建议…'}
+        {review.error && <button className="link" onClick={review.retry}>重试</button>}</div> : review ? <Proposal key={review.id} review={review} draft={draft}
         busy={accepting} onDraftChange={onDraftChange} />
         : <div className="editorDocument"><InlineText className="editor" label="章节正文" value={draft} disabled={accepting}
           onChange={onDraftChange} placeholder="从这里开始写作…" /></div>}

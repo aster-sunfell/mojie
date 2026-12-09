@@ -208,9 +208,20 @@ test('workspace navigation keeps a light hover and shares the settings return co
   const workspaceStyle = await measure(back)
   expect(workspaceStyle[0]).toBe('rgb(227, 236, 229)')
   await expect(back).toHaveAttribute('href', '/')
-  for (const action of [tool, page.getByRole('button', { name: /第二章.*v1/ }), page.getByRole('button', { name: /关闭：第一章/ })]) {
+  for (const action of [tool, page.getByRole('button', { name: /第二章.*v1/ })]) {
     await action.hover()
     expect((await measure(action))[0]).toBe('rgb(227, 236, 229)')
+  }
+  const tab = page.locator('.workTab[data-current="true"]')
+  const title = tab.getByRole('tab'), close = tab.getByRole('button', { name: /^关闭：/ })
+  const indicator = await tab.evaluate(el => getComputedStyle(el).boxShadow)
+  expect(indicator).not.toBe('none')
+  for (const action of [title, close]) {
+    await action.hover()
+    await expect(tab).toHaveCSS('background-color', workspaceStyle[0])
+    await expect(tab).toHaveCSS('box-shadow', indicator)
+    await expect(title).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(close).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   }
   await tool.click()
   const row = page.getByRole('button', { name: '打开对话：雨夜章节讨论' })

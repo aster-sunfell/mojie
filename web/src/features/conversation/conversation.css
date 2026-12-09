@@ -20,10 +20,6 @@
 .conversationMessage.assistant{padding:0 2px}
 .messageMeta{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:#718379;margin-bottom:5px}
 .userContent{white-space:pre-wrap;margin:0}
-.messageProposal{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border-left:3px solid var(--color-primary);padding:8px 12px;margin-top:12px}
-.messageProposal strong{font-size:13px;font-weight:500}
-.messageProposal small{display:block;color:#718379;font-size:12px;margin-top:3px}
-.messageProposal button{font-size:12px}
 .messageSources{font-size:12px;margin-top:8px;color:#526f63}
 .messageSources>summary{padding:5px 0;cursor:pointer}
 .messageSources .sources{padding:8px 0}
@@ -87,7 +83,6 @@
   .assistantChapterReference{max-width:180px}
   .assistantInputBox{padding:8px}
   .conversationPanel{padding-top:14px;padding-bottom:max(10px,env(safe-area-inset-bottom))}
-  .messageProposal{padding-left:9px}
 }
 @media(max-height:560px){
   .assistantHeader{padding-bottom:3px}
@@ -102,3 +97,18 @@
 .skillReferenceOption{display:flex;flex-direction:column;gap:6px;text-align:left;background:#f1f4ef;color:var(--color-text);font-weight:400;padding:12px;overflow-wrap:anywhere}.skillReferenceOption strong{font-size:13px}.skillReferenceOption span{font-size:12px;color:#718379}
 .skillSuggestions{border:1px solid var(--color-border);border-radius:8px;background:var(--color-surface);max-height:180px;overflow:auto;margin-bottom:8px}.skillSuggestions button{display:flex;flex-direction:column;gap:4px;width:100%;padding:8px 10px;text-align:left;background:transparent;color:var(--color-text);font-size:12px}.skillSuggestions button[aria-selected=true]{background:#edf2ee}.skillSuggestions button span{font-weight:400;color:#718379}.skillSuggestions p{padding:8px 10px;font-size:12px;margin:0;color:#718379}
 .assistantSkillReferences{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;font-size:12px;color:#526f63}.assistantSkillReferences>span{display:inline-flex;align-items:center;gap:4px;max-width:100%;overflow-wrap:anywhere;padding:3px 5px 3px 8px;border-radius:6px;background:#edf2ee}.assistantSkillReferences button{display:flex;align-items:center;padding:3px;background:transparent;color:#526f63}
+.composerProposals { margin-bottom: 6px; overflow: hidden; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface); }
+.composerProposalHeader,.composerProposalList button { display: flex; align-items: center; }
+.composerProposalHeader { justify-content: space-between; background: #f1f4ef; }
+.composerProposals button,.composerModelButton { display: inline-flex; align-items: center; gap: 7px; padding: 8px 12px; color: #315248; background: transparent; font: 500 13px/1.4 var(--font-sans); }
+.composerProposals button:hover,.composerModelButton:hover { background: var(--color-hover-surface); }
+.composerProposalList { max-height: min(160px, 18dvh); overflow: auto; }
+.composerProposalList button { width: 100%; text-align: left; border-top: 1px solid var(--color-border); border-radius: 0; }
+.composerProposalList span,.composerModelButton span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composerProposalList small { flex: none; margin-left: auto; color: #617568; }
+.assistantChapterReference { width: fit-content; margin-block: 4px; }
+.composerModel { position: relative; min-width: 0; max-width: 70%; }
+.composerModelButton { max-width: 100%; padding: 6px 8px; border-radius: 7px; text-decoration: none; }
+.composerModelButton svg { flex: none; }
+.composerModelMenu { position: absolute; z-index: 4; bottom: calc(100% + 5px); left: 0; display: grid; gap: 6px; width: max-content; max-width: min(300px, 75vw); overflow-wrap: anywhere; padding: 12px; border: 1px solid var(--color-border); border-radius: 9px; background: var(--color-surface); box-shadow: var(--shadow-card); }
+.composerModelMenu a { color: var(--color-primary); }

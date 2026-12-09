@@ -7,6 +7,12 @@ import { ProposalHistory } from './ProposalHistory.jsx'
 import { preserveReadingPosition } from './reviewMotion.js'
 import { useMediaQuery } from '../../shared/useMediaQuery.js'
 
+function ContextBlock({ segment, firstLine, lastLine, children }) {
+  const [fold] = useState(() => segment.text.trim().split('\n').length > 4 || segment.text.length > 320)
+  if (!fold) return <div className="documentText">{children}</div>
+  return <details className="documentText"><summary>上下文 · 第 {firstLine}–{lastLine} 行</summary>{children}</details>
+}
+
 export const proposalStatusName = status => ({ PENDING: '待处理', PARTIALLY_APPLIED: '部分已保存',
   APPLIED: '处理完成', REJECTED: '已忽略', CONFLICTED: '需要重新核对' }[status] || status)
 
@@ -22,7 +28,10 @@ export function Proposal({ review, draft, busy, onDraftChange }) {
   const saved = items.filter(item => item.status !== 'PENDING' && !item.unsaved)
   const savedKey = saved.map(item => `${item.id}:${item.status}`).join('|')
   const previousSaved = useRef({ proposalId: proposal?.id, keys: new Set() })
-  useEffect(() => { setSelected(null); setHistoryOpen(false) }, [proposal?.id])
+  useEffect(() => {
+    const first = items.findIndex(item => item.status === 'PENDING')
+    setSelected(first >= 0 ? first : null); setHistoryOpen(false)
+  }, [proposal?.id])
   useEffect(() => {
     setVisibleNotice(notice)
     if (!notice || review.saving || review.saveFailed) return
@@ -51,7 +60,7 @@ export function Proposal({ review, draft, busy, onDraftChange }) {
       const area = target?.closest('.editorArea')
       if (!area) return
       const toolbarHeight = area.querySelector('.reviewToolbar')?.offsetHeight || 0
-      area.scrollTo({ top: Math.max(0, area.scrollTop + target.getBoundingClientRect().top
+      area.scrollTo?.({ top: Math.max(0, area.scrollTop + target.getBoundingClientRect().top
         - area.getBoundingClientRect().top - toolbarHeight - 16), behavior: 'smooth' })
     })
   }
@@ -61,7 +70,7 @@ export function Proposal({ review, draft, busy, onDraftChange }) {
     onDraftChange(draft.slice(0, range.start) + text + draft.slice(range.end))
   }
   const lineAt = offset => draft.slice(0, offset).split('\n').length
-  return <section ref={root} className="proposalReview" aria-label="正文行内修改">
+  return <section ref={root} className="proposalReview" aria-label="章节修改对照">
     <ReviewToolbar key={proposal.id} items={items} frames={document.frames}
       selected={selected} busy={busy} review={review} onNavigate={navigate} />
     <div className="reviewUtility">
@@ -73,7 +82,8 @@ export function Proposal({ review, draft, busy, onDraftChange }) {
     {!items.length && proposal.status === 'PENDING' && <button className="secondary" disabled={busy || review.loading} onClick={review.dismiss}>关闭无修改建议</button>}
     <div className="inlineDocument" aria-label="完整正文与修改建议">
       {document.segments.map(segment => {
-        if (segment.type === 'text') return <div className="documentText" key={segment.key}>
+        if (segment.type === 'text') return <ContextBlock key={segment.key} segment={segment}
+          firstLine={lineAt(segment.start)} lastLine={lineAt(segment.end)}>
           <InlineText startLine={lineAt(segment.start)}
             hideFirstNumber={segment.start > 0 && segment.text.startsWith('\n')}
             hideLastNumber={segment.end < draft.length && segment.text.endsWith('\n')} label="章节正文" value={segment.text} onChange={text => editRange(segment, text)}
@@ -81,11 +91,11 @@ export function Proposal({ review, draft, busy, onDraftChange }) {
               beforeIds: document.segments.slice(0, document.segments.indexOf(segment))
                 .filter(value => value.type === 'change').map(value => value.item.id) } }}
             onBlur={() => { if (editingText.current?.key === segment.key) editingText.current = null }} />
-        </div>
+        </ContextBlock>
         const index = items.findIndex(value => value.id === segment.item.id)
         return <ProposalChange key={`${proposal.id}:${segment.key}`} segment={segment} index={index} selected={selected === index}
           changeRef={element => { changes.current[segment.item.id] = element }} onSelect={() => setSelected(index)}
-          review={review} busy={busy} lineAt={lineAt} onEdit={editRange} emptyChapter={!draft.length} />
+          review={review} busy={busy} lineAt={lineAt} onEdit={editRange} />
       })}
     </div>
     {historyOpen && <ProposalHistory proposal={proposal} items={items} onClose={() => setHistoryOpen(false)} />}

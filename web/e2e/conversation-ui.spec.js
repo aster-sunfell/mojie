@@ -61,7 +61,10 @@ test('compact composer references a Skill in its message', async ({ page }) => {
   await expect(page.locator('.assistantExamples')).toHaveCount(0)
   await expect(page.getByRole('button', { name: '展开消息' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: '新对话', exact: true })).toHaveCount(1)
-  expect((await page.locator('.conversationComposer').boundingBox()).height).toBeLessThan(130)
+  const reference = page.locator('.assistantChapterReference')
+  await expect(reference).toContainText('本轮参考：')
+  const referenceHeight = (await reference.boundingBox()).height
+  expect((await page.locator('.conversationComposer').boundingBox()).height).toBeLessThan(130 + referenceHeight)
   expect((await page.locator('.conversationMessages').boundingBox()).height).toBeGreaterThan(400)
   await skill.hover()
   await expect(page.getByRole('tooltip')).toHaveText('引用 Skill')
