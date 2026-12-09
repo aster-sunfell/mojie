@@ -1,0 +1,39 @@
+[[configurations]]
+id = "user:mojie-start-postgres-nginx"
+name = "启动 Postgres + Nginx"
+kind = "shell"
+command = "docker"
+args = ["compose","-f","deploy/compose.yaml","-p","deploy","up","-d","postgres","nginx"]
+cwd = "."
+
+[[configurations]]
+id = "user:mojie-check-postgres-nginx"
+name = "检查 Postgres + Nginx状态"
+kind = "shell"
+command = "bash"
+args = ["scripts/postgres-nginx-status.sh"]
+cwd = "."
+
+[[configurations]]
+id = "user:mojie-stop-postgres-nginx"
+name = "停止 Postgres + Nginx"
+kind = "shell"
+command = "docker"
+args = ["compose","-f","deploy/compose.yaml","-p","deploy","stop","nginx","postgres"]
+cwd = "."
+
+[[configurations]]
+id = "user:mojie-start-frontend"
+name = "启动前端"
+kind = "shell"
+command = "npm"
+args = ["run","dev"]
+cwd = "web"
+
+[[configurations]]
+id = "user:mojie-start-backend"
+name = "启动后端"
+kind = "shell"
+command = "bash"
+args = ["-c","source \"$HOME/.sdkman/bin/sdkman-init.sh\" && sdk env && exec sh scripts/start-local-backend.sh"]
+cwd = "."
