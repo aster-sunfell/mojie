@@ -24,6 +24,7 @@ SELECT r.id, r.project_id, m.content AS instruction,
        r.tool_call_count, r.tool_text_codepoints, r.last_event_seq,
        p.id AS proposal_id,r.conversation_id,r.config_snapshot
   FROM tb_conversation_reply_job r JOIN tb_conversation_message m ON m.id=r.trigger_message_id
+  JOIN tb_conversation c ON c.id=r.conversation_id AND c.deleted_at IS NULL
   LEFT JOIN tb_conversation_message a ON a.reply_job_id=r.id AND a.role='ASSISTANT'
   LEFT JOIN LATERAL (SELECT id FROM tb_edit_proposal WHERE reply_job_id=r.id ORDER BY proposal_index LIMIT 1) p ON true
  WHERE r.id = ?::uuid
@@ -174,6 +175,7 @@ SELECT r.id, r.project_id, m.content AS instruction,
        a.content AS analysis, r.error_code, r.error_detail, r.last_event_seq, p.id AS proposal_id,
        r.queued_at AS created_at
   FROM tb_conversation_reply_job r JOIN tb_conversation_message m ON m.id=r.trigger_message_id
+  JOIN tb_conversation c ON c.id=r.conversation_id AND c.deleted_at IS NULL
   LEFT JOIN tb_conversation_message a ON a.reply_job_id=r.id AND a.role='ASSISTANT'
   LEFT JOIN LATERAL (SELECT id FROM tb_edit_proposal WHERE reply_job_id=r.id ORDER BY proposal_index LIMIT 1) p ON true
  WHERE r.project_id = ?::uuid

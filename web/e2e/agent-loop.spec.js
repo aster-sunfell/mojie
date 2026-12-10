@@ -39,10 +39,10 @@ test('reload and broken event stream recover the completed job', async ({ page, 
   const replyJobs = (await (await request.get(`${api}/conversation-reply-jobs?projectId=${projectId}`)).json()).data.items
   expect(replyJobs).toHaveLength(1)
   expect(replyJobs[0].status).toBe('SUCCEEDED')
-  await expect(page.locator('.messageSources .sources button')).toHaveCount(1)
+  await expect(page.locator('.conversationMessage.assistant summary').filter({ hasText: '查阅来源' })).toHaveCount(0)
 })
 
-test('source view and inline diff preserve customized edits through saving and reload', async ({ page, request }) => {
+test('inline diff preserves customized edits across conversation tabs, saving and reload', async ({ page, request }) => {
   await page.goto(`/projects/${projectId}/chapters/${chapterId}`)
   await expect(page.locator('.editor')).toHaveValue(/林舟游到了对岸/)
   await openChat(page, null)
@@ -54,11 +54,6 @@ test('source view and inline diff preserve customized edits through saving and r
   const customized = '林舟沿山路走到旧桥，安全到达对岸。但人物设定说他不会游泳。'
   await input.fill(customized)
   await (await showAssistant(page)).getByRole('button', { name: /打开对话：/ }).first().click()
-  await page.locator('.messageSources > summary').click()
-  await page.locator('.messageSources .sources button').first().click()
-  await expect(page.locator('.drawer')).toContainText('历史来源')
-  await expect(page.locator('.drawer')).toContainText('林舟游到了对岸')
-  await page.locator('.drawer').getByRole('button', { name: '关闭' }).click()
   await page.getByRole('tab', { name: /^审阅 · .*目标章节/ }).click()
   await expect(input).toHaveValue(customized)
   await page.getByRole('button', { name: '应用全部', exact: true }).click()

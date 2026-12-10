@@ -19,8 +19,8 @@ public final class JdbcTitleJobRepository {
         WITH candidate AS (
           SELECT j.id,p.owner_id FROM tb_conversation_title_job j
           JOIN tb_conversation c ON c.id=j.conversation_id JOIN tb_project p ON p.id=c.project_id
-          WHERE (j.status='QUEUED' AND j.queued_at<=now())
-             OR (j.status='RUNNING' AND j.started_at < now()-interval '2 minutes')
+          WHERE c.deleted_at IS NULL AND ((j.status='QUEUED' AND j.queued_at<=now())
+             OR (j.status='RUNNING' AND j.started_at < now()-interval '2 minutes'))
           ORDER BY j.queued_at,j.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED
         )
         UPDATE tb_conversation_title_job j SET status='RUNNING',started_at=now(),attempt_count=attempt_count+1
@@ -33,7 +33,7 @@ public final class JdbcTitleJobRepository {
         SELECT c.title_source,m.content,j.model_id,j.config_snapshot->>'providerId' AS provider_id,
                (j.config_snapshot->>'providerRevision')::bigint AS provider_revision
         FROM tb_conversation_title_job j JOIN tb_conversation c ON c.id=j.conversation_id
-        JOIN tb_conversation_message m ON m.id=j.source_message_id WHERE j.id=?::uuid
+        JOIN tb_conversation_message m ON m.id=j.source_message_id WHERE j.id=?::uuid AND c.deleted_at IS NULL
         """, id);
   }
 
@@ -48,7 +48,7 @@ public final class JdbcTitleJobRepository {
     if (title != null) {
       int changed = db.update("""
           UPDATE tb_conversation SET title=?,title_source='AI',version=version+1,updated_at=now()
-          WHERE id=?::uuid AND title_source='TEMPORARY'
+          WHERE id=?::uuid AND title_source='TEMPORARY' AND deleted_at IS NULL
           """, title, row.get("conversationId"));
       if (changed == 1) status = "SUCCEEDED";
     } else if (errorCode != null) {

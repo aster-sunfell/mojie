@@ -276,7 +276,8 @@ class ConversationSkillsIT {
             service.send(
                 a.id(),
                 new Send(
-                    "继续", UUID.randomUUID().toString(), 8L, List.of()));
+                    "引用 · 写作助手\n> 使用 $unknown-skill\n> 或 $[character-check]\n\n继续",
+                    UUID.randomUUID().toString(), 8L, List.of()));
         await(agent, continued.replyJobId());
         assertEquals(10, service.get(a.id()).lastSeq());
         var discoverable = skills.replyJobSkills(continued.replyJobId()).getFirst();

@@ -115,7 +115,7 @@ class ConversationHistoryMigrationIT {
             source, tx, cursor, content, agent, skills,
             new ModelApiConfig(ModelApiConfig.MESSAGES, "http://127.0.0.1", "test", "test-model"),
             gateway, () -> Map.of("contextWindowTokens", 1000000));
-        assertEquals(conversationsBefore, db.query("SELECT to_jsonb(c)-'title_source'-'active_reply_job_id' AS record FROM tb_conversation c ORDER BY id"));
+        assertEquals(conversationsBefore, db.query("SELECT to_jsonb(c)-'title_source'-'active_reply_job_id'-'deleted_at' AS record FROM tb_conversation c ORDER BY id"));
         assertEquals(messagesBefore, db.query("SELECT to_jsonb(m)-'skill_mentions' AS record FROM tb_conversation_message m ORDER BY id"));
         assertEquals(0, ((Number) db.first("SELECT count(*) AS n FROM information_schema.columns"
             + " WHERE table_schema=current_schema() AND table_name='tb_conversation' AND column_name='status'").get("n")).intValue());

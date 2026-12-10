@@ -150,6 +150,7 @@ public class ConversationConfiguration {
         event,
         content.access(),
         skills,
+        content.proposals(),
         tx,
         cursor,
         () -> modelConfig.get().modelId(),

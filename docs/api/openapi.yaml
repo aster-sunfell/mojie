@@ -477,6 +477,23 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/ConversationPatch'
+    delete:
+      operationId: deleteConversation
+      description: Delete the conversation and discard its outstanding proposal decisions.
+      parameters:
+      - name: expectedVersion
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '204':
+          description: Deleted
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
   /conversations/{id}/messages:
     parameters:
     - name: id

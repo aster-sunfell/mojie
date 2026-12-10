@@ -8,7 +8,9 @@ import javax.sql.DataSource;
 
 public final class JdbcConversationRepository implements ConversationRepository {
   private static final String SELECT_WITH_PROPOSALS = """
-      SELECT c.*,j.status AS title_job_status,counts.pending_proposal_count,counts.conflicted_proposal_count
+      SELECT c.id,c.project_id,c.title,c.title_source,j.status AS title_job_status,c.last_seq,c.version,
+             c.active_reply_job_id,c.model_id,c.model_config,c.created_at,c.updated_at,
+             counts.pending_proposal_count,counts.conflicted_proposal_count
         FROM tb_conversation c LEFT JOIN tb_conversation_title_job j ON j.conversation_id=c.id
         LEFT JOIN LATERAL (
           SELECT count(*) FILTER (WHERE p.status IN ('PENDING','PARTIALLY_APPLIED')) AS pending_proposal_count,
@@ -27,7 +29,7 @@ public final class JdbcConversationRepository implements ConversationRepository 
   public Conversation get(String id, boolean lock) {
     return db.firstRecord(
         Conversation.class,
-        SELECT_WITH_PROPOSALS + " WHERE c.id=?::uuid" + (lock ? " FOR UPDATE OF c" : ""),
+        SELECT_WITH_PROPOSALS + " WHERE c.id=?::uuid AND c.deleted_at IS NULL" + (lock ? " FOR UPDATE OF c" : ""),
         id);
   }
 
@@ -47,7 +49,7 @@ public final class JdbcConversationRepository implements ConversationRepository 
     String order = recent ? "c.updated_at" : "c.created_at";
     return db.records(
         Conversation.class,
-        SELECT_WITH_PROPOSALS + " WHERE c.project_id=?::uuid AND strpos(lower(c.title), lower(?)) > 0 AND (?::timestamptz IS NULL OR"
+        SELECT_WITH_PROPOSALS + " WHERE c.project_id=?::uuid AND c.deleted_at IS NULL AND strpos(lower(c.title), lower(?)) > 0 AND (?::timestamptz IS NULL OR"
             + " (" + order + ",c.id)<(?::timestamptz,?::uuid)) ORDER BY " + order + " DESC,c.id DESC LIMIT ?",
         project,
         keyword,
@@ -65,6 +67,20 @@ public final class JdbcConversationRepository implements ConversationRepository 
         title,
         id,
         version);
+  }
+
+  public List<String> pendingProposals(String conversation) {
+    return db.query("""
+        SELECT p.id FROM tb_edit_proposal p
+        JOIN tb_conversation_reply_job j ON j.id=p.reply_job_id
+        WHERE j.conversation_id=?::uuid AND j.status='SUCCEEDED'
+          AND p.status IN ('PENDING','PARTIALLY_APPLIED','CONFLICTED')
+        ORDER BY p.id
+        """, conversation).stream().map(row -> row.get("id").toString()).toList();
+  }
+
+  public void softDelete(String id) {
+    db.update("UPDATE tb_conversation SET deleted_at=now(),version=version+1 WHERE id=?::uuid", id);
   }
 
   private static final String DISPLAY_MESSAGE =
