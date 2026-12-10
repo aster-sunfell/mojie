@@ -1,11 +1,11 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { api, readableError } from '../../shared/api/client.js'
 import { AccountContext } from '../account/AccountBoundary.jsx'
-import { useRun } from '../agent/useRun.js'
+import { useReplyJob } from '../agent/useReplyJob.js'
 import { active } from '../agent/status.js'
 
-const emptyDraft = () => ({ input: '', useChapter: true, mentions: [], pending: null })
-const latestRun = (current, incoming) => current && ((current.lastEventSeq || 0) > (incoming.lastEventSeq || 0)
+const emptyDraft = () => ({ input: '', mentions: [], pending: null })
+const latestReplyJob = (current, incoming) => current && ((current.lastEventSeq || 0) > (incoming.lastEventSeq || 0)
   || !active(current.status) && active(incoming.status)) ? current : incoming
 
 export function useConversationStorageKey(projectId) {
@@ -36,7 +36,7 @@ export function useConversationCapabilities(enabled) {
   return capabilities
 }
 
-export function useConversation({ projectId, capabilities, initialId, draftKey, storageKey, getContext, projectBusy, onActivityChange, onCreated }) {
+export function useConversation({ projectId, capabilities, initialId, draftKey, storageKey, projectBusy, onActivityChange, onCreated }) {
   const [id, setId] = useState(initialId)
   const scope = useRef(initialId), mounted = useRef(true)
   const [draft, setDraft] = useState(() => {
@@ -45,21 +45,21 @@ export function useConversation({ projectId, capabilities, initialId, draftKey, 
   })
   const draftRef = useRef(draft)
   const [conversation, setConversation] = useState(null), [messages, setMessages] = useState([])
-  const [runs, setRuns] = useState({}), [runId, setRunId] = useState(null)
+  const [replyJobs, setReplyJobs] = useState({}), [replyJobId, setReplyJobId] = useState(null)
   const [busy, setBusy] = useState(false), [loading, setLoading] = useState(Boolean(id))
   const [error, setError] = useState(''), [cancelRequested, setCancelRequested] = useState(false)
   const counter = useRef(0), submitting = useRef(false)
-  const mutating = useRef(false), retryRequests = useRef(new Map())
-  const runCache = useRef({}), terminalSeen = useRef(new Set()), loadRef = useRef(null)
-  const options = useRef({ getContext, projectBusy, onActivityChange, onCreated })
-  options.current = { getContext, projectBusy, onActivityChange, onCreated }
+  const mutating = useRef(false)
+  const replyJobCache = useRef({}), terminalSeen = useRef(new Set()), loadRef = useRef(null)
+  const options = useRef({ projectBusy, onActivityChange, onCreated })
+  options.current = { projectBusy, onActivityChange, onCreated }
 
   function persistDraft(value, previousKey) {
     try {
       const key = `${storageKey}:drafts`
       const drafts = JSON.parse(sessionStorage.getItem(key) || '{}')
       if (previousKey !== undefined) delete drafts[previousKey]
-      drafts[scope.current || draftKey] = { ...value, pending: null }
+      drafts[scope.current || draftKey] = value
       sessionStorage.setItem(key, JSON.stringify(drafts))
     } catch { /* Keep the draft in memory when storage is unavailable. */ }
   }
@@ -81,17 +81,20 @@ export function useConversation({ projectId, capabilities, initialId, draftKey, 
       page = await api(`/conversations/${currentId}/messages?limit=50${after ? `&cursor=${encodeURIComponent(after)}` : ''}`)
       all.push(...page.items); after = page.nextCursor
     } while (after)
-    const ids = [...new Set(all.map(m => m.runId).filter(Boolean))]
-    // Refresh failures as well as the active run; immutable completed turns are reused.
-    const snapshots = await Promise.allSettled(ids.filter(key => !runCache.current[key] || active(runCache.current[key].status))
-      .map(key => api(`/agent/runs/${key}`)))
+    const ids = [...new Set(all.map(m => m.replyJobId).filter(Boolean))]
+    // Refresh failures as well as the active job; immutable completed turns are reused.
+    const snapshots = await Promise.allSettled(ids.filter(key => !replyJobCache.current[key] || active(replyJobCache.current[key].status))
+      .map(key => api(`/conversation-reply-jobs/${key}`)))
     if (!mounted.current || scope.current !== currentId || counter.current !== token) return
+    const pending = draftRef.current.pending
+    if (!submitting.current && pending && all.some(m => m.clientRequestId === pending.clientRequestId))
+      updateDraft({ input: '', mentions: [], pending: null }, false)
     for (const result of snapshots) if (result.status === 'fulfilled') {
-      runCache.current[result.value.id] = latestRun(runCache.current[result.value.id], result.value)
+      replyJobCache.current[result.value.id] = latestReplyJob(replyJobCache.current[result.value.id], result.value)
     }
-    const activeId = c.activeRunId && (!runCache.current[c.activeRunId] || active(runCache.current[c.activeRunId].status)) ? c.activeRunId : null
-    setRuns({ ...runCache.current }); setConversation({ ...c, activeRunId: activeId, lastSeq: Math.max(c.lastSeq, all.at(-1)?.seq || 0) }); setMessages(all)
-    setRunId(activeId); setCancelRequested(Boolean(activeId && runCache.current[activeId]?.cancelRequested)); setLoading(false)
+    const activeId = c.activeReplyJobId && (!replyJobCache.current[c.activeReplyJobId] || active(replyJobCache.current[c.activeReplyJobId].status)) ? c.activeReplyJobId : null
+    setReplyJobs({ ...replyJobCache.current }); setConversation({ ...c, activeReplyJobId: activeId, lastSeq: Math.max(c.lastSeq, all.at(-1)?.seq || 0) }); setMessages(all)
+    setReplyJobId(activeId); setCancelRequested(Boolean(activeId && replyJobCache.current[activeId]?.cancelRequested)); setLoading(false)
   }, [projectId])
   loadRef.current = load
   useEffect(() => {
@@ -104,10 +107,10 @@ export function useConversation({ projectId, capabilities, initialId, draftKey, 
       if (mounted.current && scope.current === id) { setLoading(false); setError(readableError(e)) }
     })
   }, [id, load])
-  const onRunChange = useCallback(snapshot => {
-    snapshot = latestRun(runCache.current[snapshot.id], snapshot)
-    runCache.current[snapshot.id] = snapshot
-    setRuns(current => ({ ...current, [snapshot.id]: snapshot }))
+  const onReplyJobChange = useCallback(snapshot => {
+    snapshot = latestReplyJob(replyJobCache.current[snapshot.id], snapshot)
+    replyJobCache.current[snapshot.id] = snapshot
+    setReplyJobs(current => ({ ...current, [snapshot.id]: snapshot }))
     if (!active(snapshot.status) && !terminalSeen.current.has(snapshot.id)) {
       terminalSeen.current.add(snapshot.id)
       loadRef.current?.().catch(e => { if (mounted.current) setError(readableError(e)) })
@@ -115,13 +118,26 @@ export function useConversation({ projectId, capabilities, initialId, draftKey, 
       setCancelRequested(false)
     }
   }, [])
-  const live = useRun(runId, onRunChange)
+  const live = useReplyJob(replyJobId, onReplyJobChange)
   useEffect(() => {
-    if (!conversation?.activeRunId) return
+    if (!conversation?.activeReplyJobId) return
     const timer = window.setInterval(() => load().catch(() => {}), 3000)
     return () => window.clearInterval(timer)
-  }, [conversation?.activeRunId, load])
-  const taskActive = Boolean(conversation?.activeRunId || runs[runId] && active(runs[runId].status))
+  }, [conversation?.activeReplyJobId, load])
+  useEffect(() => {
+    if (!id || !['QUEUED', 'RUNNING'].includes(conversation?.titleJobStatus)) return
+    let disposed = false
+    const timer = window.setInterval(async () => {
+      try {
+        const c = await api(`/conversations/${id}`)
+        if (disposed || scope.current !== id) return
+        setConversation(current => current && c.version >= current.version
+          ? { ...current, title: c.title, titleSource: c.titleSource, titleJobStatus: c.titleJobStatus, version: c.version } : current)
+      } catch { /* Refresh on the next tick. */ }
+    }, 3000)
+    return () => { disposed = true; window.clearInterval(timer) }
+  }, [id, conversation?.titleJobStatus])
+  const taskActive = Boolean(conversation?.activeReplyJobId || replyJobs[replyJobId] && active(replyJobs[replyJobId].status))
   const unavailableReason = !capabilities ? '正在连接写作助手…' : capabilities.unavailable ? '暂时无法连接写作助手，请稍后重试。'
     : !capabilities.agentConfigured ? '请在设置中的「模型供应商」配置默认模型。'
       : capabilities.modelMetadataAvailable === false ? '模型信息暂不可用，请稍后重试；章节和设定仍可编辑。' : ''
@@ -147,11 +163,8 @@ export function useConversation({ projectId, capabilities, initialId, draftKey, 
     const originalDraft = draftRef.current
     if (submitting.current || mutating.current || busy || loading || id && !conversation || taskActive || unavailableReason || options.current.projectBusy
       || !originalDraft.input.trim() || [...originalDraft.input].length > 8000) return
-    const initialContext = options.current.getContext()
     submitting.current = true; setBusy(true); setError('')
     let currentId = scope.current
-    // Capture only the selected saved reference; body text is read by tools on demand.
-    const target = originalDraft.useChapter !== false ? initialContext.chapter : null
     try {
       let c = conversation
       if (!currentId) {
@@ -166,26 +179,24 @@ export function useConversation({ projectId, capabilities, initialId, draftKey, 
       }
       const request = originalDraft.pending || { content: originalDraft.input.trim(), clientRequestId: crypto.randomUUID(),
         expectedConversationSeq: c.lastSeq,
-        ...(target ? { contextChapterId: target.id, contextVersion: target.version } : {}),
         skillMentions }
       updateDraft({ pending: request }, false)
       const receipt = await api(`/conversations/${currentId}/messages`, 'POST', request)
       updateDraft({ input: '', mentions: [], pending: null }, false)
       // The accepted receipt gives the real message ID. Render both sides of the turn
-      // immediately while the persisted messages and run snapshot are being fetched.
+      // immediately while the persisted messages and job snapshot are being fetched.
       if (receipt.messageId) {
         const accepted = { id: receipt.messageId, conversationId: currentId, seq: receipt.conversationSeq,
           role: 'USER', content: request.content, skillMentions: request.skillMentions,
-          runId: receipt.runId, status: receipt.status || 'QUEUED' }
+          replyJobId: receipt.replyJobId, status: receipt.status || 'QUEUED' }
         setMessages(current => current.some(m => m.id === accepted.id) ? current : [...current, accepted])
-        const queued = { id: receipt.runId, status: receipt.status || 'QUEUED', taskType: 'ASSISTANT',
-          contextChapterId: request.contextChapterId, contextVersion: request.contextVersion,
+        const queued = { id: receipt.replyJobId, status: receipt.status || 'QUEUED',
           lastEventSeq: 0, activities: [], steps: [], sources: [] }
-        runCache.current[receipt.runId] = latestRun(runCache.current[receipt.runId], queued)
-        setRuns(current => ({ ...current, [receipt.runId]: runCache.current[receipt.runId] }))
+        replyJobCache.current[receipt.replyJobId] = latestReplyJob(replyJobCache.current[receipt.replyJobId], queued)
+        setReplyJobs(current => ({ ...current, [receipt.replyJobId]: replyJobCache.current[receipt.replyJobId] }))
       }
-      setRunId(receipt.runId)
-      setConversation(current => ({ ...(current || c), activeRunId: receipt.runId, lastSeq: receipt.conversationSeq }))
+      setReplyJobId(receipt.replyJobId)
+      setConversation(current => ({ ...(current || c), activeReplyJobId: receipt.replyJobId, lastSeq: receipt.conversationSeq }))
       options.current.onActivityChange?.()
       await load()
     } catch (e) {
@@ -202,21 +213,24 @@ export function useConversation({ projectId, capabilities, initialId, draftKey, 
     if (cancelRequested || submitting.current || mutating.current || busy) return
     setCancelRequested(true)
     await action(async () => {
-      try { await api(`/agent/runs/${conversation?.activeRunId || runId}/cancel`, 'POST') }
+      try { await api(`/conversation-reply-jobs/${conversation?.activeReplyJobId || replyJobId}/cancel`, 'POST') }
       catch (e) { setCancelRequested(false); throw e }
     })
   }
   async function retry(message) {
-    const key = `${scope.current}:${message.id}`
-    if (!retryRequests.current.has(key)) retryRequests.current.set(key, { clientRequestId: crypto.randomUUID() })
     await action(async () => {
-      const receipt = await api(`/conversations/${scope.current}/messages/${message.id}/retry`, 'POST', retryRequests.current.get(key))
-      retryRequests.current.delete(key)
-      setRunId(receipt.runId)
+      const previous = draftRef.current.pendingRetry
+      const request = previous?.sourceJobId === message.replyJobId ? previous
+        : { sourceJobId: message.replyJobId, clientRequestId: crypto.randomUUID() }
+      updateDraft({ pendingRetry: request }, false)
+      const receipt = await api(`/conversations/${scope.current}/messages/${message.id}/retry`, 'POST',
+        { clientRequestId: request.clientRequestId })
+      updateDraft({ pendingRetry: null }, false)
+      setReplyJobId(receipt.replyJobId)
       options.current.onActivityChange?.()
     })
   }
-  return { id, conversation, messages, runs, draft, unavailableReason, capabilities,
+  return { id, conversation, messages, replyJobs, draft, unavailableReason, capabilities,
     loading, busy, error: error || live.error, taskActive, cancelRequested,
     connection: live.connection, updateDraft, send, stop, retry }
 }

@@ -81,11 +81,11 @@ public final class SkillService {
     return storage;
   }
 
-  public List<RunSkill> runSkills(String run) {
-    return repo.runSkills(run).stream()
+  public List<ReplyJobSkill> replyJobSkills(String replyJobId) {
+    return repo.replyJobSkills(replyJobId).stream()
         .map(
             s ->
-                new RunSkill(
+                new ReplyJobSkill(
                     s.skillId(),
                     s.versionId(),
                     s.source(),
@@ -104,8 +104,8 @@ public final class SkillService {
         .toList();
   }
 
-  public List<Artifact> runArtifacts(String run) {
-    return repo.artifacts(run);
+  public List<Artifact> replyJobArtifacts(String replyJobId) {
+    return repo.artifacts(replyJobId);
   }
 
   public Map<String, Object> capabilities() {

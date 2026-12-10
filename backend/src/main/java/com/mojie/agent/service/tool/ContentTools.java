@@ -13,7 +13,7 @@ import java.util.*;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 
-/** Stateless tools; all mutable run state lives in ToolContext. */
+/** Stateless tools; all mutable job state lives in ToolContext. */
 public final class ContentTools {
   private ContentTools() {}
 
@@ -27,7 +27,7 @@ public final class ContentTools {
         tool(
             "read_project",
             "Read the current work's saved title and project ID when discussing its title, naming"
-                + " or identity. No arguments; the first successful read is fixed for this run.",
+                + " or identity. No arguments; the first successful read is fixed for this job.",
             readProject(repository)),
         tool("list_chapters", "List chapter metadata", listChapters(repository, cursor)),
         tool("read_chapter", "Read a complete chapter", readChapter(repository)),
@@ -86,7 +86,7 @@ public final class ContentTools {
       case "search_chapters" -> {
         props.put("keyword", stringSchema());
         props.put(
-            "scope", Map.of("type", "string", "enum", List.of("BEFORE_TARGET", "ALL_CHAPTERS")));
+            "scope", Map.of("type", "string", "enum", List.of("ALL_CHAPTERS")));
         props.put("limit", integerSchema(1, 20));
         props.put("cursor", stringSchema());
         required.add("keyword");
@@ -122,7 +122,7 @@ public final class ContentTools {
         props.put("expectedVersion", versionSchema());
         props.put("proposedContent", textSchema(name.equals("propose_setting_edit") ? 2000 : 6000));
         props.put("reason", textSchema(2000));
-        required.addAll(List.of("proposedContent", "reason"));
+        required.addAll(List.of("operation", "proposedContent", "reason"));
       }
       case "propose_setting_edit" -> {
         props.put("operation", operationSchema());
@@ -244,48 +244,21 @@ public final class ContentTools {
     return (args, ctx) -> {
       requireKeys(args, "chapterId");
       String id = required(args, "chapterId", 1, 128);
-      ToolContext.Chapter chapter;
-      if (id.equals(ctx.targetChapterId())) {
-        ToolContentReader.ChapterMetadata metadata =
+      ToolContext.Chapter chapter = ctx.readChapters().get(id);
+      if (chapter == null) {
+        ToolContentReader.ChapterMetadata current =
             repository.chapters(ctx.projectId()).stream()
                 .filter(c -> c.id().equals(id))
                 .findFirst()
                 .orElse(null);
-        if (metadata == null) return missing();
-        chapter =
-            new ToolContext.Chapter(
-                id, metadata.title(), metadata.order(), ctx.baseVersion(), ctx.baseContent());
-      } else if (id.equals(ctx.preferredChapterId())) {
-        ToolContentReader.ChapterMetadata metadata =
-            repository.chapters(ctx.projectId()).stream()
-                .filter(c -> c.id().equals(id))
-                .findFirst()
-                .orElse(null);
-        if (metadata == null) return missing();
-        chapter =
-            new ToolContext.Chapter(
-                id,
-                metadata.title(),
-                metadata.order(),
-                ctx.preferredVersion(),
-                ctx.preferredContent());
-      } else {
-        chapter = ctx.readChapters().get(id);
-        if (chapter == null) {
-          ToolContentReader.ChapterMetadata current =
-              repository.chapters(ctx.projectId()).stream()
-                  .filter(c -> c.id().equals(id))
-                  .findFirst()
-                  .orElse(null);
-          if (current == null) return missing();
-          long version =
-              ctx.chapterView() == null
-                  ? current.version()
-                  : ctx.chapterView().getOrDefault(id, -1L);
-          if (version < 0) return missing();
-          chapter = repository.chapterRevision(ctx.projectId(), id, version);
-          if (chapter == null) return missing();
-        }
+        if (current == null) return missing();
+        long version =
+            ctx.chapterView() == null
+                ? current.version()
+                : ctx.chapterView().getOrDefault(id, -1L);
+        if (version < 0) return missing();
+        chapter = repository.chapterRevision(ctx.projectId(), id, version);
+        if (chapter == null) return missing();
       }
       return ToolResult.ok(
           Map.of(
@@ -313,15 +286,8 @@ public final class ContentTools {
         String keyword = required(args, "keyword", 1, 128);
         if (keyword.contains("\n") || keyword.contains("\r"))
           throw new IllegalArgumentException("keyword cannot contain a newline");
-        String anchor =
-            ctx.targetChapterId() == null ? ctx.preferredChapterId() : ctx.targetChapterId();
-        String scope =
-            optional(
-                args, "scope", ctx.unified() || anchor == null ? "ALL_CHAPTERS" : "BEFORE_TARGET");
-        if (anchor == null && scope.equals("BEFORE_TARGET"))
-          throw new IllegalArgumentException("A turn without a target supports ALL_CHAPTERS only");
-        if (!scope.equals("BEFORE_TARGET") && !scope.equals("ALL_CHAPTERS"))
-          throw new IllegalArgumentException("Invalid scope");
+        String scope = optional(args, "scope", "ALL_CHAPTERS");
+        if (!scope.equals("ALL_CHAPTERS")) throw new IllegalArgumentException("Invalid search scope");
         int limit = number(args, "limit", 10, 1, 20);
         List<ToolContentReader.ChapterMetadata> chapters =
             repository.chapters(ctx.projectId(), searchRemaining(ctx, searchEnd), ctx).stream()
@@ -335,10 +301,10 @@ public final class ContentTools {
         if (ctx.chapterView() == null) {
           ChapterView view =
               repository.captureChapterView(
-                  ctx.runId(),
+                  ctx.replyJobId(),
                   ctx.projectId(),
-                  anchor,
-                  ctx.targetChapterId() == null ? ctx.preferredVersion() : ctx.baseVersion(),
+                  null,
+                  0,
                   ctx.readChapters(),
                   searchRemaining(ctx, searchEnd),
                   ctx);
@@ -346,14 +312,6 @@ public final class ContentTools {
         }
         String query = "search_chapters:" + ctx.chapterViewId() + ":" + keyword + ":" + scope;
         SearchPosition after = cursor.searchPosition(args, ctx, query);
-        int targetOrder =
-            anchor == null
-                ? 0
-                : chapters.stream()
-                    .filter(c -> c.id().equals(anchor))
-                    .findFirst()
-                    .map(ToolContentReader.ChapterMetadata::order)
-                    .orElseThrow(() -> new IllegalArgumentException("Target chapter unavailable"));
         ToolContentReader.ChapterMetadata afterChapter =
             after == null
                 ? null
@@ -370,7 +328,6 @@ public final class ContentTools {
         boolean hasMore = false;
         List<ToolContentReader.ChapterMetadata> eligible =
             chapters.stream()
-                .filter(meta -> !scope.equals("BEFORE_TARGET") || meta.order() < targetOrder)
                 .filter(
                     meta -> afterChapter == null || chapterOrder.compare(meta, afterChapter) >= 0)
                 .filter(meta -> ctx.chapterView().containsKey(meta.id()))
@@ -382,7 +339,6 @@ public final class ContentTools {
               eligible.subList(start, Math.min(start + 32, eligible.size()));
           List<ToolContentReader.ChapterVersion> versions =
               batch.stream()
-                  .filter(meta -> !meta.id().equals(ctx.targetChapterId()))
                   .map(
                       meta ->
                           new ToolContentReader.ChapterVersion(
@@ -397,9 +353,7 @@ public final class ContentTools {
             searchRemaining(ctx, searchEnd);
             Long version = ctx.chapterView().get(meta.id());
             String content =
-                meta.id().equals(ctx.targetChapterId())
-                    ? ctx.baseContent()
-                    : Optional.ofNullable(loaded.get(meta.id()))
+                Optional.ofNullable(loaded.get(meta.id()))
                         .orElseThrow(
                             () ->
                                 new IllegalStateException("Search chapter revision is unavailable"))
@@ -623,35 +577,21 @@ public final class ContentTools {
       if (operation.equals("CREATE")) return createProposal(args, ctx, false);
       if (args.has("proposedTitle"))
         throw new IllegalArgumentException("UPDATE chapter does not accept proposedTitle");
-      String chapterId = ctx.targetChapterId();
-      int version = Math.toIntExact(ctx.baseVersion());
-      String base = ctx.baseContent();
-      if (ctx.unified()) {
-        chapterId = required(args, "chapterId", 1, 128);
-        if (!args.has("expectedVersion"))
-          throw new IllegalArgumentException("expectedVersion is required for assistant edits");
-        version = number(args, "expectedVersion", -1, 1, Integer.MAX_VALUE);
-        ToolContext.Chapter chapter = ctx.readChapters().get(chapterId);
-        if (chapter == null || !ctx.chapterProvided(chapterId, chapter.version()))
-          return ToolResult.error(
-              "INSUFFICIENT_CONTEXT",
-              "UPDATE requires an existing chapter read and consumed by a later request; for a new"
-                  + " chapter use CREATE with proposedTitle and omit chapterId/expectedVersion",
-              true);
-        if (chapter.version() != version)
-          return ToolResult.error(
-              "VERSION_CONFLICT", "Use the version returned by read_chapter", true);
-        base = chapter.content();
-      } else {
-        if (!ctx.targetRead())
-          return ToolResult.error("INSUFFICIENT_CONTEXT", "Read the target chapter first", true);
-        if (args.has("chapterId") && !Objects.equals(chapterId, required(args, "chapterId", 1, 128))
-            || args.has("expectedVersion")
-                && number(args, "expectedVersion", -1, 1, Integer.MAX_VALUE) != version)
-          return ToolResult.error(
-              "VALIDATION_ERROR", "Legacy edits must use the fixed target and version", true);
-      }
-
+      String chapterId = required(args, "chapterId", 1, 128);
+      if (!args.has("expectedVersion"))
+        throw new IllegalArgumentException("expectedVersion is required for assistant edits");
+      int version = number(args, "expectedVersion", -1, 1, Integer.MAX_VALUE);
+      ToolContext.Chapter chapter = ctx.readChapters().get(chapterId);
+      if (chapter == null || !ctx.chapterProvided(chapterId, chapter.version()))
+        return ToolResult.error(
+            "INSUFFICIENT_CONTEXT",
+            "UPDATE requires an existing chapter read and consumed by a later request; for a new"
+                + " chapter use CREATE with proposedTitle and omit chapterId/expectedVersion",
+            true);
+      if (chapter.version() != version)
+        return ToolResult.error(
+            "VERSION_CONFLICT", "Use the version returned by read_chapter", true);
+      String base = chapter.content();
       String content = required(args, "proposedContent", 1, 6000);
       String reason = required(args, "reason", 1, 2000);
       if (content.equals(base))
@@ -666,9 +606,6 @@ public final class ContentTools {
 
   private static Action proposeSetting() {
     return (args, ctx) -> {
-      if (!ctx.unified())
-        return ToolResult.error(
-            "EDIT_DISABLED", "Setting edits are unavailable for this turn", false);
       requireKeys(
           args,
           "operation",
@@ -736,8 +673,6 @@ public final class ContentTools {
   }
 
   private static ToolResult createProposal(JsonNode args, ToolContext ctx, boolean setting) {
-    if (!ctx.unified())
-      return ToolResult.error("EDIT_DISABLED", "CREATE requires an ASSISTANT conversation", false);
     if (args.has("chapterId") || args.has("settingId") || args.has("expectedVersion"))
       throw new IllegalArgumentException(
           "CREATE must omit target IDs and expectedVersion; the server assigns IDs after author"
@@ -901,7 +836,7 @@ public final class ContentTools {
     }
 
     private String encode(ToolContext ctx, String query, String position) {
-      String payload = ctx.runId() + "\n" + query + "\n" + position;
+      String payload = ctx.replyJobId() + "\n" + query + "\n" + position;
       String raw =
           Base64.getUrlEncoder()
               .withoutPadding()
@@ -970,7 +905,7 @@ public final class ContentTools {
         String[] decoded =
             new String(Base64.getUrlDecoder().decode(parts[0]), StandardCharsets.UTF_8)
                 .split("\n", -1);
-        if (decoded.length != 3 || !decoded[0].equals(ctx.runId()) || !decoded[1].equals(query))
+        if (decoded.length != 3 || !decoded[0].equals(ctx.replyJobId()) || !decoded[1].equals(query))
           throw new IllegalArgumentException("INVALID_SEARCH_CURSOR");
         return decoded[2];
       } catch (IllegalArgumentException e) {

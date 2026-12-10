@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, readableError } from '../../shared/api/client.js'
 import { inlineDocument, reviewStatus } from './merge.js'
 
-export function useProposalReview({ chapterId, run, draftRef, onDraftChange, onDirtyChange, onSave, onStatusChange }) {
+export function useProposalReview({ chapterId, proposalId: id, draftRef, onDraftChange, onDirtyChange, onSave, onStatusChange }) {
   const [sessions, setSessions] = useState({})
   const sessionsRef = useRef({})
   const [error, setError] = useState('')
@@ -15,7 +15,6 @@ export function useProposalReview({ chapterId, run, draftRef, onDraftChange, onD
   const saveAttempt = useRef(0)
   const [saving, setSaving] = useState(false)
   const [saveFailed, setSaveFailed] = useState(false)
-  const id = run?.status === 'SUCCEEDED' ? run.proposalId : null
   function update(transform) {
     sessionsRef.current = transform(sessionsRef.current)
     onDirtyChange(Object.values(sessionsRef.current).some(value => Object.keys(value.choices).length > 0))
@@ -35,7 +34,8 @@ export function useProposalReview({ chapterId, run, draftRef, onDraftChange, onD
     setLoading(true)
     api(`/edit-proposals/${id}`).then(proposal => {
       if (cancelled) return
-      if (proposal.targetChapterId && proposal.targetChapterId !== chapterId) return
+      if (proposal.targetType === 'SETTING' || proposal.operation === 'CREATE' || proposal.targetChapterId && proposal.targetChapterId !== chapterId)
+        throw new Error('这份建议不适用于当前章节。')
       if (!Array.isArray(proposal.items)) throw new Error('修改审阅需要新版后端，请重启后端后重试。')
       update(current => {
         const choices = { ...current[id]?.choices }
@@ -199,5 +199,7 @@ export function useProposalReview({ chapterId, run, draftRef, onDraftChange, onD
       })
       persist(`${itemIds.length} 处已忽略。`)
     },
+    hasEditsFor: proposalId => Object.keys(sessionsRef.current[proposalId]?.previews || {}).length > 0,
+    clearPreviews: proposalId => update(current => ({ ...current, [proposalId]: { ...current[proposalId], previews: {} } })),
     snapshot, pendingReviews, commit, retry: () => setRetry(value => value + 1) }
 }

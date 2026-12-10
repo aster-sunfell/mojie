@@ -37,7 +37,7 @@ public final class ProposalService {
         () -> {
           var row = proposals.detail(id);
           if (row == null)
-            throw new BusinessException("RESOURCE_NOT_FOUND", "Run or proposal unavailable");
+            throw new BusinessException("RESOURCE_NOT_FOUND", "Reply job or proposal unavailable");
           Map<String, Object> value = row.fields();
           value.put(
               "items",

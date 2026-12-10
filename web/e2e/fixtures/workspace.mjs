@@ -5,10 +5,10 @@ export async function mockWorkspace(page, { history = true,
     { id: 'c2', title: '第二章 · 故人', chapterOrder: 2, version: 1, content: '次日，林舟与故人在桥边重逢。' },
   ]
   const conversations = history ? [{ id: 'd', title: '雨夜章节讨论', lastSeq: 2, version: 1 }] : []
-  const runs = history ? [{ id: 'old', status: 'SUCCEEDED', targetChapterId: 'c', taskType: 'CHAPTER_REVIEW', baseVersion: 3,
+  const replyJobs = history ? [{ id: 'old', status: 'SUCCEEDED', targetChapterId: 'c', taskType: 'CHAPTER_REVIEW', baseVersion: 3,
     instruction: '检查人物设定与前文是否矛盾。', analysis, lastEventSeq: 1, steps: [], sources: [], modelCallCount: 2, toolCallCount: 3 }] : []
-  const messages = history ? { d: [{ id: 'u-old', role: 'USER', content: runs[0].instruction, seq: 1, runId: 'old', status: 'SUCCEEDED' },
-    { id: 'a-old', role: 'ASSISTANT', content: analysis, seq: 2, runId: 'old', status: 'SUCCEEDED' }] } : {}
+  const messages = history ? { d: [{ id: 'u-old', role: 'USER', content: replyJobs[0].instruction, seq: 1, replyJobId: 'old', status: 'SUCCEEDED' },
+    { id: 'a-old', role: 'ASSISTANT', content: analysis, seq: 2, replyJobId: 'old', status: 'SUCCEEDED' }] } : {}
   const writes = [], saves = [], cancelled = [], creates = []
   if (history) await page.addInitScript(() => { if (!localStorage.getItem('mojie:mock:conversation:p')) localStorage.setItem('mojie:mock:conversation:p', 'd') })
   await page.route('**/api/v1/**', async route => {
@@ -45,26 +45,26 @@ export async function mockWorkspace(page, { history = true,
       if (path.endsWith('/messages')) {
         if (request.method() === 'POST') {
           const body = request.postDataJSON(); writes.push(body)
-          const run = { id: `active-${writes.length}`, status: 'RUNNING', taskType: 'ASSISTANT', contextChapterId: body.contextChapterId, contextVersion: body.contextVersion,
-            instruction: body.content, baseVersion: body.contextVersion, lastEventSeq: 1, steps: [], sources: [], modelCallCount: 1, toolCallCount: 0 }
-          runs.push(run); c.activeRunId = run.id
-          messages[c.id].push({ id: `u-${run.id}`, role: 'USER', content: body.content, seq: ++c.lastSeq, runId: run.id, status: 'RUNNING' })
-          return data({ messageId: `u-${run.id}`, runId: run.id, conversationSeq: c.lastSeq })
+          const job = { id: `active-${writes.length}`, status: 'RUNNING',
+            instruction: body.content, lastEventSeq: 1, steps: [], sources: [], modelCallCount: 1, toolCallCount: 0 }
+          replyJobs.push(job); c.activeReplyJobId = job.id
+          messages[c.id].push({ id: `u-${job.id}`, role: 'USER', content: body.content, seq: ++c.lastSeq, replyJobId: job.id, status: 'RUNNING' })
+          return data({ messageId: `u-${job.id}`, replyJobId: job.id, conversationSeq: c.lastSeq })
         }
         return data({ items: messages[c.id], nextCursor: null })
       }
     }
-    if (path === '/agent/runs') return data({ items: runs, nextCursor: null })
+    if (path === '/conversation-reply-jobs') return data({ items: replyJobs, nextCursor: null })
     if (path.endsWith('/events')) return route.abort()
     if (path.endsWith('/resources')) return data({ skills: [], artifacts: [] })
-    const run = runs.find(item => path === `/agent/runs/${item.id}` || path === `/agent/runs/${item.id}/cancel`)
-    if (run) {
-      if (path.endsWith('/cancel')) { cancelled.push(run.id); run.cancelRequested = true }
-      return data(run)
+    const job = replyJobs.find(item => path === `/conversation-reply-jobs/${item.id}` || path === `/conversation-reply-jobs/${item.id}/cancel`)
+    if (job) {
+      if (path.endsWith('/cancel')) { cancelled.push(job.id); job.cancelRequested = true }
+      return data(job)
     }
     return route.fulfill({ status: 404, json: { message: `Unexpected request ${path}` } })
   })
-  return { writes, saves, cancelled, creates, chapters, conversations, runs, messages }
+  return { writes, saves, cancelled, creates, chapters, conversations, replyJobs, messages }
 }
 
 export async function showAssistant(page) {

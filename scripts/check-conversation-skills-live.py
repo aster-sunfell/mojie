@@ -20,16 +20,16 @@ def api(path,method='GET',body=None):
     with urllib.request.urlopen(req,timeout=30) as response:return json.load(response)['data']
 def turn(conversation,content,task='ASSISTANT',chapter=None,mentions=None):
     c=api('/conversations/'+conversation)
-    body={'content':content,'clientRequestId':str(uuid.uuid4()),'expectedConversationSeq':c['lastSeq'],'taskType':task,'skillMentions':mentions or []}
-    if chapter:body.update(targetChapterId=chapter['id'],expectedVersion=chapter['version'])
+    body={'content':content,'clientRequestId':str(uuid.uuid4()),'expectedConversationSeq':c['lastSeq'],'skillMentions':mentions or []}
+    if chapter:body['content']=chapter['title']+'：'+content
     receipt=api('/conversations/'+conversation+'/messages','POST',body)
-    entry={'input':body,'receipt':receipt};report['cases'].append(entry);save();print('START',receipt['runId'],flush=True)
+    entry={'input':body,'receipt':receipt};report['cases'].append(entry);save();print('START',receipt['replyJobId'],flush=True)
     end=time.monotonic()+330
     while time.monotonic()<end:
-        run=api('/agent/runs/'+receipt['runId'])
-        if run['status'] in ('SUCCEEDED','FAILED','CANCELLED'):break
+        job=api('/conversation-reply-jobs/'+receipt['replyJobId'])
+        if job['status'] in ('SUCCEEDED','FAILED','CANCELLED'):break
         time.sleep(1)
-    entry.update(run=run,resources=api('/agent/runs/'+receipt['runId']+'/resources'));save();print('FINISH',run['status'],run.get('errorCode'),flush=True)
+    entry.update(job=job,resources=api('/conversation-reply-jobs/'+receipt['replyJobId']+'/resources'));save();print('FINISH',job['status'],job.get('errorCode'),flush=True)
     return entry
 
 try:
@@ -62,13 +62,13 @@ try:
         downloads.append({'artifactId':artifact['id'],'content':content})
     result['downloads']=downloads
     edit=turn(conversation,'读取本轮完整目标章及人物设定，林舟不会游泳。只把“他游到了对岸。”改成“他沿桥走到了对岸。”，其余原样保留，提交完整候选稿。不要运行报告脚本。','CHAPTER_EDIT',chapter)
-    if edit['run'].get('proposalId'):
-        proposal=api('/edit-proposals/'+edit['run']['proposalId'])
+    if edit['job'].get('proposalId'):
+        proposal=api('/edit-proposals/'+edit['job']['proposalId'])
         edit['proposal']=proposal
-        accepted=api('/edit-proposals/'+edit['run']['proposalId']+'/accept','POST',{'expectedVersion':chapter['version']})
+        accepted=api('/edit-proposals/'+edit['job']['proposalId']+'/accept','POST',{'expectedVersion':chapter['version']})
         edit['acceptance']=accepted
         edit['savedChapter']=api('/chapters/'+chapter['id'])
-    report['technicalAssertions']={'allSucceeded':all(e['run']['status']=='SUCCEEDED' for e in report['cases']),'thirdTurnLoadedSkill':any(s['loaded'] for s in result['resources']['skills']),'artifactDownloaded':bool(downloads),'editApplied':edit.get('savedChapter',{}).get('content')=='林舟来到河边。他沿桥走到了对岸。'}
+    report['technicalAssertions']={'allSucceeded':all(e['job']['status']=='SUCCEEDED' for e in report['cases']),'thirdTurnLoadedSkill':any(s['loaded'] for s in result['resources']['skills']),'artifactDownloaded':bool(downloads),'editApplied':edit.get('savedChapter',{}).get('content')=='林舟来到河边。他沿桥走到了对岸。'}
     save()
 except Exception as error:
     report['auditError']=str(error);save();raise

@@ -1,5 +1,6 @@
 package com.mojie.common.security;
 
+import com.mojie.common.cancellation.QueryCancellation;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
@@ -24,21 +25,45 @@ public final class UserScope {
     return scope == null || scope.sessionValid.getAsBoolean();
   }
 
+  public record Execution(
+      int callOffset,
+      UUID providerId,
+      long providerRevision,
+      QueryCancellation cancellation,
+      Runnable checkWriteOwnership) {}
+
+  private final Execution execution;
+
+  public static UserScope worker(UUID user, Execution execution) {
+    return new UserScope(user, false, () -> true, execution);
+  }
+
+  public static Execution execution() {
+    UserScope scope = CURRENT.get();
+    return scope == null ? null : scope.execution;
+  }
+
+  public static int storedCallIndex(int index) {
+    return execution() == null ? index : index + execution().callOffset();
+  }
+
   private final UUID user;
   private final boolean maintenance;
 
-  private UserScope(UUID user, boolean maintenance, BooleanSupplier sessionValid) {
+  private UserScope(
+      UUID user, boolean maintenance, BooleanSupplier sessionValid, Execution execution) {
+    this.execution = execution;
     this.sessionValid = sessionValid;
     this.user = user;
     this.maintenance = maintenance;
   }
 
   public static UserScope user(UUID user, BooleanSupplier sessionValid) {
-    return new UserScope(user, false, sessionValid);
+    return new UserScope(user, false, sessionValid, null);
   }
 
   private static UserScope maintenance() {
-    return new UserScope(null, true, () -> true);
+    return new UserScope(null, true, () -> true, null);
   }
 
   public static UUID id() {

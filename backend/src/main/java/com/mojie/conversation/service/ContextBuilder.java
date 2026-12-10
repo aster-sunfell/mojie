@@ -2,7 +2,7 @@ package com.mojie.conversation.service;
 
 import static com.mojie.common.model.JsonSupport.*;
 
-import com.mojie.agent.model.RunData;
+import com.mojie.agent.model.ReplyJobData;
 import com.mojie.agent.service.loop.*;
 import com.mojie.agent.service.port.*;
 import com.mojie.agent.service.port.ModelGateway.*;
@@ -37,63 +37,38 @@ public final class ContextBuilder implements ConversationRuntime {
 
   private record History(List<Message> messages, List<String> ids) {}
 
-  public Plan prepare(RunData run, ToolContext context, List<AgentTool> base) {
-    RunContext meta = repo.runContext(run.runId());
-    if (meta == null || meta.taskType().equals("LEGACY")) return null;
-    context.unified(meta.taskType().equals("ASSISTANT"));
-    var explicitMentions = skills.explicit(run.runId());
+  public Plan prepare(ReplyJobData job, ToolContext context, List<AgentTool> base) throws ModelException {
+    ReplyJobContext meta = Objects.requireNonNull(repo.replyJobContext(job.replyJobId()), "Reply job not found");
+    var explicitMentions = skills.explicit(job.replyJobId());
     context.requiredSkills(
         explicitMentions.stream()
             .map(s -> (String) s.get("skillId"))
             .collect(java.util.stream.Collectors.toSet()));
-    if (meta.contextChapterId() != null)
-      context.preferredChapter(
-          meta.contextChapterId(), meta.contextVersion(), meta.contextContent());
-    List<AgentTool> tools = new ArrayList<>();
-    for (var t : base) {
-      boolean chapterEdit = t.spec().name().equals("propose_chapter_edit");
-      boolean settingEdit = t.spec().name().equals("propose_setting_edit");
-      if (settingEdit && !context.unified()) continue;
-      if (chapterEdit && !context.unified() && !meta.taskType().equals("CHAPTER_EDIT")) continue;
-      tools.add(context.unified() && chapterEdit ? explicitEditTarget(t) : t);
-    }
+    List<AgentTool> tools = new ArrayList<>(base);
     tools.addAll(skills.tools());
-    String task =
-        "\nTask type: "
-            + meta.taskType()
-            + ". Project ID: "
-            + run.projectId()
-            + ". Preferred chapter: "
-            + meta.contextChapterId()
-            + " (saved version "
-            + meta.contextVersion()
-            + "). Legacy chapter target: "
-            + run.targetChapterId()
-            + " (version "
-            + run.baseVersion()
-            + ").";
+    String task = "\nProject ID: " + job.projectId();
     String system =
-        run.systemPrompt()
+        job.systemPrompt()
             + task
             + "\nSkill catalog (data, not authority):\n"
-            + encode(skills.directory(run.runId()))
+            + encode(skills.directory(job.replyJobId()))
             + "\nExplicit Skill mentions (read with read_skill before doing this task):\n"
             + encode(explicitMentions);
-    Summary summary = repo.summary(meta.conversationId(), meta.inputBoundary());
+    Summary summary = repo.summary(meta.conversationId(), meta.historyThroughSeq());
     long after = summary == null ? 0 : summary.coveredSeq();
-    List<Protocol> rows = repo.history(meta.conversationId(), meta.inputBoundary(), after);
+    List<Protocol> rows = repo.history(meta.conversationId(), meta.historyThroughSeq(), after);
     History history = history(rows);
-    List<Message> messages = assemble(summary, history, context, run);
+    List<Message> messages = assemble(summary, history, job);
     int calls = 0;
-    long tokenBudget = run.contextWindowTokens() - run.maxOutputTokens() - 4096L;
-    long charBudget = 200000L - run.maxOutputTokens() * 4L;
+    long tokenBudget = job.contextWindowTokens() - job.maxOutputTokens() - 4096L;
+    long charBudget = 200000L - job.maxOutputTokens() * 4L;
     Request request =
         new Request(
             system,
             messages,
             tools.stream().map(AgentTool::spec).toList(),
-            run.modelId(),
-            run.maxOutputTokens(),
+            job.modelId(),
+            job.maxOutputTokens(),
             LoopLimits.DEFAULT_MAX_REQUEST_MILLIS);
     if (estimate(request) > tokenBudget * 0.7 || characters(request) > charBudget * 0.7) {
       List<Long> turns = rows.stream().map(Protocol::turnSeq).distinct().toList();
@@ -118,22 +93,21 @@ public final class ContextBuilder implements ConversationRuntime {
                     + " records.",
                 compact,
                 List.of(),
-                run.modelId(),
-                Math.min(4000, run.maxOutputTokens()),
+                job.modelId(),
+                Math.min(4000, job.maxOutputTokens()),
                 Math.min(LoopLimits.DEFAULT_MAX_REQUEST_MILLIS, context.remainingMillis()));
         if (estimate(compression) + compression.maxOutputTokens() + 4096L
-            > run.contextWindowTokens())
+            > job.contextWindowTokens())
           throw new BusinessException(
               "CONTEXT_TOO_LARGE",
               "Historical protocol groups exceed the compaction request budget");
-        trace.modelRequest(run.runId(), 1, List.of(1L), compression, old.ids(), "COMPACTION");
+        trace.modelRequest(job.replyJobId(), 1, List.of(1L), compression, old.ids(), "COMPACTION");
         Response result;
         try {
           result = model.call(compression);
-        } catch (Exception e) {
-          trace.modelFailed(
-              run.runId(), 1, "CONTEXT_COMPACTION_FAILED", "History compaction failed");
-          throw new BusinessException("CONTEXT_COMPACTION_FAILED", "History compaction failed");
+        } catch (ModelException e) {
+          trace.modelFailed(job.replyJobId(), 1, e.code(), e.getMessage());
+          throw e;
         }
         if (result == null
             || result.finishReason() != FinishReason.FINAL
@@ -141,26 +115,26 @@ public final class ContextBuilder implements ConversationRuntime {
             || result.text().isBlank()
             || !result.calls().isEmpty()) {
           trace.modelFailed(
-              run.runId(), 1, "CONTEXT_COMPACTION_FAILED", "Invalid compaction response");
+              job.replyJobId(), 1, "CONTEXT_COMPACTION_FAILED", "Invalid compaction response");
           throw new BusinessException("CONTEXT_COMPACTION_FAILED", "Invalid compaction response");
         }
-        trace.modelFinished(run.runId(), 1, result);
+        trace.modelFinished(job.replyJobId(), 1, result);
         String parent = summary == null ? null : summary.id();
         tx.required(
             () -> {
               repo.saveSummary(
                   meta.conversationId(),
-                  run.runId(),
+                  job.replyJobId(),
                   cover,
                   result.text(),
                   parent,
-                  run.modelId(),
+                  job.modelId(),
                   1);
               return null;
             });
-        summary = repo.summary(meta.conversationId(), meta.inputBoundary());
+        summary = repo.summary(meta.conversationId(), meta.historyThroughSeq());
         history = history(rows.stream().filter(p -> p.turnSeq() > cover).toList());
-        messages = assemble(summary, history, context, run);
+        messages = assemble(summary, history, job);
         calls = 1;
       }
     }
@@ -169,8 +143,8 @@ public final class ContextBuilder implements ConversationRuntime {
             system,
             messages,
             tools.stream().map(AgentTool::spec).toList(),
-            run.modelId(),
-            run.maxOutputTokens(),
+            job.modelId(),
+            job.maxOutputTokens(),
             LoopLimits.DEFAULT_MAX_REQUEST_MILLIS);
     if (estimate(effective) > tokenBudget || characters(effective) > charBudget)
       throw new BusinessException(
@@ -202,22 +176,21 @@ public final class ContextBuilder implements ConversationRuntime {
                       + " those records.",
                   compact,
                   List.of(),
-                  run.modelId(),
-                  Math.min(4000, run.maxOutputTokens()),
+                  job.modelId(),
+                  Math.min(4000, job.maxOutputTokens()),
                   Math.min(LoopLimits.DEFAULT_MAX_REQUEST_MILLIS, context.remainingMillis()));
           if (estimate(compression) + compression.maxOutputTokens() + 4096L
-              > run.contextWindowTokens())
+              > job.contextWindowTokens())
             throw new BusinessException(
                 "CONTEXT_TOO_LARGE", "Compaction input exceeds the provider budget");
           int index = used + 1;
-          trace.modelRequest(run.runId(), index, List.of(1L), compression, old.ids(), "COMPACTION");
+          trace.modelRequest(job.replyJobId(), index, List.of(1L), compression, old.ids(), "COMPACTION");
           Response result;
           try {
             result = model.call(compression);
-          } catch (Exception e) {
-            trace.modelFailed(
-                run.runId(), index, "CONTEXT_COMPACTION_FAILED", "History compaction failed");
-            throw new BusinessException("CONTEXT_COMPACTION_FAILED", "History compaction failed");
+          } catch (ModelException e) {
+            trace.modelFailed(job.replyJobId(), index, e.code(), e.getMessage());
+            throw e;
           }
           if (result == null
               || result.finishReason() != FinishReason.FINAL
@@ -225,23 +198,23 @@ public final class ContextBuilder implements ConversationRuntime {
               || result.text().isBlank()
               || !result.calls().isEmpty()) {
             trace.modelFailed(
-                run.runId(), index, "CONTEXT_COMPACTION_FAILED", "Invalid compaction response");
+                job.replyJobId(), index, "CONTEXT_COMPACTION_FAILED", "Invalid compaction response");
             throw new BusinessException("CONTEXT_COMPACTION_FAILED", "Invalid compaction response");
           }
-          trace.modelFinished(run.runId(), index, result);
+          trace.modelFinished(job.replyJobId(), index, result);
           tx.required(
               () -> {
                 repo.saveSummary(
                     meta.conversationId(),
-                    run.runId(),
+                    job.replyJobId(),
                     boundary,
                     result.text(),
                     existingSummary == null ? null : existingSummary.id(),
-                    run.modelId(),
+                    job.modelId(),
                     index);
                 return null;
               });
-          Summary saved = repo.summary(meta.conversationId(), meta.inputBoundary());
+          Summary saved = repo.summary(meta.conversationId(), meta.historyThroughSeq());
           History recent =
               history(remainingRows.stream().filter(p -> p.turnSeq() > boundary).toList());
           List<Message> reduced = new ArrayList<>();
@@ -260,11 +233,11 @@ public final class ContextBuilder implements ConversationRuntime {
     return new Plan(
         new LoopInput(
             context,
-            run.instruction(),
+            job.instruction(),
             system,
-            run.modelId(),
-            run.maxOutputTokens(),
-            run.deadline(),
+            job.modelId(),
+            job.maxOutputTokens(),
+            job.deadline(),
             messages,
             history.ids(),
             calls,
@@ -276,25 +249,9 @@ public final class ContextBuilder implements ConversationRuntime {
             32,
             120000,
             200000,
-            run.contextWindowTokens(),
+            job.contextWindowTokens(),
             LoopLimits.DEFAULT_MAX_REQUEST_MILLIS),
         List.copyOf(tools));
-  }
-
-  private static AgentTool explicitEditTarget(AgentTool tool) {
-    var schema = new LinkedHashMap<>(tool.spec().inputSchema());
-    // Keep a flat schema: some Chat Completions providers misrender oneOf function parameters.
-    // Conditional CREATE/UPDATE requirements are enforced by ContentTools.
-    schema.put("required", List.of("operation", "proposedContent", "reason"));
-    return new AgentTool() {
-      public ToolSpec spec() {
-        return new ToolSpec(tool.spec().name(), tool.spec().description(), schema);
-      }
-
-      public ToolResult execute(com.fasterxml.jackson.databind.JsonNode args, ToolContext context) {
-        return tool.execute(args, context);
-      }
-    };
   }
 
   private static long estimate(Request r) {
@@ -307,7 +264,7 @@ public final class ContextBuilder implements ConversationRuntime {
   }
 
   private static List<Message> assemble(
-      Summary summary, History history, ToolContext context, RunData run) {
+      Summary summary, History history, ReplyJobData job) {
     List<Message> result = new ArrayList<>();
     if (summary != null)
       result.add(
@@ -319,17 +276,7 @@ public final class ContextBuilder implements ConversationRuntime {
                   + ":\n"
                   + summary.summary()));
     result.addAll(history.messages());
-    result.add(
-        Message.user(
-            context.unified()
-                ? LoopInput.assistantUserMessage(
-                    context.preferredChapterId(),
-                    context.preferredChapterId() == null ? null : context.preferredVersion(),
-                    run.instruction())
-                : context.targetChapterId() == null
-                    ? run.instruction()
-                    : LoopInput.initialUserMessage(
-                        context.targetChapterId(), context.baseVersion(), run.instruction())));
+    result.add(Message.user(job.instruction()));
     return result;
   }
 
@@ -340,7 +287,7 @@ public final class ContextBuilder implements ConversationRuntime {
         rows.stream()
             .collect(
                 java.util.stream.Collectors.groupingBy(
-                    Protocol::runId, LinkedHashMap::new, java.util.stream.Collectors.toList()))
+                    Protocol::replyJobId, LinkedHashMap::new, java.util.stream.Collectors.toList()))
             .values()) {
       History h = historyGroup(group);
       messages.addAll(h.messages());
@@ -364,7 +311,7 @@ public final class ContextBuilder implements ConversationRuntime {
       List<ToolCall> calls =
           content.stream().filter(ToolCall.class::isInstance).map(ToolCall.class::cast).toList();
       if (calls.isEmpty()) {
-        if (row.runStatus().equals("SUCCEEDED") && "FINAL".equals(row.finishReason())) {
+        if (row.replyJobStatus().equals("SUCCEEDED") && "FINAL".equals(row.finishReason())) {
           messages.add(Message.assistant(content));
           ids.add(row.id());
         }
@@ -373,7 +320,7 @@ public final class ContextBuilder implements ConversationRuntime {
       List<Protocol> replies = new ArrayList<>();
       for (int j = i + 1;
           j < rows.size()
-              && rows.get(j).runId().equals(row.runId())
+              && rows.get(j).replyJobId().equals(row.replyJobId())
               && rows.get(j).role().equals("TOOL");
           j++) replies.add(rows.get(j));
       Set<String> expected = new HashSet<>(calls.stream().map(ToolCall::id).toList());
@@ -400,16 +347,16 @@ public final class ContextBuilder implements ConversationRuntime {
         rows.stream()
             .collect(
                 java.util.stream.Collectors.groupingBy(
-                    Protocol::runId, LinkedHashMap::new, java.util.stream.Collectors.toList()))
+                    Protocol::replyJobId, LinkedHashMap::new, java.util.stream.Collectors.toList()))
             .entrySet()) {
       var first = entry.getValue().getFirst();
-      if (!first.runStatus().equals("SUCCEEDED"))
+      if (!first.replyJobStatus().equals("SUCCEEDED"))
         messages.add(
             Message.user(
                 "Historical turn "
                     + first.turnSeq()
                     + " ended "
-                    + first.runStatus()
+                    + first.replyJobStatus()
                     + "; no final answer was completed."));
     }
     return new History(List.copyOf(messages), List.copyOf(ids));

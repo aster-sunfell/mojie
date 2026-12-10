@@ -28,13 +28,13 @@
   font-size: 12px;
 }
 
-.runDetail {
+.replyJobDetail {
   border-top: 1px solid #e5eae2;
   margin-top: 17px;
   padding-top: 8px;
 }
 
-.runDetail .muted {
+.replyJobDetail .muted {
   font-size: 12px;
 }
 

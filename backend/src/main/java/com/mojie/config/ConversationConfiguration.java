@@ -1,19 +1,17 @@
 package com.mojie.config;
 
-import com.mojie.provider.ProviderRuntime;
-
-import com.mojie.common.security.UserScope;
-
 import static com.mojie.common.model.JsonSupport.*;
 
 import com.mojie.agent.model.ModelApiConfig;
 import com.mojie.agent.repository.jdbc.*;
 import com.mojie.agent.service.port.ModelGateway;
 import com.mojie.common.pagination.PageCursor;
+import com.mojie.common.security.UserScope;
 import com.mojie.common.transaction.TransactionRunner;
 import com.mojie.conversation.repository.jdbc.JdbcConversationRepository;
 import com.mojie.conversation.service.*;
 import com.mojie.infrastructure.skill.*;
+import com.mojie.provider.ProviderRuntime;
 import com.mojie.skill.repository.jdbc.JdbcSkillRepository;
 import com.mojie.skill.service.*;
 import java.nio.file.Path;
@@ -43,10 +41,11 @@ public class ConversationConfiguration {
     }
 
     public void start() {
-      UserScope.runMaintenance(() -> {
-        skills.recover();
-        skills.maintain();
-      });
+      UserScope.runMaintenance(
+          () -> {
+            skills.recover();
+            skills.maintain();
+          });
     }
   }
 
@@ -75,6 +74,17 @@ public class ConversationConfiguration {
     return new FileMaintenance(s);
   }
 
+  @Bean(initMethod = "start", destroyMethod = "close")
+  ConversationTitleWorker conversationTitleWorker(
+      DataSource db, TransactionRunner tx, ProviderRuntime runtime, StartupLifecycle startup) {
+    return new ConversationTitleWorker(
+        new com.mojie.conversation.repository.jdbc.JdbcTitleJobRepository(db),
+        tx,
+        (input, request) ->
+            runtime.callSnapshot(
+                UUID.fromString(input.providerId()), input.providerRevision(), request));
+  }
+
   @Bean
   ConversationService conversationService(
       DataSource db,
@@ -83,10 +93,9 @@ public class ConversationConfiguration {
       ContentConfiguration.Services content,
       AgentConfiguration.Services agent,
       SkillService skills,
-      ProviderRuntime runtime,
-      UUID processId) {
-    return createConversationService(db, tx, cursor, content, agent, skills, runtime::config,
-        runtime, processId, runtime::metadata);
+      ProviderRuntime runtime) {
+    return createConversationService(
+        db, tx, cursor, content, agent, skills, runtime::config, runtime, runtime::metadata);
   }
 
   ConversationService createConversationService(
@@ -98,10 +107,9 @@ public class ConversationConfiguration {
       SkillService skills,
       ModelApiConfig modelConfig,
       ModelGateway model,
-      UUID processId,
       Supplier<Map<String, Object>> metadata) {
-    return createConversationService(db, tx, cursor, content, agent, skills, () -> modelConfig, model,
-        processId, metadata);
+    return createConversationService(
+        db, tx, cursor, content, agent, skills, () -> modelConfig, model, metadata);
   }
 
   ConversationService createConversationService(
@@ -113,21 +121,19 @@ public class ConversationConfiguration {
       SkillService skills,
       Supplier<ModelApiConfig> modelConfig,
       ModelGateway model,
-      UUID processId,
       Supplier<Map<String, Object>> metadata) {
     var repository = new JdbcConversationRepository(db);
-    var event = new JdbcRunEventRepository(db);
+    var event = new JdbcReplyJobEventRepository(db);
     var tools = new SkillTools(skills, repository);
     agent
-        .runs()
+        .replyJobs()
         .conversationRuntime(new ContextBuilder(repository, tools, model, agent.trace(), tx));
     Map<String, Object> config = new LinkedHashMap<>();
     config.put("maxOutputTokens", 16000);
     config.put("maxModelCalls", 16);
     config.put("maxToolCalls", 32);
     config.put("maxToolTextCodePoints", 120000);
-    config.put("runTimeoutSeconds", 300);
-    config.put("queueTimeoutSeconds", 60);
+    config.put("jobTimeoutSeconds", 300);
     var contentTools =
         com.mojie.agent.service.tool.ContentTools.all(
             agent.toolContent(),
@@ -139,15 +145,13 @@ public class ConversationConfiguration {
     tools.tools().forEach(t -> schemas.add(t.spec()));
     return new ConversationService(
         repository,
-        new JdbcRunRepository(db),
-        new JdbcRunTraceRepository(db),
+        new JdbcReplyJobRepository(db),
+        new JdbcReplyJobTraceRepository(db),
         event,
         content.access(),
-        content.chapters(),
         skills,
         tx,
         cursor,
-        agent.runs(),
         () -> modelConfig.get().modelId(),
         () -> {
           Map<String, Object> snapshot = new LinkedHashMap<>(config);
@@ -160,7 +164,6 @@ public class ConversationConfiguration {
           return Map.copyOf(snapshot);
         },
         encode(schemas),
-        processId,
         () -> modelConfig.get().configured());
   }
 }

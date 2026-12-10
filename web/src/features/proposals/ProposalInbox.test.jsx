@@ -14,11 +14,11 @@ function setup({ home = false, failSave = false, broken = false, paged = false }
     { id: 'c2', title: '第二章', chapterOrder: 2, content: '第二章原文', version: 1 },
   ]
   const rows = [
-    { id: 'q', runId: 'old-run', conversationId: 'old', conversationTitle: '很早的检查', targetType: 'CHAPTER', operation: 'UPDATE',
+    { id: 'q', replyJobId: 'old-job', conversationId: 'old', conversationTitle: '很早的检查', targetType: 'CHAPTER', operation: 'UPDATE',
       targetChapterId: 'c2', targetTitle: '第二章', chapterOrder: 2, baseVersion: 1, status: 'PENDING', remainingItemCount: 1, reason: '修正过河情节', createdAt: '2026-01-01T00:00:00Z' },
-    { id: 'q2', runId: 'other-run', conversationId: 'other', conversationTitle: '另一段对话', targetType: 'CHAPTER', operation: 'UPDATE',
+    { id: 'q2', replyJobId: 'other-job', conversationId: 'other', conversationTitle: '另一段对话', targetType: 'CHAPTER', operation: 'UPDATE',
       targetChapterId: 'c2', targetTitle: '第二章', chapterOrder: 2, baseVersion: 1, status: 'PARTIALLY_APPLIED', remainingItemCount: 2, reason: '调整人物动作', createdAt: '2026-01-02T00:00:00Z' },
-    { id: 'conflict', runId: 'conflict-run', conversationId: 'other', conversationTitle: '另一段对话', targetType: 'SETTING', operation: 'UPDATE',
+    { id: 'conflict', replyJobId: 'conflict-job', conversationId: 'other', conversationTitle: '另一段对话', targetType: 'SETTING', operation: 'UPDATE',
       targetSettingId: 's', targetTitle: '林舟', status: 'CONFLICTED', remainingItemCount: null, reason: '版本已变化', createdAt: '2026-01-03T00:00:00Z' },
   ]
   const actionable = () => rows.filter(row => ['PENDING', 'PARTIALLY_APPLIED', 'CONFLICTED'].includes(row.status))
@@ -57,18 +57,18 @@ function setup({ home = false, failSave = false, broken = false, paged = false }
     const id = path.match(/^\/conversations\/([^/]+)/)?.[1]
     if (id) {
       if (!path.endsWith('/messages')) return reply(conversation(id))
-      return reply({ items: id === 'new' ? [] : [{ id: 'a', seq: 2, runId: id === 'old' ? 'old-run' : 'other-run', role: 'ASSISTANT', content: '早期生成的修改建议' }], nextCursor: null })
+      return reply({ items: id === 'new' ? [] : [{ id: 'a', seq: 2, replyJobId: id === 'old' ? 'old-job' : 'other-job', role: 'ASSISTANT', content: '早期生成的修改建议' }], nextCursor: null })
     }
     if (path.startsWith('/edit-proposals/')) {
       const row = rows.find(row => row.id === path.split('/').at(-1))
       return reply({ ...row, baseContent: '第二章原文', proposedContent: '第二章改文', items: [{ id: 0, start: 0, end: 5,
         before: '第二章原文', after: '第二章改文', lineNumber: 1, contextBefore: '', contextAfter: '', status: row.status === 'APPLIED' ? 'APPLIED' : 'PENDING' }] })
     }
-    if (path === '/agent/runs') return reply({ items: [], nextCursor: null })
+    if (path === '/conversation-reply-jobs') return reply({ items: [], nextCursor: null })
     if (path.endsWith('/resources')) return reply({ skills: [], artifacts: [] })
-    if (path.startsWith('/agent/runs/')) {
-      const row = rows.find(row => row.runId === path.split('/').at(-1))
-      return reply({ ...row, id: row.runId, proposalId: row.id, status: 'SUCCEEDED', steps: [], sources: [], lastEventSeq: 1 })
+    if (path.startsWith('/conversation-reply-jobs/')) {
+      const row = rows.find(row => row.replyJobId === path.split('/').at(-1))
+      return reply({ ...row, id: row.replyJobId, proposalId: row.id, status: 'SUCCEEDED', steps: [], sources: [], lastEventSeq: 1 })
     }
     if (path === '/system/capabilities') return reply({ agentConfigured: false })
     if (path === '/skills') return reply({ items: [], nextCursor: null })
@@ -120,6 +120,7 @@ test('direct review protects drafts and badges change only after the suggestion 
   expect(screen.queryByRole('region', { name: '待处理建议' })).toBeNull()
   fireEvent.click(screen.getByRole('button', { name: '应用', exact: true }))
   await screen.findByRole('button', { name: '重试保存修改' })
+  fireEvent.click(screen.getByRole('button', { name: '写作助手' }))
   expect(screen.getByRole('button', { name: '待处理建议 3' })).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: '重试保存修改' }))
   await screen.findByRole('button', { name: '待处理建议 2' })
@@ -138,7 +139,7 @@ test('source navigation opens the exact historical turn and preserves the previo
   await openInbox()
   fireEvent.click(within(document.querySelector('[data-proposal-id="q"]')).getByRole('button', { name: '查看对话' }))
   await screen.findByText('早期生成的修改建议')
-  await waitFor(() => expect(document.activeElement.dataset.runId).toBe('old-run'))
+  await waitFor(() => expect(document.activeElement.dataset.replyJobId).toBe('old-job'))
   expect(window.location.pathname).toBe('/projects/p/conversations/old')
   expect(screen.getByRole('button', { name: '待处理建议 3' })).toBeTruthy()
   const history = within(screen.getByRole('complementary', { name: '对话导航' }))

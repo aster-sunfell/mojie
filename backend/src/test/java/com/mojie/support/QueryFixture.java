@@ -1,6 +1,6 @@
 package com.mojie.support;
 
-import com.mojie.agent.model.RunEvent;
+import com.mojie.agent.model.ReplyJobEvent;
 import com.mojie.agent.service.*;
 import com.mojie.common.pagination.Page;
 import com.mojie.proposal.service.ProposalService;
@@ -8,9 +8,9 @@ import java.util.*;
 import javax.sql.DataSource;
 
 public final class QueryFixture {
-  private final RunQueryService query;
+  private final ReplyJobQueryService query;
   private final ProposalService proposals;
-  private final RunEventQueryService events;
+  private final ReplyJobEventQueryService events;
 
   public QueryFixture(DataSource source) {
     query = TestServices.query(source);
@@ -30,7 +30,7 @@ public final class QueryFixture {
     return proposals.detail(id);
   }
 
-  public List<RunEvent> events(String id, long after, int limit) {
+  public List<ReplyJobEvent> events(String id, long after, int limit) {
     return events.events(id, after, limit);
   }
 

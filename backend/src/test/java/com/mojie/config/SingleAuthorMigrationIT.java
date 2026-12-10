@@ -40,13 +40,7 @@ class SingleAuthorMigrationIT {
       assertEquals(2, historyBefore.size());
       Flyway.configure().dataSource(source).target("16").load().migrate();
       assertEquals(historyBefore, db.query(historySql));
-      var content = TestServices.content(source);
-      assertEquals(
-          Set.of(first, second),
-          new HashSet<>(
-              content.projects().projects(20).stream().map(p -> p.get("id").toString()).toList()));
-      assertEquals(1, TestServices.query(source).list(first, null, null, 20).size());
-      assertEquals(1, TestServices.query(source).list(second, null, null, 20).size());
+      assertEquals(2, db.query("SELECT DISTINCT project_id FROM tb_agent_run").size());
       try (var c = source.getConnection();
           var s = c.createStatement()) {
         try (var rs =

@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 
 // Exercise HTTP cancellation against a real Java process and a disposable PostgreSQL database.
+import { checkFixture } from './reply-job-check-fixture.mjs'
+import { sendMessage } from '../web/e2e/fixtures/model-response.mjs'
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import http from 'node:http'
@@ -19,6 +21,8 @@ const pendingModelReplies = new Set()
 let modelRequests = 0
 let backend
 const projects = new Set()
+const fixture = checkFixture(jar, java)
+let cookie
 let apiBase
 let recentLog = ''
 
@@ -27,7 +31,14 @@ const fakeModel = http.createServer(async (request, reply) => {
     reply.writeHead(404).end()
     return
   }
-  for await (const _chunk of request) { /* Consume the model request before holding its response. */ }
+  const chunks = []
+  for await (const chunk of request) chunks.push(chunk)
+  const body = JSON.parse(Buffer.concat(chunks).toString())
+  if (JSON.stringify(body.system).includes('Generate a short plain-text conversation title')) {
+    return sendMessage(reply, body, { id: 'title', type: 'message', role: 'assistant', model: body.model,
+      content: [{ type: 'text', text: '取消测试' }], stop_reason: 'end_turn', stop_sequence: null,
+      usage: { input_tokens: 10, output_tokens: 5 } })
+  }
   modelRequests++
   pendingModelReplies.add(reply)
   reply.on('close', () => pendingModelReplies.delete(reply))
@@ -84,7 +95,7 @@ async function waitFor(check, label, timeoutMs = 20000) {
 async function api(pathname, method = 'GET', body) {
   const response = await fetch(apiBase + pathname, {
     method, signal: AbortSignal.timeout(5000),
-    headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+    headers: { ...(cookie && { Cookie: cookie }), 'X-Mojie-Request': '1', ...(body !== undefined && { 'content-type': 'application/json' }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   if (response.status === 204) return null
@@ -93,16 +104,16 @@ async function api(pathname, method = 'GET', body) {
   return value.data
 }
 
-async function createBlockedRun(title) {
+async function createBlockedReplyJob(title) {
   const projectId = (await api('/projects', 'POST', { title })).id
   projects.add(projectId)
   const chapterId = (await api(`/projects/${projectId}/chapters`, 'POST', { title: '目标章' })).id
   const saved = await api(`/chapters/${chapterId}/content`, 'PUT', { content: '原文保持不变。', expectedVersion: 1 })
-  const runId = (await api('/agent/runs', 'POST', {
-    projectId, targetChapterId: chapterId, expectedVersion: saved.version,
-    instruction: '检查目标章并等待模型响应。', clientRequestId: randomUUID(),
-  })).runId
-  return { projectId, chapterId, version: saved.version, runId }
+  const replyJobIdConversation = await api(`/projects/${projectId}/conversations`, 'POST')
+  const replyJobId = (await api(`/conversations/${replyJobIdConversation.id}/messages`, 'POST', {
+    expectedConversationSeq: 0, content: `检查目标章并等待模型响应。 ${chapterId}`, clientRequestId: randomUUID(),
+  })).replyJobId
+  return { projectId, chapterId, version: saved.version, replyJobId }
 }
 
 async function removeProject(projectId) {
@@ -117,7 +128,7 @@ try {
   backend = spawn(java, ['-jar', jar], {
     cwd: root,
     env: {
-      ...process.env,
+      ...process.env, ...fixture.environment(modelPort),
       MOJIE_PORT: String(apiPort), MOJIE_BIND_HOST: '127.0.0.1',
       MOJIE_DB_URL: dbUrl, MOJIE_DB_USER: dbUser, MOJIE_DB_PASSWORD: dbPassword,
       MOJIE_MODEL_ID: 'claude-test', MOJIE_MODEL_CONTEXT_TOKENS: '200000',
@@ -129,49 +140,50 @@ try {
   for (const stream of [backend.stdout, backend.stderr])
     stream.on('data', chunk => { recentLog = (recentLog + chunk.toString()).slice(-2000) })
   await waitFor(async () => (await api('/health')).status === 'UP', 'startup')
+  cookie = fixture.login(apiBase, modelPort)
 
-  const running = await createBlockedRun('HTTP 运行取消专用')
-  await waitFor(async () => modelRequests === 1 && (await api(`/agent/runs/${running.runId}`)).status === 'RUNNING',
+  const running = await createBlockedReplyJob('HTTP 运行取消专用')
+  await waitFor(async () => modelRequests === 1 && (await api(`/conversation-reply-jobs/${running.replyJobId}`)).status === 'RUNNING',
     'blocked model request')
 
-  const cancellation = await api(`/agent/runs/${running.runId}/cancel`, 'POST')
+  const cancellation = await api(`/conversation-reply-jobs/${running.replyJobId}/cancel`, 'POST')
   if (!['RUNNING', 'CANCELLED'].includes(cancellation.status))
     throw new Error(`Unexpected cancellation receipt: ${cancellation.status}`)
-  releaseModelReplies()
   let finished
   await waitFor(async () => {
-    finished = await api(`/agent/runs/${running.runId}`)
+    finished = await api(`/conversation-reply-jobs/${running.replyJobId}`)
     return finished.status === 'CANCELLED'
-  }, 'cancelled run', 10000)
+  }, 'cancelled job while the upstream is still blocked', 10000)
+  releaseModelReplies()
   const chapter = await api(`/chapters/${running.chapterId}`)
   if (finished.proposalId || finished.steps.length || finished.sources.length
       || chapter.content !== '原文保持不变。' || chapter.version !== running.version || modelRequests !== 1)
     throw new Error('Cancellation changed chapter content, published output or continued the model loop')
-  const events = await fetch(apiBase + `/agent/runs/${running.runId}/events?afterSeq=0`,
-    { signal: AbortSignal.timeout(10000) })
-  if (!events.ok || !/event:\s*run\.cancelled/.test(await events.text()))
+  const events = await fetch(apiBase + `/conversation-reply-jobs/${running.replyJobId}/events?afterSeq=0`,
+    { headers: { Cookie: cookie }, signal: AbortSignal.timeout(10000) })
+  if (!events.ok || !/event:\s*reply_job\.cancelled/.test(await events.text()))
     throw new Error('Cancelled event was not replayed through SSE')
   await removeProject(running.projectId)
 
-  const second = await createBlockedRun('HTTP 排队取消占槽一')
-  const third = await createBlockedRun('HTTP 排队取消占槽二')
+  const second = await createBlockedReplyJob('HTTP 排队取消占槽一')
+  const third = await createBlockedReplyJob('HTTP 排队取消占槽二')
   await waitFor(async () => modelRequests === 3
-    && (await api(`/agent/runs/${second.runId}`)).status === 'RUNNING'
-    && (await api(`/agent/runs/${third.runId}`)).status === 'RUNNING', 'two occupied workers')
-  const queued = await createBlockedRun('HTTP 排队取消目标')
-  await waitFor(async () => (await api(`/agent/runs/${queued.runId}`)).status === 'QUEUED', 'queued run')
-  const queuedCancellation = await api(`/agent/runs/${queued.runId}/cancel`, 'POST')
+    && (await api(`/conversation-reply-jobs/${second.replyJobId}`)).status === 'RUNNING'
+    && (await api(`/conversation-reply-jobs/${third.replyJobId}`)).status === 'RUNNING', 'two occupied workers')
+  const queued = await createBlockedReplyJob('HTTP 排队取消目标')
+  await waitFor(async () => (await api(`/conversation-reply-jobs/${queued.replyJobId}`)).status === 'QUEUED', 'queued job')
+  const queuedCancellation = await api(`/conversation-reply-jobs/${queued.replyJobId}/cancel`, 'POST')
   if (queuedCancellation.status !== 'CANCELLED'
-      || (await api(`/agent/runs/${queued.runId}`)).status !== 'CANCELLED' || modelRequests !== 3)
+      || (await api(`/conversation-reply-jobs/${queued.replyJobId}`)).status !== 'CANCELLED' || modelRequests !== 3)
     throw new Error('Queued cancellation did not finish without calling the model')
-  const queuedEvents = await fetch(apiBase + `/agent/runs/${queued.runId}/events?afterSeq=0`,
-    { signal: AbortSignal.timeout(10000) })
-  if (!queuedEvents.ok || !/event:\s*run\.cancelled/.test(await queuedEvents.text()))
+  const queuedEvents = await fetch(apiBase + `/conversation-reply-jobs/${queued.replyJobId}/events?afterSeq=0`,
+    { headers: { Cookie: cookie }, signal: AbortSignal.timeout(10000) })
+  if (!queuedEvents.ok || !/event:\s*reply_job\.cancelled/.test(await queuedEvents.text()))
     throw new Error('Queued cancellation event was not replayed through SSE')
-  for (const active of [second, third]) await api(`/agent/runs/${active.runId}/cancel`, 'POST')
+  for (const active of [second, third]) await api(`/conversation-reply-jobs/${active.replyJobId}/cancel`, 'POST')
   releaseModelReplies()
-  await waitFor(async () => (await api(`/agent/runs/${second.runId}`)).status === 'CANCELLED'
-    && (await api(`/agent/runs/${third.runId}`)).status === 'CANCELLED', 'worker cleanup')
+  await waitFor(async () => (await api(`/conversation-reply-jobs/${second.replyJobId}`)).status === 'CANCELLED'
+    && (await api(`/conversation-reply-jobs/${third.replyJobId}`)).status === 'CANCELLED', 'worker cleanup')
   for (const item of [second, third, queued]) await removeProject(item.projectId)
 
   console.log(JSON.stringify({ runningStatus: finished.status, queuedStatus: queuedCancellation.status,
@@ -181,5 +193,6 @@ try {
   releaseModelReplies()
   await stopBackend()
   await new Promise(resolve => fakeModel.close(resolve))
+  fixture.close()
   if (projects.size) console.error(`Test projects retained for inspection: ${[...projects].join(', ')}`)
 }

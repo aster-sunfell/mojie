@@ -102,10 +102,10 @@ export function ConversationHistory({ projectId, selectedId, revision, onSelect,
           <button className="toolItem" data-conversation-id={item.id} aria-current={item.id === selectedId || undefined}
             aria-label={`打开对话：${item.title}`} onClick={() => onSelect(item)}>
             <Icon name="message" size={15} /><span>{item.title}</span>
-            {item.activeRunId ? <i className="toolRunning" role="img" aria-label="正在回复" title="正在回复"><Icon name="loading" size={14} /></i>
+            {item.activeReplyJobId ? <i className="toolRunning" role="img" aria-label="正在回复" title="正在回复"><Icon name="loading" size={14} /></i>
               : <time dateTime={item.updatedAt || item.createdAt} title={item.updatedAt ? new Date(item.updatedAt).toLocaleString() : ''}>{activityTime(item.updatedAt || item.createdAt)}</time>}
           </button>
-          <button className="rowRename assistantIconButton" disabled={!!item.activeRunId} aria-label={`重命名：${item.title}`}
+          <button className="rowRename assistantIconButton" disabled={saving} aria-label={`重命名：${item.title}`}
             onClick={() => { setEditing(item); setTitle(item.title) }}><Icon name="edit" size={14} /></button>
         </>}
       </div>)}

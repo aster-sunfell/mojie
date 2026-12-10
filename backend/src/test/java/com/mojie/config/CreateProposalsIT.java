@@ -98,19 +98,12 @@ class CreateProposalsIT {
       var agent =
           AgentConfiguration.create(
               source,
-              content,
               tx,
               PageCursor.configured(),
               gateway,
               Clock.systemUTC(),
               process,
-              "legacy",
-              "test-model",
-              16000,
               "test-cursor-key-123456".getBytes(),
-              ModelApiConfig.MESSAGES,
-              1000000,
-              true,
               true);
       agent.startup().start();
       try {
@@ -132,7 +125,6 @@ class CreateProposalsIT {
                     new ModelApiConfig(
                         ModelApiConfig.MESSAGES, "http://127.0.0.1", "test", "test-model"),
                     gateway,
-                    process,
                     () -> Map.of("contextWindowTokens", 1000000));
         String project = (String) content.projects().createProject("空作品新建验收").get("id");
         var conversation = conversations.create(project);
@@ -143,13 +135,8 @@ class CreateProposalsIT {
                     "创建任务、世界观、写作约束和两章",
                     UUID.randomUUID().toString(),
                     0L,
-                    null,
-                    null,
-                    null,
-                    List.of(),
-                    null,
-                    null));
-        var snapshot = await(agent, receipt.runId());
+                    List.of()));
+        var snapshot = await(agent, receipt.replyJobId());
         assertTrue(content.settings().settingPage(project, null, null, null, 50).items().isEmpty());
         assertTrue(content.chapters().chapterPage(project, null, 50).items().isEmpty());
         var drafts = (List<Map<String, Object>>) snapshot.get("proposals");
@@ -223,7 +210,7 @@ class CreateProposalsIT {
                 .get("source"));
         var next = content.proposals().accept(byTitle.get("第二章"));
         assertEquals(2, content.chapters().chapter(next.targetChapterId()).get("chapterOrder"));
-        assertEquals(5, ((List<?>) agent.query().detail(receipt.runId()).get("proposals")).size());
+        assertEquals(5, ((List<?>) agent.query().detail(receipt.replyJobId()).get("proposals")).size());
         updateReads.set(
             List.of(
                 call(
@@ -301,13 +288,8 @@ class CreateProposalsIT {
                     "修改两条设定和两章",
                     UUID.randomUUID().toString(),
                     updatedConversation.lastSeq(),
-                    null,
-                    null,
-                    null,
-                    List.of(),
-                    null,
-                    null));
-        var updateSnapshot = await(agent, updates.runId());
+                    List.of()));
+        var updateSnapshot = await(agent, updates.replyJobId());
         var updateDrafts = (List<Map<String, Object>>) updateSnapshot.get("proposals");
         assertEquals(4, updateDrafts.size());
         assertEquals(2, agent.query().page(project, null, null, null, 50).items().size());
@@ -329,7 +311,6 @@ class CreateProposalsIT {
             content.proposals().reject((String) updateDrafts.get(3).get("proposalId")).status());
 
       } finally {
-        agent.sweeper().close();
         agent.executor().close();
       }
     }
@@ -339,17 +320,17 @@ class CreateProposalsIT {
     return new ToolCall(UUID.randomUUID().toString(), name, tree(encode(args)));
   }
 
-  private static Map<String, Object> await(AgentConfiguration.Services agent, String run)
+  private static Map<String, Object> await(AgentConfiguration.Services agent, String job)
       throws Exception {
     long end = System.nanoTime() + 10_000_000_000L;
     while (System.nanoTime() < end) {
-      var result = agent.query().detail(run);
+      var result = agent.query().detail(job);
       if (Set.of("SUCCEEDED", "FAILED", "CANCELLED").contains(result.get("status"))) {
         assertEquals("SUCCEEDED", result.get("status"), result.toString());
         return result;
       }
       Thread.sleep(20);
     }
-    throw new AssertionError("Run did not finish");
+    throw new AssertionError("Reply job did not finish");
   }
 }

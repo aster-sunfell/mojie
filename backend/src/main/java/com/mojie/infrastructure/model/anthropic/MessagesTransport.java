@@ -3,6 +3,8 @@ package com.mojie.infrastructure.model.anthropic;
 import com.anthropic.core.RequestOptions;
 import com.anthropic.core.http.*;
 import com.anthropic.errors.AnthropicIoException;
+import com.mojie.common.cancellation.QueryCancellation;
+import com.mojie.common.security.UserScope;
 import java.io.*;
 import java.time.Duration;
 import java.util.concurrent.*;
@@ -42,6 +44,9 @@ final class MessagesTransport implements HttpClient {
     builder.header("x-api-key", apiKey).header("anthropic-version", "2023-06-01");
     var call = http.newCall(builder.build());
     call.timeout().timeout(options.getTimeout().request().toMillis(), TimeUnit.MILLISECONDS);
+    var worker = UserScope.execution();
+    QueryCancellation.Registration cancellation =
+        worker == null ? () -> {} : worker.cancellation().register(call::cancel);
     try {
       var reply = call.execute();
       var responseHeaders = Headers.builder();
@@ -61,10 +66,18 @@ final class MessagesTransport implements HttpClient {
         }
 
         public void close() {
-          reply.close();
+          try {
+            reply.close();
+          } finally {
+            cancellation.close();
+          }
         }
       };
+    } catch (RuntimeException e) {
+      cancellation.close();
+      throw e;
     } catch (IOException e) {
+      cancellation.close();
       throw new AnthropicIoException("Provider connection failed", e);
     }
   }

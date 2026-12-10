@@ -55,7 +55,7 @@ public final class ChatCompletionsModelGateway implements ModelGateway, AutoClos
     }
 
     @Override public Response call(Request request, Consumer<TextDelta> onDelta) throws ModelException {
-        if (request.timeoutMillis() <= 0) throw new ModelException("RUN_TIMEOUT", "No request time remains");
+        if (request.timeoutMillis() <= 0) throw new ModelException("REPLY_JOB_TIMEOUT", "No request time remains");
         Objects.requireNonNull(onDelta);
         long started = System.nanoTime();
         Map<String, Object> body = toBody(request);
@@ -72,7 +72,7 @@ public final class ChatCompletionsModelGateway implements ModelGateway, AutoClos
             try (InputStream input = reply.body();
                  var watchdog = new StreamWatchdog(input, started, request.timeoutMillis(), streamTimeouts);
                  var text = new ModelTextBuffer(onDelta)) {
-                if (reply.statusCode() != 200) throw statusError(reply.statusCode());
+                if (reply.statusCode() != 200) throw statusError(reply.statusCode(), reply.headers().firstValue("Retry-After").orElse(null));
                 if (!reply.headers().firstValue("Content-Type").orElse("").toLowerCase(java.util.Locale.ROOT)
                         .startsWith("text/event-stream")) throw invalid("Model response is not an event stream");
                 StreamCompletion completion = new StreamCompletion(text::accept);
@@ -197,7 +197,7 @@ public final class ChatCompletionsModelGateway implements ModelGateway, AutoClos
     }
 
     @Override public Response call(Request request) throws ModelException {
-        if (request.timeoutMillis() <= 0) throw new ModelException("RUN_TIMEOUT", "No request time remains");
+        if (request.timeoutMillis() <= 0) throw new ModelException("REPLY_JOB_TIMEOUT", "No request time remains");
         String body = encode(toBody(request));
         HttpRequest http = HttpRequest.newBuilder(endpoint)
                 .header("Authorization", "Bearer " + apiKey)
@@ -206,7 +206,7 @@ public final class ChatCompletionsModelGateway implements ModelGateway, AutoClos
                 .POST(HttpRequest.BodyPublishers.ofString(body)).build();
         try {
             HttpResponse<String> reply = client.send(http, HttpResponse.BodyHandlers.ofString());
-            if (reply.statusCode() != 200) throw statusError(reply.statusCode());
+            if (reply.statusCode() != 200) throw statusError(reply.statusCode(), reply.headers().firstValue("Retry-After").orElse(null));
             return parse(reply.body());
         } catch (HttpTimeoutException e) {
             throw new ModelException("MODEL_TIMEOUT", "Model request timed out");
@@ -359,12 +359,12 @@ public final class ChatCompletionsModelGateway implements ModelGateway, AutoClos
 
     @Override public void close() { if (ownsClient) client.close(); }
 
-    private static ModelException statusError(int status) {
+    private static ModelException statusError(int status, String retryAfter) {
         if (status == 401 || status == 403) return new ModelException("MODEL_AUTH_ERROR", "Model authentication failed");
         if (status == 402) return new ModelException("MODEL_PAYMENT_REQUIRED", "模型账户余额不足或需要开通付费权限，请检查模型服务账户。");
-        if (status == 429) return new ModelException("MODEL_RATE_LIMITED", "Model rate limit reached");
-        if (status == 408 || status == 504) return new ModelException("MODEL_TIMEOUT", "Model request timed out");
+        if (status == 429) return new ModelException("MODEL_RATE_LIMITED", "Model rate limit reached", com.mojie.infrastructure.model.RetryAfter.seconds(retryAfter));
+        if (status == 408 || status == 504) return new ModelException("MODEL_TIMEOUT", "Model request timed out", com.mojie.infrastructure.model.RetryAfter.seconds(retryAfter));
         if (status == 404) return new ModelException("MODEL_ERROR", "Model endpoint or model ID was not found");
-        return new ModelException("MODEL_ERROR", "Model provider failed with HTTP " + status);
+        return new ModelException(status >= 500 ? "MODEL_UPSTREAM_ERROR" : "MODEL_ERROR", "Model provider failed with HTTP " + status, com.mojie.infrastructure.model.RetryAfter.seconds(retryAfter));
     }
 }

@@ -1,6 +1,6 @@
 package com.mojie.skill.api;
 
-import com.mojie.agent.service.RunService;
+import com.mojie.agent.service.ReplyJobQueryService;
 import com.mojie.common.error.BusinessException;
 import com.mojie.skill.model.SkillModels.*;
 import com.mojie.skill.service.SkillService;
@@ -15,11 +15,11 @@ import org.springframework.web.multipart.MultipartFile;
 @RequestMapping("/api/v1")
 public final class SkillController {
   private final SkillService service;
-  private final RunService runs;
+  private final ReplyJobQueryService replyJobs;
 
-  public SkillController(SkillService s, RunService runs) {
+  public SkillController(SkillService s, ReplyJobQueryService replyJobs) {
     service = s;
-    this.runs = runs;
+    this.replyJobs = replyJobs;
   }
 
   @GetMapping("/skills/capabilities")
@@ -152,10 +152,10 @@ public final class SkillController {
     return download(service.downloadArtifact(id), a.name());
   }
 
-  @GetMapping("/agent/runs/{id}/resources")
+  @GetMapping("/conversation-reply-jobs/{id}/resources")
   public Object resources(@PathVariable String id) {
-    runs.detail(id);
-    return Map.of("skills", service.runSkills(id), "artifacts", service.runArtifacts(id));
+    replyJobs.scoped(id);
+    return Map.of("skills", service.replyJobSkills(id), "artifacts", service.replyJobArtifacts(id));
   }
 
   private static ResponseEntity<byte[]> download(byte[] bytes, String name) {

@@ -25,7 +25,7 @@ class UnifiedAssistantIT {
   @TempDir Path data;
 
   @Test
-  void emptyWorkTitleReadsAreRecordedPinnedWithinRunAndRefreshedInNextTurn() throws Exception {
+  void emptyWorkTitleReadsAreRecordedPinnedWithinReplyJobAndRefreshedInNextTurn() throws Exception {
     try (TestDatabase database = new TestDatabase()) {
       var source = database.source();
       var tx = TestServices.transactions(source);
@@ -53,7 +53,7 @@ class UnifiedAssistantIT {
             assertEquals(step == 5 ? "新书名" : "原书名😀", result.path("data").path("title").asText());
             assertEquals(step == 3 ? 2 : 1, result.path("budget").path("toolCallsUsed").asInt());
             if (step == 2) {
-              // Renaming is allowed while a run is active; its subsequent read stays pinned.
+              // Renaming is allowed while a job is active; its subsequent read stays pinned.
               content.projects().renameProject(project.get(), "新书名");
               return tool("read_project", Map.of());
             }
@@ -61,9 +61,7 @@ class UnifiedAssistantIT {
           };
       UUID process = UUID.randomUUID();
       var agent = AgentConfiguration.create(
-          source, content, tx, PageCursor.configured(), gateway, Clock.systemUTC(), process,
-          "legacy", "test-model", 16000, "test-cursor-key-123456".getBytes(),
-          ModelApiConfig.MESSAGES, 1000000, true, true);
+          source, tx, PageCursor.configured(), gateway, Clock.systemUTC(), process, "test-cursor-key-123456".getBytes(), true);
       agent.startup().start();
       try {
         var skills = new SkillService(
@@ -72,17 +70,17 @@ class UnifiedAssistantIT {
         var service = new ConversationConfiguration().createConversationService(
             source, tx, PageCursor.configured(), content, agent, skills,
             new ModelApiConfig(ModelApiConfig.MESSAGES, "http://127.0.0.1", "test", "test-model"),
-            gateway, process, () -> Map.of("contextWindowTokens", 1000000));
+            gateway, () -> Map.of("contextWindowTokens", 1000000));
         project.set((String) content.projects().createProject("原书名😀").get("id"));
         content.projects().createProject("其他作品标题不应返回");
         var conversation = service.create(project.get());
-        var first = service.send(conversation.id(), send("评价当前书名", 0, null, null));
-        var snapshot = await(agent, first.runId(), "SUCCEEDED");
+        var first = service.send(conversation.id(), send("评价当前书名", 0));
+        var snapshot = await(agent, first.replyJobId(), "SUCCEEDED");
         assertEquals("原书名分析完成", snapshot.get("analysis"));
         assertEquals(2, snapshot.get("toolCallCount"));
         assertNull(snapshot.get("proposalId"));
         assertNull(snapshot.get("contextChapterId"));
-        var trace = tree(encode(agent.query().trace(first.runId())));
+        var trace = tree(encode(agent.query().trace(first.replyJobId())));
         assertEquals(2, trace.path("steps").size());
         for (var step : trace.path("steps")) {
           assertEquals("read_project", step.path("toolName").asText());
@@ -93,17 +91,17 @@ class UnifiedAssistantIT {
         assertTrue((Integer) snapshot.get("toolTextCodepoints") > 0);
         try (var connection = source.getConnection();
             var statement = connection.prepareStatement(
-                "SELECT p.content FROM tb_agent_run r JOIN tb_agent_prompt_snapshot p"
+                "SELECT p.content FROM tb_conversation_reply_job r JOIN tb_agent_prompt_snapshot p"
                     + " ON p.hash = r.tool_schema_hash WHERE r.id = ?::uuid")) {
-          statement.setString(1, first.runId());
+          statement.setString(1, first.replyJobId());
           try (var rows = statement.executeQuery()) {
             assertTrue(rows.next());
             assertTrue(tree(rows.getString(1)).toString().contains("read_project"));
           }
         }
         var next = service.send(conversation.id(),
-            send("再评价当前书名", service.get(conversation.id()).lastSeq(), null, null));
-        snapshot = await(agent, next.runId(), "SUCCEEDED");
+            send("再评价当前书名", service.get(conversation.id()).lastSeq()));
+        snapshot = await(agent, next.replyJobId(), "SUCCEEDED");
         assertEquals("新书名分析完成", snapshot.get("analysis"));
         assertEquals(1, snapshot.get("toolCallCount"));
         assertEquals(5, calls.get());
@@ -111,7 +109,6 @@ class UnifiedAssistantIT {
         assertEquals("新书名", content.projects().project(project.get()).get("title"));
         assertTrue(content.chapters().chapters(project.get(), 20).isEmpty());
       } finally {
-        agent.sweeper().close();
         agent.executor().close();
       }
     }
@@ -160,10 +157,10 @@ class UnifiedAssistantIT {
                   : answer("审核完成");
             if (instruction.endsWith("RETRY")) {
               if (step == 1)
-                throw new ModelGateway.ModelException("MODEL_NETWORK_ERROR", "test failure");
+                throw new ModelGateway.ModelException("MODEL_AUTH_ERROR", "test failure");
               if (step == 2) return tool("read_chapter", Map.of("chapterId", preferred.get()));
-              assertTrue(request.messages().getLast().replies().toString().contains("第一章机密原文"));
-              assertFalse(request.messages().getLast().replies().toString().contains("第一章新版"));
+              assertFalse(request.messages().getLast().replies().toString().contains("第一章机密原文"));
+              assertTrue(request.messages().getLast().replies().toString().contains("第一章新版"));
               return answer("基于原参考版本重试完成");
             }
             if (step == 1) return tool("search_chapters", Map.of("keyword", "矛盾"));
@@ -186,19 +183,12 @@ class UnifiedAssistantIT {
       var agent =
           AgentConfiguration.create(
               source,
-              content,
               tx,
               PageCursor.configured(),
               gateway,
               Clock.systemUTC(),
               process,
-              "legacy",
-              "test-model",
-              16000,
               "test-cursor-key-123456".getBytes(),
-              ModelApiConfig.MESSAGES,
-              1000000,
-              true,
               true);
       agent.startup().start();
       try {
@@ -220,7 +210,6 @@ class UnifiedAssistantIT {
                     new ModelApiConfig(
                         ModelApiConfig.MESSAGES, "http://127.0.0.1", "test", "test-model"),
                     gateway,
-                    process,
                     () -> Map.of("contextWindowTokens", 1000000));
         String project = (String) content.projects().createProject("统一对话测试").get("id");
         preferred.set((String) content.chapters().createChapter(project, "第一章").get("id"));
@@ -229,22 +218,22 @@ class UnifiedAssistantIT {
         content.saves().saveChapter(other.get(), "第二章矛盾原文", 1);
         var conversation = service.create(project);
 
-        Send directInput = send("DIRECT", 0, preferred.get(), 2L);
+        Send directInput = send("DIRECT", 0);
         var direct = service.send(conversation.id(), directInput);
-        var snapshot = await(agent, direct.runId(), "SUCCEEDED");
-        assertEquals("ASSISTANT", snapshot.get("taskType"));
-        assertEquals(preferred.get(), snapshot.get("contextChapterId"));
-        assertEquals(2L, snapshot.get("contextVersion"));
+        var snapshot = await(agent, direct.replyJobId(), "SUCCEEDED");
+        assertFalse(snapshot.containsKey("taskType"));
+        assertFalse(snapshot.containsKey("contextChapterId"));
+        assertFalse(snapshot.containsKey("contextVersion"));
         assertNull(snapshot.get("targetChapterId"));
         assertEquals(0, snapshot.get("toolCallCount"));
         assertFalse(requests.getFirst().messages().toString().contains("第一章机密原文"));
-        assertEquals(direct.runId(), service.send(conversation.id(), directInput).runId());
+        assertEquals(direct.replyJobId(), service.send(conversation.id(), directInput).replyJobId());
 
         var independent = service.create(project);
-        var searched = service.send(independent.id(), send("SEARCH_EDIT", 0, null, null));
-        snapshot = await(agent, searched.runId(), "SUCCEEDED");
+        var searched = service.send(independent.id(), send("SEARCH_EDIT", 0));
+        snapshot = await(agent, searched.replyJobId(), "SUCCEEDED");
         assertNull(snapshot.get("contextChapterId"));
-        assertEquals(other.get(), snapshot.get("targetChapterId"));
+        assertEquals(other.get(), tree(encode(snapshot.get("proposals"))).get(0).path("targetChapterId").asText());
         assertEquals(3, snapshot.get("toolCallCount"));
         var proposal = content.proposals().detail((String) snapshot.get("proposalId"));
         assertEquals(other.get(), proposal.get("targetChapterId"));
@@ -253,81 +242,56 @@ class UnifiedAssistantIT {
         var cross =
             service.send(
                 conversation.id(),
-                send("CROSS_EDIT", service.get(conversation.id()).lastSeq(), preferred.get(), 2L));
-        snapshot = await(agent, cross.runId(), "SUCCEEDED");
-        assertEquals(preferred.get(), snapshot.get("contextChapterId"));
-        assertEquals(other.get(), snapshot.get("targetChapterId"));
-        assertEquals(2, snapshot.get("baseVersion"));
+                send("CROSS_EDIT", service.get(conversation.id()).lastSeq()));
+        snapshot = await(agent, cross.replyJobId(), "SUCCEEDED");
+        assertFalse(snapshot.containsKey("contextChapterId"));
+        assertEquals(other.get(), tree(encode(snapshot.get("proposals"))).get(0).path("targetChapterId").asText());
+        assertEquals(2, tree(encode(snapshot.get("proposals"))).get(0).path("baseVersion").asInt());
         assertEquals(
             other.get(),
             content.proposals().detail((String) snapshot.get("proposalId")).get("targetChapterId"));
         assertEquals("第二章矛盾原文", content.chapters().chapter(other.get()).get("content"));
         assertTrue(
             agent.query().list(project, other.get(), null, 20).stream()
-                .anyMatch(r -> r.get("id").equals(cross.runId())));
-        assertTrue(
+                .anyMatch(r -> r.get("id").equals(cross.replyJobId())));
+        assertFalse(
             agent.query().list(project, preferred.get(), null, 20).stream()
-                .anyMatch(r -> r.get("id").equals(direct.runId())));
+                .anyMatch(r -> r.get("id").equals(direct.replyJobId())));
 
         var review =
             service.send(
                 conversation.id(),
-                send("REVIEW", service.get(conversation.id()).lastSeq(), preferred.get(), 2L));
-        snapshot = await(agent, review.runId(), "SUCCEEDED");
+                send("REVIEW", service.get(conversation.id()).lastSeq()));
+        snapshot = await(agent, review.replyJobId(), "SUCCEEDED");
         assertNull(snapshot.get("proposalId"));
         assertEquals(1, snapshot.get("toolCallCount"));
         var why =
             service.send(
                 conversation.id(),
-                send("WHY", service.get(conversation.id()).lastSeq(), null, null));
-        assertEquals(0, await(agent, why.runId(), "SUCCEEDED").get("toolCallCount"));
+                send("WHY", service.get(conversation.id()).lastSeq()));
+        assertEquals(0, await(agent, why.replyJobId(), "SUCCEEDED").get("toolCallCount"));
 
         var failed =
             service.send(
                 conversation.id(),
-                send("RETRY", service.get(conversation.id()).lastSeq(), preferred.get(), 2L));
-        await(agent, failed.runId(), "FAILED");
+                send("RETRY", service.get(conversation.id()).lastSeq()));
+        await(agent, failed.replyJobId(), "FAILED");
         content.saves().saveChapter(preferred.get(), "第一章新版", 2);
         var retry =
             service.retry(conversation.id(), failed.messageId(), UUID.randomUUID().toString());
-        snapshot = await(agent, retry.runId(), "SUCCEEDED");
-        assertEquals(2L, snapshot.get("contextVersion"));
+        snapshot = await(agent, retry.replyJobId(), "SUCCEEDED");
+        assertFalse(snapshot.containsKey("contextVersion"));
         assertEquals(failed.messageId(), retry.messageId());
 
-        assertEquals(
-            "VERSION_CONFLICT",
-            assertThrows(
-                    BusinessException.class,
-                    () ->
-                        service.send(
-                            conversation.id(),
-                            send(
-                                "STALE",
-                                service.get(conversation.id()).lastSeq(),
-                                preferred.get(),
-                                2L)))
-                .code());
-        String foreignProject = (String) content.projects().createProject("其他作品").get("id");
-        String foreign = (String) content.chapters().createChapter(foreignProject, "其他章").get("id");
-        assertEquals(
-            "RESOURCE_NOT_FOUND",
-            assertThrows(
-                    BusinessException.class,
-                    () ->
-                        service.send(
-                            conversation.id(),
-                            send("FOREIGN", service.get(conversation.id()).lastSeq(), foreign, 1L)))
-                .code());
       } finally {
-        agent.sweeper().close();
         agent.executor().close();
       }
     }
   }
 
-  private static Send send(String content, long seq, String chapter, Long version) {
+  private static Send send(String content, long seq) {
     return new Send(
-        content, UUID.randomUUID().toString(), seq, null, null, null, List.of(), chapter, version);
+        content, UUID.randomUUID().toString(), seq, List.of());
   }
 
   private static Response tool(String name, Map<String, Object> args) {
@@ -345,16 +309,16 @@ class UnifiedAssistantIT {
   }
 
   private static Map<String, Object> await(
-      AgentConfiguration.Services agent, String run, String status) throws Exception {
+      AgentConfiguration.Services agent, String job, String status) throws Exception {
     long end = System.nanoTime() + 10_000_000_000L;
     while (System.nanoTime() < end) {
-      var snapshot = agent.query().detail(run);
+      var snapshot = agent.query().detail(job);
       if (Set.of("SUCCEEDED", "FAILED", "CANCELLED").contains(snapshot.get("status"))) {
         assertEquals(status, snapshot.get("status"), snapshot.toString());
         return snapshot;
       }
       Thread.sleep(20);
     }
-    throw new AssertionError("Run did not finish");
+    throw new AssertionError("Reply job did not finish");
   }
 }

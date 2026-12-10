@@ -6,12 +6,12 @@ import com.mojie.content.model.ChapterVersionRow;
 import java.util.*;
 
 public interface ChapterViewRepository {
-  String lockRun(String runId, String projectId, long timeoutMillis, QueryCancellation context);
+  String lockReplyJob(String replyJobId, String projectId, long timeoutMillis, QueryCancellation context);
 
-  ChapterView find(String runId, QueryCancellation context);
+  ChapterView find(String replyJobId, QueryCancellation context);
 
   void insert(
-      String runId,
+      String replyJobId,
       UUID viewId,
       List<ChapterVersionRow> chapters,
       Map<String, Long> versions,

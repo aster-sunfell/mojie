@@ -9,7 +9,7 @@ public final class ProposalInbox {
 
   public record Entry(
       String id,
-      String runId,
+      String replyJobId,
       String conversationId,
       String conversationTitle,
       String targetType,

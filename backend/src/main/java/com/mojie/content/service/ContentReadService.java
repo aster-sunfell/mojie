@@ -17,26 +17,26 @@ public final class ContentReadService {
   }
 
   public ProjectMetadata project(String project, long timeout, QueryCancellation cancellation) {
-    return transactions.requiresNew(() -> content.project(project, timeout, cancellation));
+    return transactions.readSnapshot(() -> content.project(project, timeout, cancellation));
   }
 
   public List<ChapterMetadata> chapters(
       String project, long timeout, QueryCancellation cancellation) {
-    return transactions.requiresNew(() -> content.chapters(project, timeout, cancellation));
+    return transactions.readSnapshot(() -> content.chapters(project, timeout, cancellation));
   }
 
   public ChapterText revision(String project, String id, long version, long timeout) {
-    return transactions.requiresNew(() -> content.revision(project, id, version, timeout));
+    return transactions.readSnapshot(() -> content.revision(project, id, version, timeout));
   }
 
   public List<ChapterText> revisions(
       String project, List<ChapterVersion> chapters, long timeout, QueryCancellation cancellation) {
-    return transactions.requiresNew(
+    return transactions.readSnapshot(
         () -> content.revisions(project, chapters, timeout, cancellation));
   }
 
   public List<SettingText> settings(String project, long timeout, QueryCancellation cancellation) {
-    return transactions.requiresNew(() -> content.settings(project, timeout, cancellation));
+    return transactions.readSnapshot(() -> content.settings(project, timeout, cancellation));
   }
 
   public List<ChapterVersionRow> versions(

@@ -97,7 +97,7 @@ test('keyboard sending creates one conversation, accepts line breaks and permits
   await expect(page.getByRole('button', { name: '停止', exact: true })).toBeVisible()
   await expect(input).toHaveValue('')
   expect(state.creates).toHaveLength(1); expect(state.writes).toHaveLength(1)
-  expect(state.writes[0]).toMatchObject({ contextChapterId: 'c', contextVersion: 3, content })
+  expect(state.writes[0]).toMatchObject({ content })
   await input.fill('下一轮追问'); await input.press('Enter'); expect(state.writes).toHaveLength(1)
   await page.getByRole('button', { name: '停止', exact: true }).click()
   await expect(page.getByRole('button', { name: '正在停止', exact: true })).toBeDisabled()
@@ -134,18 +134,17 @@ test('mobile focus switching preserves input across chapter navigation and a sho
   const box = await send.boundingBox(); expect(box.y + box.height).toBeLessThanOrEqual(500)
 })
 
-test('sending with unsaved text uses the saved reference without saving the draft', async ({ page }) => {
+test('sending with unsaved text leaves the chapter draft private and unsaved', async ({ page }) => {
   const state = await mockWorkspace(page, { history: false, saveFailure: true })
   await page.goto('/projects/p/chapters/c')
   await page.getByRole('textbox', { name: '章节正文', exact: true }).fill('未保存正文')
   await openChat(page, null)
   await page.getByRole('textbox', { name: '对话消息' }).fill('检查本章')
-  await expect(page.locator('.assistantHelp')).toContainText('助手读取已保存版本')
   await page.getByRole('button', { name: '发送', exact: true }).click()
   await expect(page.getByRole('button', { name: '停止', exact: true })).toBeVisible()
   expect(state.writes).toHaveLength(1); expect(state.creates).toHaveLength(1)
   expect(state.saves).toHaveLength(0)
-  expect(state.writes[0]).toMatchObject({ contextChapterId: 'c', contextVersion: 3 })
+  expect(state.writes[0]).not.toHaveProperty('contextChapterId')
   await page.getByRole('tab', { name: /第一章/ }).click()
   await expect(page.getByRole('textbox', { name: '章节正文', exact: true })).toHaveValue('未保存正文')
 })
@@ -208,9 +207,20 @@ test('workspace navigation keeps a light hover and shares the settings return co
   const workspaceStyle = await measure(back)
   expect(workspaceStyle[0]).toBe('rgb(227, 236, 229)')
   await expect(back).toHaveAttribute('href', '/')
-  for (const action of [tool, page.getByRole('button', { name: /第二章.*v1/ }), page.getByRole('button', { name: /关闭：第一章/ })]) {
+  for (const action of [tool, page.getByRole('button', { name: /第二章.*v1/ })]) {
     await action.hover()
     expect((await measure(action))[0]).toBe('rgb(227, 236, 229)')
+  }
+  const tab = page.locator('.workTab[data-current="true"]')
+  const title = tab.getByRole('tab'), close = tab.getByRole('button', { name: /^关闭：/ })
+  const indicator = await tab.evaluate(el => getComputedStyle(el).boxShadow)
+  expect(indicator).not.toBe('none')
+  for (const action of [title, close]) {
+    await action.hover()
+    await expect(tab).toHaveCSS('background-color', workspaceStyle[0])
+    await expect(tab).toHaveCSS('box-shadow', indicator)
+    await expect(title).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await expect(close).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   }
   await tool.click()
   const row = page.getByRole('button', { name: '打开对话：雨夜章节讨论' })

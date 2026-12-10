@@ -27,42 +27,40 @@ public final class TestServices {
     return ContentConfiguration.create(source, transactions(source), PageCursor.configured());
   }
 
-  public static RunAdmissionService admission(DataSource source, Clock clock, UUID processId) {
+  public static ReplyJobFixture admission(DataSource source) {
     var content = content(source);
-    return new RunAdmissionService(
-        new JdbcRunRepository(source),
-        new JdbcRunTraceRepository(source),
-        new JdbcRunEventRepository(source),
+    return new ReplyJobFixture(
+        new com.mojie.conversation.repository.jdbc.JdbcConversationRepository(source),
+        new JdbcReplyJobRepository(source),
+        new JdbcReplyJobTraceRepository(source),
+        new JdbcReplyJobEventRepository(source),
         content.chapters(),
         content.access(),
-        transactions(source),
-        clock,
-        processId);
+        transactions(source));
   }
 
-  public static RunCompletionService completion(DataSource source, Clock clock) {
-    return new RunCompletionService(
-        new JdbcRunRepository(source),
-        new JdbcRunTraceRepository(source),
-        new JdbcRunEventRepository(source),
+  public static ReplyJobCompletionService completion(DataSource source) {
+    return new ReplyJobCompletionService(
+        new JdbcReplyJobRepository(source),
+        new JdbcReplyJobTraceRepository(source),
+        new JdbcReplyJobEventRepository(source),
         new JdbcProposalRepository(source),
-        transactions(source),
-        clock);
+        transactions(source));
   }
 
-  public static RunLifecycleService lifecycle(DataSource source, RunCompletionService completion) {
-    return new RunLifecycleService(
-        new JdbcRunRepository(source),
-        new JdbcRunEventRepository(source),
+  public static ReplyJobLifecycleService lifecycle(DataSource source, ReplyJobCompletionService completion) {
+    return new ReplyJobLifecycleService(
+        new JdbcReplyJobRepository(source),
+        new JdbcReplyJobEventRepository(source),
         completion,
         transactions(source));
   }
 
-  public static RunTraceService trace(DataSource source) {
-    return new RunTraceService(
-        new JdbcRunRepository(source),
-        new JdbcRunTraceRepository(source),
-        new JdbcRunEventRepository(source),
+  public static ReplyJobTraceService trace(DataSource source) {
+    return new ReplyJobTraceService(
+        new JdbcReplyJobRepository(source),
+        new JdbcReplyJobTraceRepository(source),
+        new JdbcReplyJobEventRepository(source),
         transactions(source));
   }
 
@@ -73,16 +71,16 @@ public final class TestServices {
         transactions(source));
   }
 
-  public static RunQueryService query(DataSource source) {
-    return new RunQueryService(
-        new JdbcRunReadRepository(source), transactions(source), PageCursor.configured(), true);
+  public static ReplyJobQueryService query(DataSource source) {
+    return new ReplyJobQueryService(
+        new JdbcReplyJobReadRepository(source), transactions(source), PageCursor.configured(), true);
   }
 
   public static ProposalService proposals(DataSource source) {
     return content(source).proposals();
   }
 
-  public static RunEventQueryService events(DataSource source) {
-    return new RunEventQueryService(query(source), new JdbcRunEventRepository(source));
+  public static ReplyJobEventQueryService events(DataSource source) {
+    return new ReplyJobEventQueryService(query(source), new JdbcReplyJobEventRepository(source));
   }
 }

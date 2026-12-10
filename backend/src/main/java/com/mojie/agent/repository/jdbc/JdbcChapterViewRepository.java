@@ -18,17 +18,17 @@ public final class JdbcChapterViewRepository implements ChapterViewRepository {
     this.db = new JdbcAccess(source);
   }
 
-  public String lockRun(
-      String runId, String projectId, long timeoutMillis, QueryCancellation context) {
+  public String lockReplyJob(
+      String replyJobId, String projectId, long timeoutMillis, QueryCancellation context) {
     return db.execute(
         c -> {
           timeout(c, timeoutMillis, true);
           try (PreparedStatement s =
                   JdbcAccess.statement(
                       c,
-                      "SELECT status FROM tb_agent_run WHERE id = ?::uuid AND project_id = ?::uuid"
+                      "SELECT status FROM tb_conversation_reply_job WHERE id = ?::uuid AND project_id = ?::uuid"
                           + " FOR UPDATE",
-                      runId,
+                      replyJobId,
                       projectId);
               var registration = cancel(context, s)) {
             check(context);
@@ -39,7 +39,7 @@ public final class JdbcChapterViewRepository implements ChapterViewRepository {
         });
   }
 
-  public ChapterView find(String runId, QueryCancellation context) {
+  public ChapterView find(String replyJobId, QueryCancellation context) {
     return db.execute(
         c -> {
           Map<String, Long> view = new LinkedHashMap<>();
@@ -47,9 +47,9 @@ public final class JdbcChapterViewRepository implements ChapterViewRepository {
           try (PreparedStatement s =
                   JdbcAccess.statement(
                       c,
-                      "SELECT chapter_id, version, view_id FROM tb_agent_run_chapter_view WHERE"
-                          + " run_id = ?::uuid ORDER BY chapter_order, chapter_id",
-                      runId);
+                      "SELECT chapter_id, version, view_id FROM tb_reply_job_chapter_view WHERE"
+                          + " reply_job_id = ?::uuid ORDER BY chapter_order, chapter_id",
+                      replyJobId);
               var registration = cancel(context, s)) {
             check(context);
             try (ResultSet rows = s.executeQuery()) {
@@ -66,7 +66,7 @@ public final class JdbcChapterViewRepository implements ChapterViewRepository {
   }
 
   public void insert(
-      String runId,
+      String replyJobId,
       UUID viewId,
       List<ChapterVersionRow> chapters,
       Map<String, Long> versions,
@@ -75,11 +75,11 @@ public final class JdbcChapterViewRepository implements ChapterViewRepository {
         c -> {
           try (PreparedStatement s =
                   c.prepareStatement(
-                      "INSERT INTO tb_agent_run_chapter_view(run_id, chapter_id, chapter_order,"
+                      "INSERT INTO tb_reply_job_chapter_view(reply_job_id, chapter_id, chapter_order,"
                           + " version, view_id) VALUES (?::uuid, ?::uuid, ?, ?, ?)");
               var registration = cancel(context, s)) {
             for (ChapterVersionRow chapter : chapters) {
-              s.setString(1, runId);
+              s.setString(1, replyJobId);
               s.setString(2, chapter.id());
               s.setInt(3, chapter.order());
               s.setLong(4, versions.get(chapter.id()));

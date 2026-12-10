@@ -2,7 +2,7 @@ import React, { useLayoutEffect, useRef, useState } from 'react'
 
 // Native plain-text editing keeps paste and IME behavior, with no independent scrollbars.
 export function InlineText({ value, onChange, label, className = '', disabled = false, onFocus, onBlur,
-  placeholder, readOnly = false, startLine = 1, hideFirstNumber = false, hideLastNumber = false }) {
+  placeholder, highlighted, readOnly = false, startLine = 1, hideFirstNumber = false, hideLastNumber = false }) {
   const local = useRef(null)
   const measure = useRef(null)
   const [lines, setLines] = useState([{ top: 0, rows: 1 }])
@@ -94,7 +94,8 @@ export function InlineText({ value, onChange, label, className = '', disabled = 
         : <span key={index} style={{ top: `${line.top}px` }}
           className={`lineNumber ${hovered === index ? 'hoveredLineNumber' : ''}`}>{startLine + index}</span>)}
     </div>
-    {readOnly ? <pre ref={local} className={className} aria-label={label}>{value}</pre>
+    {!readOnly && highlighted && <pre className="diffHighlights" aria-hidden="true">{highlighted}</pre>}
+    {readOnly ? <pre ref={local} className={className} aria-label={label}>{highlighted || value}</pre>
       : <textarea ref={local}
         className={`inlineText ${className}`} aria-label={label} value={value} disabled={disabled}
         rows={1} spellCheck={false} placeholder={placeholder} onFocus={onFocus} onBlur={onBlur}

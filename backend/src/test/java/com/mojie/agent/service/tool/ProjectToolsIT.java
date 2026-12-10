@@ -60,6 +60,6 @@ class ProjectToolsIT {
   }
 
   private static ToolContext context(String project) {
-    return new ToolContext(UUID.randomUUID().toString(), project, null, 0, null);
+    return new ToolContext(UUID.randomUUID().toString(), project);
   }
 }

@@ -6,7 +6,7 @@ import java.util.*;
 
 public record ProposalDetail(
     String id,
-    String runId,
+    String replyJobId,
     String projectId,
     String targetChapterId,
     int baseVersion,
@@ -31,7 +31,7 @@ public record ProposalDetail(
   public Map<String, Object> fields() {
     Map<String, Object> fields = new LinkedHashMap<>();
     fields.put("id", id);
-    fields.put("runId", runId);
+    fields.put("replyJobId", replyJobId);
     fields.put("projectId", projectId);
     fields.put("targetChapterId", targetChapterId);
     fields.put("targetType", targetType);

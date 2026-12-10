@@ -5,15 +5,15 @@ async function mockInbox(page) {
   const state = await mockWorkspace(page, { history: false })
   const old = { id: 'archive', title: '很早的情节检查', lastSeq: 2, version: 1, pendingProposalCount: 2, conflictedProposalCount: 1 }
   state.conversations.push(old)
-  state.runs.push({ id: 'old-run', status: 'SUCCEEDED', taskType: 'ASSISTANT', targetChapterId: 'c2',
+  state.replyJobs.push({ id: 'old-job', status: 'SUCCEEDED', taskType: 'ASSISTANT', targetChapterId: 'c2',
     targetType: 'CHAPTER', proposalId: 'q1', baseVersion: 1, lastEventSeq: 1, steps: [], sources: [] })
-  state.messages.archive = [{ id: 'old-answer', role: 'ASSISTANT', runId: 'old-run', content: '旧对话提出了章节修改。', seq: 2 }]
+  state.messages.archive = [{ id: 'old-answer', role: 'ASSISTANT', replyJobId: 'old-job', content: '旧对话提出了章节修改。', seq: 2 }]
   const rows = [
-    { id: 'q1', runId: 'old-run', conversationId: 'archive', conversationTitle: old.title, targetType: 'CHAPTER', operation: 'UPDATE',
+    { id: 'q1', replyJobId: 'old-job', conversationId: 'archive', conversationTitle: old.title, targetType: 'CHAPTER', operation: 'UPDATE',
       targetChapterId: 'c2', targetTitle: '第二章 · 故人', chapterOrder: 2, baseVersion: 1, status: 'PENDING', reason: '补充桥边重逢的动机', remainingItemCount: 2, createdAt: '2026-01-01T00:00:00Z' },
-    { id: 'q2', runId: 'old-run', conversationId: 'archive', conversationTitle: old.title, targetType: 'CHAPTER', operation: 'CREATE',
+    { id: 'q2', replyJobId: 'old-job', conversationId: 'archive', conversationTitle: old.title, targetType: 'CHAPTER', operation: 'CREATE',
       targetTitle: '第三章 · 渡口', status: 'PENDING', reason: '承接桥边的情节', remainingItemCount: null, createdAt: '2026-01-02T00:00:00Z' },
-    { id: 'q3', runId: 'old-run', conversationId: 'archive', conversationTitle: old.title, targetType: 'SETTING', operation: 'UPDATE',
+    { id: 'q3', replyJobId: 'old-job', conversationId: 'archive', conversationTitle: old.title, targetType: 'SETTING', operation: 'UPDATE',
       targetSettingId: 's', targetTitle: '林舟', status: 'CONFLICTED', reason: '人物设定已有新版本', remainingItemCount: null, createdAt: '2026-01-03T00:00:00Z' },
   ]
   await page.route('**/api/v1/projects/p/edit-proposals**', route => {
@@ -50,7 +50,7 @@ for (const width of [1280, 390]) {
     await expect(dialog).toContainText('人物设定已有新版本')
     await dialog.getByRole('button', { name: '全部', exact: true }).click()
     await dialog.locator('[data-proposal-id="q1"]').getByRole('button', { name: '查看对话' }).click()
-    const turn = page.locator('[data-run-id="old-run"]')
+    const turn = page.locator('[data-reply-job-id="old-job"]')
     await expect(turn).toContainText('旧对话提出了章节修改')
     await expect(turn).toBeFocused()
     const history = await showAssistant(page)

@@ -15,8 +15,7 @@ class CreateToolsTest {
   }
 
   private ToolContext context() {
-    var ctx = new ToolContext("run", "project", null, 0, null);
-    ctx.unified(true);
+    var ctx = new ToolContext("job", "project");
     return ctx;
   }
 

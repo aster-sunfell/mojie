@@ -3,7 +3,7 @@ import React from 'react'
 import { cleanup, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, test } from 'vitest'
 import { Markdown } from './Markdown.jsx'
-import { RunResult } from '../../features/agent/RunResult.jsx'
+import { ReplyJobResult } from '../../features/agent/ReplyJobResult.jsx'
 
 afterEach(cleanup)
 
@@ -66,10 +66,10 @@ test('accepts empty content, plain text and updates without mutating the source'
 })
 
 test('renders both final analysis and proposal rationale within the writing results', () => {
-  const task = { run: { status: 'SUCCEEDED', baseVersion: 3, proposalId: 'q',
+  const task = { job: { status: 'SUCCEEDED', baseVersion: 3, proposalId: 'q',
     analysis: '**结论：** 存在冲突。\n\n- 林舟不会游泳。', steps: [], sources: [] } }
   const review = { proposal: { status: 'PENDING', reason: '### 修改理由\n\n改为**走桥**。' }, items: [] }
-  const { container } = render(<RunResult task={task} review={review} />)
+  const { container } = render(<ReplyJobResult task={task} review={review} />)
   expect(within(container.querySelector('.analysis')).getByText('结论：').tagName).toBe('STRONG')
   const proposal = within(container.querySelector('.proposal'))
   expect(proposal.getByRole('heading', { name: '修改理由' })).toBeTruthy()

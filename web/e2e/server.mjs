@@ -1,3 +1,4 @@
+import { sendMessage } from './fixtures/model-response.mjs'
 // Start the real Java API and Vite with a deterministic local model. Only use a disposable test database.
 import { spawn, spawnSync } from 'node:child_process'
 import http from 'node:http'
@@ -16,37 +17,6 @@ const built = spawnSync('mvn', ['-B', '-ntp', '-DskipTests', '-f', path.join(roo
 if (built.status !== 0) throw new Error(`Backend build failed: ${built.status}`)
 
 let serial = 0
-async function sendMessage(reply, body, message, instruction = '') {
-  if (reply.destroyed) return
-  if (!body.stream) {
-    reply.writeHead(200, { 'content-type': 'application/json', connection: 'close' }).end(JSON.stringify(message))
-    return
-  }
-  reply.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'close' })
-  const event = value => {
-    if (!reply.destroyed) reply.write(`event: ${value.type}\ndata: ${JSON.stringify(value)}\n\n`)
-  }
-  event({ type: 'message_start', message: { ...message, content: [], stop_reason: null, stop_sequence: null,
-    usage: { ...message.usage, output_tokens: 0 } } })
-  for (const [index, block] of message.content.entries()) {
-    if (block.type === 'text') {
-      event({ type: 'content_block_start', index, content_block: { type: 'text', text: '' } })
-      const middle = Math.ceil(block.text.length / 2)
-      for (const [part, text] of [block.text.slice(0, middle), block.text.slice(middle)].entries()) {
-        if (part && instruction.includes('E2E_STREAM')) await new Promise(resolve => setTimeout(resolve, 2500))
-        if (part && instruction.includes('E2E_STREAM_FAIL')) { reply.end(); return }
-        event({ type: 'content_block_delta', index, delta: { type: 'text_delta', text } })
-      }
-    } else if (block.type === 'tool_use') {
-      event({ type: 'content_block_start', index, content_block: { ...block, input: {} } })
-      event({ type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: JSON.stringify(block.input) } })
-    } else event({ type: 'content_block_start', index, content_block: block })
-    event({ type: 'content_block_stop', index })
-  }
-  event({ type: 'message_delta', delta: { stop_reason: message.stop_reason, stop_sequence: null }, usage: message.usage })
-  event({ type: 'message_stop' })
-  if (!reply.destroyed) reply.end()
-}
 const model = http.createServer(async (request, reply) => {
   if (request.method !== 'POST' || request.url !== '/v1/messages') { reply.writeHead(404).end(); return }
   try {
@@ -56,7 +26,6 @@ const model = http.createServer(async (request, reply) => {
     const blocks = body.messages.flatMap(message => message.content || [])
     const instruction = body.messages.filter(message => message.role === 'user').flatMap(message => message.content || []).filter(block => block.type === 'text').at(-1)?.text || ''
     const targetId = instruction.match(/TARGET=([a-f0-9-]+)/)?.[1]
-      || instruction.match(/(?:目标章节 ID|本轮优先参考章节 ID): ([a-f0-9-]+)/)?.[1]
     const searchEdit = instruction.includes('E2E_SEARCH_EDIT')
     const settingEdit = instruction.includes('E2E_SETTING_EDIT')
     const createDrafts = instruction.includes('E2E_CREATE_DRAFTS')
@@ -64,6 +33,12 @@ const model = http.createServer(async (request, reply) => {
     const settingId = instruction.match(/SETTING=([a-f0-9-]+)/)?.[1]
     // Explicit references are metadata at first, and must be read through the tool.
     const system = typeof body.system === 'string' ? body.system : (body.system || []).map(block => block.text || '').join('\n')
+    if (system.startsWith('Generate a short plain-text conversation title')) {
+      await sendMessage(reply, body, { id: `title-${++serial}`, type: 'message', role: 'assistant', model: body.model,
+        content: [{ type: 'text', text: instruction.slice(0,20) || '写作讨论' }], stop_reason: 'end_turn',
+        stop_sequence: null, usage: { input_tokens: 20, output_tokens: 10 } }, '')
+      return
+    }
     const explicitMarker = 'Explicit Skill mentions (read with read_skill before doing this task):\n'
     const explicit = system.includes(explicitMarker) ? JSON.parse(system.split(explicitMarker)[1]) : []
     const latestInput = body.messages.findLastIndex(message => message.role === 'user'

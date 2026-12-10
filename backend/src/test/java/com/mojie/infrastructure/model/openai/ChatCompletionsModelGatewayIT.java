@@ -75,8 +75,9 @@ class ChatCompletionsModelGatewayIT {
             try (ChatCompletionsModelGateway gateway = new ChatCompletionsModelGateway("test-key", endpoint(server))) {
                 ModelException failure = assertThrows(ModelException.class, () -> gateway.call(simpleRequest()));
                 assertEquals(status == 401 || status == 403 ? "MODEL_AUTH_ERROR" : status == 402 ? "MODEL_PAYMENT_REQUIRED" : status == 429 ? "MODEL_RATE_LIMITED"
-                                : status == 408 || status == 504 ? "MODEL_TIMEOUT" : "MODEL_ERROR",
+                                : status == 408 || status == 504 ? "MODEL_TIMEOUT" : status >= 500 ? "MODEL_UPSTREAM_ERROR" : "MODEL_ERROR",
                         failure.code());
+                if (status == 429) assertEquals(27, failure.retryAfterSeconds());
                 assertFalse(failure.getMessage().contains("secret detail"));
                 assertEquals(1, calls.get());
             } finally { server.stop(0); }
@@ -168,7 +169,7 @@ class ChatCompletionsModelGatewayIT {
         try (var gateway = new ChatCompletionsModelGateway("test-key", endpoint(slow))) {
             assertEquals("MODEL_TIMEOUT", assertThrows(ModelException.class,
                     () -> gateway.call(simpleRequest(100))).code());
-            assertEquals("RUN_TIMEOUT", assertThrows(ModelException.class,
+            assertEquals("REPLY_JOB_TIMEOUT", assertThrows(ModelException.class,
                     () -> gateway.call(simpleRequest(0))).code());
         } finally { release.countDown(); slow.stop(0); }
         int port;
@@ -230,6 +231,7 @@ class ChatCompletionsModelGatewayIT {
                 exchange.close();
                 return;
             }
+            if (status == 429) exchange.getResponseHeaders().set("Retry-After", "27");
             try { body.set(JSON.readTree(exchange.getRequestBody().readAllBytes())); }
             catch (Exception e) { throw new IllegalStateException(e); }
             byte[] bytes = response.getBytes(StandardCharsets.UTF_8);

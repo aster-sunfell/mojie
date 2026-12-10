@@ -34,7 +34,12 @@ public final class SpringTransactionRunner implements TransactionRunner {
 
   private <T> T run(TransactionTemplate template, Supplier<T> work) {
     try {
-      return template.execute(status -> work.get());
+      return template.execute(
+          status -> {
+            var execution = com.mojie.common.security.UserScope.execution();
+            if (template != snapshot && execution != null) execution.checkWriteOwnership().run();
+            return work.get();
+          });
     } catch (TransactionException | DataAccessException e) {
       throw new StorageException("Database transaction failed", e);
     }

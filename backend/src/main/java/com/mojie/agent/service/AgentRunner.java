@@ -1,107 +1,80 @@
 package com.mojie.agent.service;
 
-import com.mojie.agent.model.RunData;
+import com.mojie.agent.model.ReplyJobData;
 import com.mojie.agent.service.loop.*;
 import com.mojie.agent.service.port.*;
 import com.mojie.agent.service.tool.*;
+import com.mojie.common.error.BusinessException;
 import java.time.Clock;
 import java.util.*;
+import java.util.concurrent.CancellationException;
 
 public final class AgentRunner {
-  private final RunLifecycleService lifecycle;
-  private final RunCompletionService completion;
-  private final RunQueryService reader;
+  private final ReplyJobCompletionService completion;
+  private final ReplyJobQueryService reader;
   private final ModelGateway model;
   private final LoopTrace trace;
   private final List<AgentTool> tools;
-  private final RunExecutor executor;
   private final Clock clock;
-  private final UUID processId;
-  private ConversationRuntime conversationRuntime;
+  private volatile ConversationRuntime conversationRuntime;
+
+  public boolean ready() {
+    return conversationRuntime != null;
+  }
 
   public void conversationRuntime(ConversationRuntime value) {
     conversationRuntime = value;
   }
 
   public AgentRunner(
-      RunLifecycleService lifecycle,
-      RunCompletionService completion,
-      RunQueryService reader,
+      ReplyJobCompletionService completion,
+      ReplyJobQueryService reader,
       ModelGateway model,
       LoopTrace trace,
       List<AgentTool> tools,
-      RunExecutor executor,
-      Clock clock,
-      UUID processId) {
-    this.lifecycle = lifecycle;
+      Clock clock) {
     this.completion = completion;
     this.reader = reader;
     this.model = model;
     this.trace = trace;
     this.tools = List.copyOf(tools);
-    this.executor = executor;
     this.clock = clock;
-    this.processId = processId;
   }
 
-  public void execute(String projectId, String runId, RunExecutor.ExecutionControl control) {
+  public void execute(String projectId, String replyJobId, ReplyJobExecutor.ExecutionControl control) {
+    LoopOutcome outcome;
     try {
-      if (!lifecycle.start(projectId, runId, processId)) {
-        completion.finish(
-            projectId, runId, new LoopOutcome.Failed("RUN_TIMEOUT", "Queued run was not claimed"));
-        return;
+      ReplyJobData job = reader.load(replyJobId);
+      ToolContext context = new ToolContext(job.replyJobId(), job.projectId());
+      context.executionClock(clock, job.deadline(), control::cancelled);
+      try (var ignored = control.register(context::cancelActiveSearch)) {
+        var plan = conversationRuntime.prepare(job, context, tools);
+        AgentLoop loop =
+            new AgentLoop(model, plan.tools(), trace, plan.limits(), clock, control::cancelled);
+        outcome = loop.run(plan.input());
       }
-      RunData run = reader.load(runId);
-      ToolContext context =
-          new ToolContext(
-              run.runId(),
-              run.projectId(),
-              run.targetChapterId(),
-              run.baseVersion(),
-              run.baseContent());
-      context.executionClock(clock, run.deadline(), control::cancelled);
-      control.onCancel(context::cancelActiveSearch);
-      var plan =
-          conversationRuntime == null ? null : conversationRuntime.prepare(run, context, tools);
-      AgentLoop loop =
-          new AgentLoop(
-              model,
-              plan == null ? tools : plan.tools(),
-              trace,
-              plan == null
-                  ? LoopLimits.defaults().withContextWindowTokens(run.contextWindowTokens())
-                  : plan.limits(),
-              clock,
-              control::cancelled);
-      LoopOutcome outcome =
-          loop.run(
-              plan != null
-                  ? plan.input()
-                  : new LoopInput(
-                      context,
-                      run.instruction(),
-                      run.systemPrompt(),
-                      run.modelId(),
-                      run.maxOutputTokens(),
-                      run.deadline()));
-      completion.finish(projectId, runId, outcome);
-    } catch (RuntimeException failure) {
-      try {
-        completion.finish(
-            projectId,
-            runId,
-            new LoopOutcome.Failed(
-                failure instanceof com.mojie.common.error.BusinessException b
-                    ? b.code()
-                    : "PERSISTENCE_ERROR",
-                failure instanceof com.mojie.common.error.BusinessException
-                    ? failure.getMessage()
-                    : "Run worker failed"));
-      } catch (RuntimeException unavailable) {
-        executor.deferTerminal(
-            new RunExecutor.PendingTerminal(
-                projectId, runId, "PERSISTENCE_ERROR", "Run worker failed"));
-      }
+    } catch (ModelGateway.ModelException e) {
+      outcome = new LoopOutcome.Failed(e.code(), e.getMessage(), e.retryAfterSeconds());
+    } catch (CancellationException e) {
+      outcome = new LoopOutcome.Cancelled();
+    } catch (BusinessException e) {
+      outcome = new LoopOutcome.Failed(e.code(), e.getMessage());
+    } catch (RuntimeException e) {
+      outcome = new LoopOutcome.Failed("PERSISTENCE_ERROR", "Reply worker failed");
+    }
+
+    Thread.interrupted(); // Cancellation also interrupts upstream and database reads.
+    try {
+      completion.finish(projectId, replyJobId, outcome);
+    } catch (CancellationException lostOwnership) {
+      // Recovery or a later owner controls publication.
+    } catch (RuntimeException commitFailure) {
+      // A rolled-back publication can still be settled. An unavailable database leaves
+      // the attempt recoverable by lease expiry.
+      completion.finish(
+          projectId,
+          replyJobId,
+          new LoopOutcome.Failed("PERSISTENCE_ERROR", "Reply publication failed"));
     }
   }
 }

@@ -18,7 +18,7 @@ UPDATE 必须先在本轮完整 read_chapter/read_settings，并在后续模型�
 
 ## 持久化与保存
 
-V15 移除 run_id 的单建议唯一约束，增加每轮 proposal_index（1–8，唯一）以保持生成顺序。旧数据 operation 默认 UPDATE。CREATE 的基准版本为 0、基准内容为空，已有目标及基准类型／标题为空；保存后通过 createdChapterId/createdSettingId 记录实际对象，保持原 UPDATE 目标外键和版本语义。
+V15 移除 reply_job_id 的单建议唯一约束，增加每轮 proposal_index（1–8，唯一）以保持生成顺序。旧数据 operation 默认 UPDATE。CREATE 的基准版本为 0、基准内容为空，已有目标及基准类型／标题为空；保存后通过 createdChapterId/createdSettingId 记录实际对象，保持原 UPDATE 目标外键和版本语义。
 
 运行成功时在一个事务里发布全部建议。失败或取消不发布候选稿，不修改正式内容。完成事务检查最终回复、工具成功记录，以及每份 UPDATE 的完整目标读取确实进入最终模型请求。
 
@@ -28,7 +28,7 @@ UPDATE 保存保留乐观版本控制和 CONFLICTED 状态，绝不覆盖新版�
 
 ## 查询与界面
 
-运行详情新增 proposals 数组，每项包含 proposalId、operation、targetType、目标／创建对象 ID、targetTitle、baseVersion 和 proposalStatus。兼容字段 proposalId 仍指第一份建议；运行分页始终一行一个任务，章节筛选匹配任意建议目标。run.succeeded 事件增加 proposalIds，保留 proposalId。
+运行详情新增 proposals 数组，每项包含 proposalId、operation、targetType、目标／创建对象 ID、targetTitle、baseVersion 和 proposalStatus。兼容字段 proposalId 仍指第一份建议；运行分页始终一行一个任务，章节筛选匹配任意建议目标。reply_job.succeeded 事件增加 proposalIds，保留 proposalId。
 
 对话展示全部建议卡片，各自可审阅、保存或忽略；刷新恢复每份状态。新建设定直接进入类型／标题／正文草稿，不读取空目标 ID，不进行基准冲突判定。新章节使用独立草稿审阅窗口；保存后刷新章节目录并定位，导航仍保护原章节未保存草稿。UPDATE 继续展示原内容差异。关闭、取消、切换及页面离开保护未保存编辑。
 

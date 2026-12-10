@@ -7,7 +7,7 @@ import java.nio.file.*;
 import java.util.*;
 import org.postgresql.ds.PGSimpleDataSource;
 
-/** Called only by the Playwright server against its dedicated disposable database. */
+/** Provisions a local test account and provider against its dedicated disposable database. */
 public final class BrowserTestAccount {
   public static void main(String[] args) throws Exception {
     var db = new PGSimpleDataSource();
@@ -16,7 +16,7 @@ public final class BrowserTestAccount {
       throw new IllegalArgumentException("Use a disposable database");
     db.setUser(System.getenv().getOrDefault("MOJIE_TEST_DB_USER", "mojie"));
     db.setPassword(System.getenv().getOrDefault("MOJIE_TEST_DB_PASSWORD", "mojie_dev_only"));
-    String base = "http://127.0.0.1:18080/api/v1";
+    String base = args.length > 1 ? args[1] : "http://127.0.0.1:18080/api/v1";
     var json = JsonMapper.builder().build();
     try (var http = HttpClient.newHttpClient()) {
       String cookie = TestAccount.login(db, http, base, false);
@@ -25,7 +25,7 @@ public final class BrowserTestAccount {
               "name",
               "Playwright",
               "baseUrl",
-              "http://127.0.0.1:18081",
+              args.length > 2 ? args[2] : "http://127.0.0.1:18081",
               "apiPath",
               "/v1/messages",
               "modelId",

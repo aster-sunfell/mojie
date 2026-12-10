@@ -21,7 +21,7 @@ public final class JdbcProposalInboxRepository implements ProposalInboxRepositor
         SELECT count(*) FILTER (WHERE p.status IN ('PENDING','PARTIALLY_APPLIED')) AS pending_count,
                count(*) FILTER (WHERE p.status='CONFLICTED') AS conflicted_count,
                count(DISTINCT (p.target_type,COALESCE(p.target_chapter_id,p.target_setting_id,p.id))) AS target_count
-          FROM tb_edit_proposal p JOIN tb_agent_run r ON r.id=p.run_id
+          FROM tb_edit_proposal p JOIN tb_conversation_reply_job r ON r.id=p.reply_job_id
          WHERE p.project_id=?::uuid AND r.status='SUCCEEDED'
            AND p.status IN ('PENDING','PARTIALLY_APPLIED','CONFLICTED')
         """,
@@ -34,12 +34,12 @@ public final class JdbcProposalInboxRepository implements ProposalInboxRepositor
     return db.records(
         Entry.class,
         """
-        SELECT p.id,p.run_id,r.conversation_id,v.title AS conversation_title,
+        SELECT p.id,p.reply_job_id,r.conversation_id,v.title AS conversation_title,
                p.target_type,p.operation,p.target_chapter_id,p.target_setting_id,
                COALESCE(c.title,s.title,p.proposed_title,p.base_title) AS target_title,
                c.chapter_order,p.base_version,p.status,p.reason,p.created_at,
                p.base_content,p.proposed_content,p.review_decisions
-          FROM tb_edit_proposal p JOIN tb_agent_run r ON r.id=p.run_id
+          FROM tb_edit_proposal p JOIN tb_conversation_reply_job r ON r.id=p.reply_job_id
           LEFT JOIN tb_conversation v ON v.id=r.conversation_id
           LEFT JOIN tb_chapter c ON c.id=p.target_chapter_id
           LEFT JOIN tb_setting s ON s.id=p.target_setting_id

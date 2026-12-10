@@ -47,17 +47,17 @@ class ConversationStreamingIT {
         for (int attempt = 1; attempt <= 3; attempt++) {
           provider.release = new CountDownLatch(1);
           long boundary = request(base, "GET", "/conversations/" + conversation, null).path("lastSeq").asLong();
-          String run = request(base, "POST", "/conversations/" + conversation + "/messages", Map.of(
+          String job = request(base, "POST", "/conversations/" + conversation + "/messages", Map.of(
               "content", "讨论构思", "clientRequestId", UUID.randomUUID().toString(), "expectedConversationSeq", boundary))
-              .path("runId").asText();
+              .path("replyJobId").asText();
           try {
-            JsonNode draft = awaitDraft(base, run);
+            JsonNode draft = awaitDraft(base, job);
             assertEquals("RUNNING", draft.path("status").asText());
             assertEquals("第一段😀", draft.path("output").path("text").asText());
             assertEquals("STARTED", draft.path("output").path("status").asText());
             assertTrue(draft.path("output").path("lastEventSeq").asLong() <= draft.path("lastEventSeq").asLong());
-            assertEquals("第一段😀", request(base, "GET", "/agent/runs/" + run, null).path("output").path("text").asText());
-            try (InputStream replay = http.send(HttpRequest.newBuilder(URI.create(base + "/agent/runs/" + run + "/events?afterSeq=0"))
+            assertEquals("第一段😀", request(base, "GET", "/conversation-reply-jobs/" + job, null).path("output").path("text").asText());
+            try (InputStream replay = http.send(HttpRequest.newBuilder(URI.create(base + "/conversation-reply-jobs/" + job + "/events?afterSeq=0"))
                 .header("Cookie",cookie).timeout(Duration.ofSeconds(3)).build(), HttpResponse.BodyHandlers.ofInputStream()).body();
                  var worker = Executors.newSingleThreadExecutor()) {
               Future<JsonNode> event = worker.submit(() -> {
@@ -73,7 +73,7 @@ class ConversationStreamingIT {
             }
             if (attempt == 1) {
               for (String suffix : List.of("", "/events", "/resources")) {
-                var stranger=http.send(HttpRequest.newBuilder(URI.create(base+"/agent/runs/"+run+suffix))
+                var stranger=http.send(HttpRequest.newBuilder(URI.create(base+"/conversation-reply-jobs/"+job+suffix))
                     .header("Cookie",other).build(),HttpResponse.BodyHandlers.ofString());
                 assertEquals(404,stranger.statusCode());
               }
@@ -81,14 +81,14 @@ class ConversationStreamingIT {
                   "apiPath","/v1/chat/completions","contextTokens",1000000,
                   "baseUrl","http://127.0.0.1:"+provider.server.getAddress().getPort(),"apiKey","replacement"));
             }
-            if (attempt == 2) request(base, "POST", "/agent/runs/" + run + "/cancel", null);
+            if (attempt == 2) request(base, "POST", "/conversation-reply-jobs/" + job + "/cancel", null);
             else provider.release.countDown();
-            JsonNode terminal = awaitTerminal(base, run);
+            JsonNode terminal = awaitTerminal(base, job);
             assertEquals(attempt == 1 ? "SUCCEEDED" : attempt == 2 ? "CANCELLED" : "FAILED", terminal.path("status").asText());
             assertEquals(attempt == 1 ? "第一段😀第二段" : "第一段😀", terminal.path("output").path("text").asText());
             JsonNode messages = request(base, "GET", "/conversations/" + conversation + "/messages", null).path("items");
             int replies = 0;
-            for (JsonNode message : messages) if (run.equals(message.path("runId").asText()) && "ASSISTANT".equals(message.path("role").asText())) {
+            for (JsonNode message : messages) if (job.equals(message.path("replyJobId").asText()) && "ASSISTANT".equals(message.path("role").asText())) {
               replies++;
               assertEquals("第一段😀第二段", message.path("content").asText());
             }
@@ -101,24 +101,24 @@ class ConversationStreamingIT {
     }
   }
 
-  private JsonNode awaitDraft(String base, String run) throws Exception {
+  private JsonNode awaitDraft(String base, String job) throws Exception {
     long deadline = System.nanoTime() + Duration.ofSeconds(8).toNanos();
     do {
-      JsonNode snapshot = request(base, "GET", "/agent/runs/" + run, null);
+      JsonNode snapshot = request(base, "GET", "/conversation-reply-jobs/" + job, null);
       if (snapshot.path("output").path("text").asText().equals("第一段😀")) return snapshot;
       assertTrue(Set.of("QUEUED", "RUNNING").contains(snapshot.path("status").asText()), snapshot.toString());
       Thread.sleep(20);
     } while (System.nanoTime() < deadline);
     throw new AssertionError("No public draft received while the provider was paused");
   }
-  private JsonNode awaitTerminal(String base, String run) throws Exception {
+  private JsonNode awaitTerminal(String base, String job) throws Exception {
     long deadline = System.nanoTime() + Duration.ofSeconds(8).toNanos();
     do {
-      JsonNode snapshot = request(base, "GET", "/agent/runs/" + run, null);
+      JsonNode snapshot = request(base, "GET", "/conversation-reply-jobs/" + job, null);
       if (!Set.of("QUEUED", "RUNNING").contains(snapshot.path("status").asText())) return snapshot;
       Thread.sleep(20);
     } while (System.nanoTime() < deadline);
-    throw new AssertionError("Streaming run did not terminate");
+    throw new AssertionError("Streaming job did not terminate");
   }
   private JsonNode request(String base, String method, String path, Object body) throws Exception {
     var builder = HttpRequest.newBuilder(URI.create(base + path)).header("Cookie",cookie).header("X-Mojie-Request","1").timeout(Duration.ofSeconds(4));
@@ -136,8 +136,15 @@ class ConversationStreamingIT {
       server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
       server.createContext("/v1/chat/completions", exchange -> {
         CountDownLatch gate = release;
-        int index = calls.incrementAndGet();
         var body=JSON.readTree(exchange.getRequestBody());
+        if (!body.path("stream").asBoolean()) {
+          byte[] title = "{\"choices\":[{\"message\":{\"role\":\"assistant\",\"content\":\"大纲构思\"},\"finish_reason\":\"stop\"}]}".getBytes(StandardCharsets.UTF_8);
+          exchange.sendResponseHeaders(200, title.length);
+          exchange.getResponseBody().write(title);
+          exchange.close();
+          return;
+        }
+        int index = calls.incrementAndGet();
         assertTrue(body.path("stream").asBoolean());
         assertEquals(index==1 ? "test" : "new-model",body.path("model").asText());
         assertEquals(index==1 ? "Bearer test-key" : "Bearer replacement",exchange.getRequestHeaders().getFirst("Authorization"));

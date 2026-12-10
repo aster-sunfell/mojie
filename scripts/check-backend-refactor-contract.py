@@ -112,23 +112,25 @@ def scenario(name, port, jar):
     capture('invalidCursor', 'GET', '/projects?cursor=invalid')
     capture('missingChapter', 'GET', '/chapters/' + str(uuid.uuid4()))
     capture('missingProposal', 'GET', '/edit-proposals/' + str(uuid.uuid4()))
-    runbody = {'projectId': project, 'targetChapterId': chapter, 'expectedVersion': 2, 'instruction': '只读核查', 'clientRequestId': str(uuid.uuid4())}
-    run = capture('submit', 'POST', '/agent/runs', runbody)['runId']
+    conversation = capture('createConversation', 'POST', '/projects/' + project + '/conversations', {})['id']
+    messages = '/conversations/' + conversation + '/messages'
+    message_body = {'expectedConversationSeq': 0, 'content': '只读核查 ' + chapter, 'clientRequestId': str(uuid.uuid4())}
+    job = capture('submit', 'POST', messages, message_body)['replyJobId']
     for _ in range(200):
-        result = request('GET', '/agent/runs/' + run)
+        result = request('GET', '/conversation-reply-jobs/' + job)
         if result['body']['data']['status'] in ['SUCCEEDED', 'FAILED', 'CANCELLED']:
             break
         time.sleep(0.05)
     if result['body']['data']['status'] != 'SUCCEEDED':
-        raise RuntimeError(name + ' fixture run failed: ' + str(result))
-    capture('runDetail', 'GET', '/agent/runs/' + run)
-    capture('runList', 'GET', '/agent/runs?projectId=' + project)
-    capture('trace', 'GET', '/agent/runs/' + run + '/trace')
-    capture('idempotentRetry', 'POST', '/agent/runs', runbody)
-    capture('idempotencyConflict', 'POST', '/agent/runs', {**runbody, 'instruction': '另一请求'})
-    capture('terminalCancel', 'POST', '/agent/runs/' + run + '/cancel')
-    capture('invalidEventCursor', 'GET', '/agent/runs/' + run + '/events?afterSeq=-1')
-    for (label, path, headers) in [('eventReplay', '/agent/runs/' + run + '/events?afterSeq=0', {}), ('lastEventIdPrecedence', '/agent/runs/' + run + '/events?afterSeq=0', {'Last-Event-ID': '6'})]:
+        raise RuntimeError(name + ' fixture job failed: ' + str(result))
+    capture('replyJobDetail', 'GET', '/conversation-reply-jobs/' + job)
+    capture('replyJobList', 'GET', '/conversation-reply-jobs?projectId=' + project)
+    capture('trace', 'GET', '/conversation-reply-jobs/' + job + '/trace')
+    capture('idempotentRetry', 'POST', messages, message_body)
+    capture('idempotencyConflict', 'POST', messages, {**message_body, 'content': '另一请求'})
+    capture('terminalCancel', 'POST', '/conversation-reply-jobs/' + job + '/cancel')
+    capture('invalidEventCursor', 'GET', '/conversation-reply-jobs/' + job + '/events?afterSeq=-1')
+    for (label, path, headers) in [('eventReplay', '/conversation-reply-jobs/' + job + '/events?afterSeq=0', {}), ('lastEventIdPrecedence', '/conversation-reply-jobs/' + job + '/events?afterSeq=0', {'Last-Event-ID': '6'})]:
         with urllib.request.urlopen(urllib.request.Request(base + path, headers=headers), timeout=15) as response:
             stream = response.read().decode()
             events = [json.loads(line[5:]) for line in stream.splitlines() if line.startswith('data:')]

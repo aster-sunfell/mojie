@@ -28,7 +28,7 @@ public final class JdbcProjectRepository implements ProjectRepository {
           LEFT JOIN LATERAL (
             SELECT count(*) FILTER (WHERE e.status IN ('PENDING','PARTIALLY_APPLIED')) AS pending_proposal_count,
                    count(*) FILTER (WHERE e.status='CONFLICTED') AS conflicted_proposal_count
-              FROM tb_edit_proposal e JOIN tb_agent_run r ON r.id=e.run_id
+              FROM tb_edit_proposal e JOIN tb_conversation_reply_job r ON r.id=e.reply_job_id
              WHERE e.project_id=p.id AND r.status='SUCCEEDED'
                AND e.status IN ('PENDING','PARTIALLY_APPLIED','CONFLICTED')
           ) counts ON true
@@ -45,7 +45,7 @@ public final class JdbcProjectRepository implements ProjectRepository {
   public Project findVisible(String projectId) {
     return db.firstRecord(
         Project.class,
-        "SELECT id, name AS title, active_run_id, created_at, updated_at FROM tb_project WHERE id ="
+        "SELECT id, name AS title, active_reply_job_id, created_at, updated_at FROM tb_project WHERE id ="
             + " ?::uuid AND deleted_at IS NULL",
         projectId);
   }
@@ -54,7 +54,7 @@ public final class JdbcProjectRepository implements ProjectRepository {
   public Project findById(String projectId) {
     return db.firstRecord(
         Project.class,
-        "SELECT id, name AS title, active_run_id, created_at, updated_at FROM tb_project WHERE id ="
+        "SELECT id, name AS title, active_reply_job_id, created_at, updated_at FROM tb_project WHERE id ="
             + " ?::uuid",
         projectId);
   }
@@ -100,7 +100,7 @@ public final class JdbcProjectRepository implements ProjectRepository {
   public ProjectLock lockVisible(String projectId) {
     return db.firstRecord(
         ProjectLock.class,
-        "SELECT id, active_run_id FROM tb_project WHERE id = ?::uuid AND"
+        "SELECT id, active_reply_job_id FROM tb_project WHERE id = ?::uuid AND"
             + " deleted_at IS NULL FOR UPDATE",
         projectId);
   }

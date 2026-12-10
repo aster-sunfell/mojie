@@ -25,7 +25,7 @@
 | [V8 迁移](../../backend/src/main/resources/db/migration/V8__single_author.sql) 删除 owner_id，并聚合配额 | 属于破坏性变更；重新加列不能恢复原归属关系，需要迁移前数据 |
 | [Skill 启动逻辑](../../backend/src/main/java/com/mojie/config/ConversationConfiguration.java) 执行恢复和维护 | 会修改上传、执行状态，并可能清理文件；数据库和文件卷必须一起保护 |
 | [备份脚本](../../scripts/backup-conversation-skills.py) 停止写服务后导出数据库和文件，随后在 finally 中启动服务 | 部署使用时需支持备份后保持停止，否则冻结结束后会重新产生写入 |
-| 当前单实例启动会把未完成 Run 标记为 SERVICE_RESTARTED | 更新前需等待任务完成；不适合直接套用多副本滚动更新 |
+| 多个实例共享回复任务队列，执行尝试通过租约交接 | 复制数据库前等待活动任务完成。V20 修改数据库列名和 SSE 协议，切换时一起更新前后端 |
 
 `restart: always` 只负责容器重启，不会获取新镜像。Watchtower 追踪 `latest` 无法完整处理多个镜像协同、数据库迁移和活动任务，不作为本项目的默认发布方式。
 

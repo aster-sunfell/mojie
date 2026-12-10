@@ -7,7 +7,7 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.mojie.MojieApplication;
 import com.mojie.provider.LegacyProviderImport;
 import com.mojie.provider.ProviderVault;
-import com.mojie.agent.repository.jdbc.JdbcRunReadRepository;
+import com.mojie.agent.repository.jdbc.JdbcReplyJobReadRepository;
 import com.mojie.support.TestDatabase;
 import com.sun.net.httpserver.HttpServer;
 import java.net.*;
@@ -29,11 +29,11 @@ class ModelMetadataApplicationIT {
   private final HttpClient http = HttpClient.newHttpClient();
 
   @Test
-  void applicationRecoversMetadataSnapshotsRunsAndReusesCacheAfterRestart() throws Exception {
+  void applicationRecoversMetadataSnapshotsReplyJobsAndReusesCacheAfterRestart() throws Exception {
     try (var database = new TestDatabase();
         var provider = new Provider()) {
       var source = (PGSimpleDataSource) database.source();
-      String runId;
+      String replyJobId;
       try (var context = start(source, provider, null)) {
         String base = origin(context);
         cookie=com.mojie.support.TestAccount.login(source,http,base,true);
@@ -50,26 +50,9 @@ class ModelMetadataApplicationIT {
                 .path("data")
                 .path("id")
                 .asText();
-        String chapter =
-            request(base, "POST", "/projects/" + project + "/chapters", Map.of("title", "target"))
-                .path("data")
-                .path("id")
-                .asText();
-        Map<String, Object> submission =
-            Map.of(
-                "projectId",
-                project,
-                "targetChapterId",
-                chapter,
-                "expectedVersion",
-                1,
-                "instruction",
-                "check",
-                "clientRequestId",
-                UUID.randomUUID().toString());
-        assertEquals(
-            "MODEL_METADATA_UNAVAILABLE",
-            request(base, "POST", "/agent/runs", submission).path("code").asText());
+        String conversations = "/projects/" + project + "/conversations";
+        assertEquals("MODEL_METADATA_UNAVAILABLE",
+            request(base, "POST", conversations, null).path("code").asText());
         provider.window.set(164000);
 
         assertTrue(
@@ -77,21 +60,23 @@ class ModelMetadataApplicationIT {
                 .path("data")
                 .path("modelMetadataAvailable")
                 .asBoolean());
-        runId =
-            request(base, "POST", "/agent/runs", submission).path("data").path("runId").asText();
-        assertFalse(runId.isBlank());
-        String accepted = runId;
+        String conversation = request(base, "POST", conversations, null).path("data").path("id").asText();
+        String messages = "/conversations/" + conversation + "/messages";
+        Map<String,Object> submission = Map.of("content","check","expectedConversationSeq",0,"clientRequestId",UUID.randomUUID().toString());
+        replyJobId = request(base, "POST", messages, submission).path("data").path("replyJobId").asText();
+        assertFalse(replyJobId.isBlank());
+        String accepted = replyJobId;
         await(
             () -> {
               try {
-                JsonNode run = request(base, "GET", "/agent/runs/" + accepted, null).path("data");
-                assertFalse(Set.of("FAILED", "CANCELLED").contains(run.path("status").asText()), run.toString());
-                return "SUCCEEDED".equals(run.path("status").asText());
+                JsonNode job = request(base, "GET", "/conversation-reply-jobs/" + accepted, null).path("data");
+                assertFalse(Set.of("FAILED", "CANCELLED").contains(job.path("status").asText()), job.toString());
+                return "SUCCEEDED".equals(job.path("status").asText());
               } catch (Exception e) {
                 return false;
               }
             });
-        var snapshot = new JdbcRunReadRepository(source).modelSelection(runId).configSnapshot();
+        var snapshot = new JdbcReplyJobReadRepository(source).modelSelection(replyJobId).configSnapshot();
         assertEquals(164000, snapshot.path("contextWindowTokens").asInt());
         assertEquals(
             "provider:" + provider.origin() + "/v1/models",
@@ -108,15 +93,15 @@ class ModelMetadataApplicationIT {
         });
         assertEquals(
             164000,
-            new JdbcRunReadRepository(source)
-                .modelSelection(runId)
+            new JdbcReplyJobReadRepository(source)
+                .modelSelection(replyJobId)
                 .configSnapshot()
                 .path("contextWindowTokens")
                 .asInt());
         provider.window.set(0); // failed refresh retains the original retrieval time
         assertEquals(
-            runId,
-            request(base, "POST", "/agent/runs", submission).path("data").path("runId").asText());
+            replyJobId,
+            request(base, "POST", messages, submission).path("data").path("replyJobId").asText());
         assertEquals(0, provider.catalogCalls.get());
       }
       int callsBeforeRestart = provider.metadataCalls.get();
@@ -125,7 +110,7 @@ class ModelMetadataApplicationIT {
             .path("data").path("modelMetadataAvailable").asBoolean());
         assertEquals(
             "SUCCEEDED",
-            request(origin(context), "GET", "/agent/runs/" + runId, null)
+            request(origin(context), "GET", "/conversation-reply-jobs/" + replyJobId, null)
                 .path("data")
                 .path("status")
                 .asText());
@@ -247,16 +232,7 @@ class ModelMetadataApplicationIT {
               } else {
                 var body = JSON.readTree(exchange.getRequestBody());
                 streaming = body.path("stream").asBoolean();
-                boolean hasToolResult = body.path("messages").toString().contains("tool_result");
-                String target =
-                    body.path("messages")
-                        .get(0)
-                        .path("content")
-                        .get(0)
-                        .path("text")
-                        .asText()
-                        .split("目标章节 ID: ")[1]
-                        .substring(0, 36);
+                boolean hasToolResult = !streaming || body.path("messages").toString().contains("tool_result");
                 payload =
                     JSON.writeValueAsString(
                         Map.of(
@@ -278,9 +254,9 @@ class ModelMetadataApplicationIT {
                                         "id",
                                         "read",
                                         "name",
-                                        "read_chapter",
+                                        "read_project",
                                         "input",
-                                        Map.of("chapterId", target))),
+                                        Map.of())),
                             "stop_reason",
                             hasToolResult ? "end_turn" : "tool_use",
                             "usage",

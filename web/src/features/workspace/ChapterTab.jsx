@@ -3,7 +3,13 @@ import { api, readableError } from '../../shared/api/client.js'
 import { ChapterEditor } from '../editor/ChapterEditor.jsx'
 import { useProposalReview } from '../proposals/useProposalReview.js'
 
-export function ChapterTab({ projectId, id, active, reviewRun, onChapter, onStatusChange, onReviewInfo, onDirty, guards }) {
+export function ChapterTab({ projectId, id, views, activeKey, interactive, onChapter, onStatusChange, onReviewInfo, onDirty, guards }) {
+  const selected = views.find(view => view.key === activeKey)
+  const lastView = useRef(null)
+  const view = selected || views.find(tab => tab.key === lastView.current) || views[0]
+  const reviewId = view.type === 'chapterReviews' ? view.id : null
+  const active = !!selected && interactive
+  useLayoutEffect(() => { lastView.current = view.key }, [view.key])
   const [chapter, setChapter] = useState(null), [draft, setDraft] = useState('')
   const [saveStatus, setSaveStatus] = useState('已保存'), [error, setError] = useState('')
   const [showHistory, setShowHistory] = useState(false)
@@ -12,7 +18,7 @@ export function ChapterTab({ projectId, id, active, reviewRun, onChapter, onStat
   const changeDraft = useCallback(value => {
     draftRef.current = value; setDraft(value); setSaveStatus('未保存')
   }, [])
-  const review = useProposalReview({ chapterId: id, run: reviewRun, draftRef,
+  const review = useProposalReview({ chapterId: id, proposalId: reviewId, draftRef,
     onSave: () => saveRequest.current(), onStatusChange, onDraftChange: changeDraft,
     onDirtyChange: value => { reviewDirtyRef.current = value } })
   const total = review.items.length
@@ -21,7 +27,10 @@ export function ChapterTab({ projectId, id, active, reviewRun, onChapter, onStat
     if (review.proposal) onReviewInfo(review.id, total, remaining)
   }, [review.id, review.proposal, total, remaining, onReviewInfo])
   const dirty = !!chapter && (draft !== chapter.content || review.dirty)
-  useLayoutEffect(() => { onDirty(id, dirty || review.hasPendingEdits) }, [id, dirty, review.hasPendingEdits, onDirty])
+  useLayoutEffect(() => {
+    onDirty('chapters/' + id, dirty)
+    for (const tab of views) if (tab.type === 'chapterReviews') onDirty(tab.key, review.hasEditsFor(tab.id))
+  }, [id, dirty, views, review.hasEditsFor, onDirty])
   useEffect(() => {
     let alive = true
     api(`/chapters/${id}`).then(value => {
@@ -71,9 +80,16 @@ export function ChapterTab({ projectId, id, active, reviewRun, onChapter, onStat
     return pending
   }, [onChapter, review.snapshot, review.pendingReviews, review.commit])
   saveRequest.current = save
-  async function prepareLeave() {
+  async function prepareLeave(tab, closingChapter) {
     // An already confirmed suggestion needs no second confirmation while saving.
     while (saveInFlight.current) await saveInFlight.current
+    if (!closingChapter) {
+      if (tab.type === 'chapterReviews' && review.hasEditsFor(tab.id)) {
+        if (!window.confirm('关闭审阅并放弃此建议尚未应用的调整？')) return false
+        review.clearPreviews(tab.id)
+      }
+      return true
+    }
     if ((chapterRef.current && draftRef.current !== chapterRef.current.content) || reviewDirtyRef.current || review.hasPendingEdits) {
       const decision = window.prompt(review.hasPendingEdits
         ? '还有未应用的建议调整。输入“保存”保存正文后离开（未应用的建议调整会丢弃）、“放弃”直接离开，或“取消”继续编辑。'
@@ -101,12 +117,16 @@ export function ChapterTab({ projectId, id, active, reviewRun, onChapter, onStat
   }, [active])
   useEffect(() => {
     if (!active || !review.proposal || review.loading) return
-    const frame = requestAnimationFrame(() => pane.current?.querySelector('.inlineChange')?.scrollIntoView?.({ block: 'start' }))
+    const frame = requestAnimationFrame(() => pane.current?.querySelector('.inlineChange[data-pending="true"]')?.scrollIntoView?.({ block: 'start' }))
     return () => cancelAnimationFrame(frame)
-  }, [active, reviewRun, review.id, review.loading])
-  return <div className="chapterPane" ref={pane}>
-    {error && !chapter ? <p role="alert" className="error">{error}</p> :
-      <ChapterEditor chapter={chapter} draft={draft} saveStatus={saveStatus} dirty={dirty} accepting={false}
-        error={error} showHistory={showHistory} onHistoryChange={setShowHistory} onSave={save} review={review} onDraftChange={changeDraft} />}
-  </div>
+  }, [active, reviewId, review.loading, !!chapter])
+  return views.map(tab => <div role="tabpanel" key={tab.key} id={'panel-' + tab.mountKey} aria-labelledby={'tab-' + tab.mountKey}
+    className="workTabPanel" hidden={tab.key !== activeKey}>
+    {tab === view && <div className="chapterPane" ref={pane}>
+      {error && !chapter ? <p role="alert" className="error">{error}</p> :
+        <ChapterEditor chapter={chapter} draft={draft} saveStatus={saveStatus} dirty={dirty} accepting={false}
+          error={error} showHistory={showHistory} onHistoryChange={setShowHistory} onSave={save}
+          review={reviewId ? review : null} onDraftChange={changeDraft} />}
+    </div>}
+  </div>)
 }

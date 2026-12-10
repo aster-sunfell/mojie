@@ -22,13 +22,13 @@ class AgentLoopTest {
     private final FakeContent content = new FakeContent();
     private final AtomicBoolean cancelled = new AtomicBoolean();
 
-    @Test void slowResponsesHaveMoreThanAMinuteButRemainBoundedByTheRunDeadline() {
+    @Test void slowResponsesHaveMoreThanAMinuteButRemainBoundedByTheReplyJobDeadline() {
         Instant now = Instant.parse("2026-10-12T07:00:00Z");
         Script model = new Script(List.of(response("完成", List.of(), FinishReason.FINAL)));
         for (long remaining : List.of(300_000L, 75_000L, 15_000L)) {
             model.requests.clear();
             LoopInput input = new LoopInput(
-                    new ToolContext(UUID.randomUUID().toString(), "p", null, 0, null),
+                    new ToolContext(UUID.randomUUID().toString(), "p"),
                     "讨论构思", "系统约束", "scripted", 100, now.plusMillis(remaining));
             LoopOutcome outcome = new AgentLoop(model, List.of(), trace, LoopLimits.defaults(),
                     Clock.fixed(now, ZoneOffset.UTC), () -> false).run(input);
@@ -37,7 +37,7 @@ class AgentLoopTest {
         }
     }
 
-    @Test void projectReadRejectsScopeOverridesAndPinsOnlySuccessfulReadsPerRun() {
+    @Test void projectReadRejectsScopeOverridesAndPinsOnlySuccessfulReadsPerReplyJob() {
         AgentTool read = ContentTools.all(content, KEY).stream()
                 .filter(t -> t.spec().name().equals("read_project")).findFirst().orElseThrow();
         assertEquals(Map.of(), read.spec().inputSchema().get("properties"));
@@ -55,7 +55,7 @@ class AgentLoopTest {
         assertEquals(Map.of("projectId", "p", "title", "新标题"),
                 read.execute(node("{}"), unifiedInput().context()).data());
         assertEquals(2, content.projectReads);
-        ToolContext missing = new ToolContext("missing", "foreign", null, 0, null);
+        ToolContext missing = new ToolContext("missing", "foreign");
         var result = read.execute(node("{}"), missing);
         assertEquals("RESOURCE_NOT_FOUND", result.error().code());
         assertNull(missing.readProject());
@@ -79,7 +79,7 @@ class AgentLoopTest {
         assertEquals(1, node(trace.wireResults.getFirst()).path("budget").path("toolCallsUsed").asInt());
         assertEquals(trace.wireResults.getFirst().codePointCount(0, trace.wireResults.getFirst().length()),
                 completed.toolTextCodePoints());
-        assertFalse(input.context().targetRead());
+        assertTrue(input.context().readChapters().isEmpty());
         assertTrue(input.context().readChapters().isEmpty());
         assertEquals(List.of(1L, 2L, 3L), trace.modelInputs.getLast());
     }
@@ -93,9 +93,9 @@ class AgentLoopTest {
         assertInstanceOf(LoopOutcome.Completed.class, outcome);
         LoopOutcome.Completed completed = (LoopOutcome.Completed) outcome;
         assertEquals("最终分析", completed.analysis());
-        assertEquals("新版😀", completed.candidate().proposedContent());
+        assertNull(completed.candidate());
         assertTrue(((TextPart) model.requests.getFirst().messages().getFirst().content().getFirst()).text()
-                .contains("目标章节 ID: target"));
+                .equals("检查设定"));
         assertEquals(List.of("read_chapter", "propose_chapter_edit"), trace.startedTools);
         assertEquals(List.of("r", "p"), model.requests.get(1).messages().get(2).replies().stream().map(ToolReply::callId).toList());
         assertEquals(List.of(1L, 2L, 3L, 4L), trace.modelInputs.get(1));
@@ -124,19 +124,19 @@ class AgentLoopTest {
         assertEquals(List.of(opaque, new TextPart("中间文本"), read), model.requests.get(1).messages().get(1).content());
     }
 
-    @Test void missingTargetReadFailsEvenWithSearchHit() {
+    @Test void discussionCanFinishWithoutReadingChapters() {
         Script model = new Script(List.of(response("结论", List.of(), FinishReason.FINAL)));
-        assertEquals("INSUFFICIENT_CONTEXT", ((LoopOutcome.Failed) loop(model, LoopLimits.defaults()).run(input())).code());
+        assertInstanceOf(LoopOutcome.Completed.class, loop(model, LoopLimits.defaults()).run(input()));
     }
 
-    @Test void duplicateIdsRejectWholeBatchBeforeToolsRun() {
+    @Test void duplicateIdsRejectWholeBatchBeforeToolsReplyJob() {
         Script model = new Script(List.of(response("", List.of(call("x", "read_chapter", "{\"chapterId\":\"target\"}"),
                 call("x", "list_settings", "{}")), FinishReason.TOOL_CALLS)));
         assertEquals("INVALID_MODEL_RESPONSE", ((LoopOutcome.Failed) loop(model, LoopLimits.defaults()).run(input())).code());
         assertTrue(trace.startedTools.isEmpty());
     }
 
-    @Test void missingCallIdRejectsWholeBatchBeforeToolsRun() {
+    @Test void missingCallIdRejectsWholeBatchBeforeToolsReplyJob() {
         Script model = new Script(List.of(response("", List.of(
                 call("valid", "read_chapter", "{\"chapterId\":\"target\"}"),
                 call("", "list_settings", "{}")), FinishReason.TOOL_CALLS)));
@@ -298,7 +298,7 @@ class AgentLoopTest {
         assertEquals(trace.wireResults.stream().mapToInt(w -> w.codePointCount(0, w.length())).sum(), done.toolTextCodePoints());
     }
 
-    @Test void interruptedProviderCallCancelsTheRun() {
+    @Test void interruptedProviderCallCancelsTheReplyJob() {
         ModelGateway model = request -> { throw new java.util.concurrent.CancellationException("interrupted"); };
         assertInstanceOf(LoopOutcome.Cancelled.class, loop(model, LoopLimits.defaults()).run(input()));
         assertEquals(1, trace.modelInputs.size());
@@ -315,7 +315,7 @@ class AgentLoopTest {
         assertEquals(2, trace.wireResults.size());
     }
 
-    @Test void resultSavedButNotSentIsNotACompletedRun() {
+    @Test void resultSavedButNotSentIsNotACompletedReplyJob() {
         Script model = new Script(List.of(response("", List.of(call("r", "read_chapter", "{\"chapterId\":\"target\"}")), FinishReason.TOOL_CALLS)));
         trace.afterToolFinished = () -> cancelled.set(true);
         assertInstanceOf(LoopOutcome.Cancelled.class, loop(model, LoopLimits.defaults()).run(input()));
@@ -380,7 +380,7 @@ class AgentLoopTest {
         FakeContent repository = new FakeContent("😀甲\u2028乙游泳游泳\n%_\\.* 游泳");
         AgentTool search = ContentTools.all(repository, KEY).stream()
                 .filter(tool -> tool.spec().name().equals("search_chapters")).findFirst().orElseThrow();
-        ToolContext context = new ToolContext(UUID.randomUUID().toString(), "p", "target", 2, "目标正文");
+        ToolContext context = new ToolContext(UUID.randomUUID().toString(), "p");
         AgentTool.ToolResult first = search.execute(JSON.valueToTree(Map.of("keyword", "游泳", "limit", 1)), context);
         assertTrue(first.success());
         Map<?,?> firstData = (Map<?,?>) first.data();
@@ -452,9 +452,9 @@ class AgentLoopTest {
                         .map(chapter -> new ToolContext.Chapter(id, chapter.title(), chapter.order(), version, "甲"))
                         .findFirst().orElse(null);
             }
-            public ChapterView captureChapterView(String runId, String projectId, String targetId, long baseVersion,
+            public ChapterView captureChapterView(String replyJobId, String projectId, String targetId, long baseVersion,
                                                   Map<String, ToolContext.Chapter> alreadyRead) {
-                return new ChapterView("view-" + runId, Map.of("a", 1L, "b", 1L, "target", baseVersion));
+                return new ChapterView("view-" + replyJobId, Map.of("a", 1L, "b", 1L, "target", baseVersion));
             }
             public List<Setting> settings(String projectId) { return List.of(); }
         };
@@ -467,8 +467,10 @@ class AgentLoopTest {
         Map<?,?> second = (Map<?,?>) search.execute(JSON.valueToTree(Map.of(
                 "keyword", "甲", "limit", 1, "cursor", first.get("nextCursor"))), context).data();
         assertEquals("b", ((Map<?,?>) ((List<?>) second.get("matches")).getFirst()).get("chapterId"));
-        assertEquals(false, second.get("hasMore"));
-        assertNull(second.get("nextCursor"));
+        var third = (Map<?,?>) search.execute(JSON.valueToTree(Map.of("keyword", "甲", "limit", 1,
+                "cursor", second.get("nextCursor"))), context).data();
+        assertEquals("target", ((Map<?,?>)((List<?>)third.get("matches")).getFirst()).get("chapterId"));
+        assertEquals(false, third.get("hasMore"));
     }
 
     @Test void chapterSearchReadsPinnedRevisionsInBoundedBatches() {
@@ -489,11 +491,11 @@ class AgentLoopTest {
                 return chapters.stream().map(chapter -> new ToolContext.Chapter(
                         chapter.id(), chapter.id(), 1, chapter.version(), "无关正文")).toList();
             }
-            public ChapterView captureChapterView(String runId, String projectId, String targetId, long baseVersion,
+            public ChapterView captureChapterView(String replyJobId, String projectId, String targetId, long baseVersion,
                                                   Map<String, ToolContext.Chapter> alreadyRead) {
                 Map<String, Long> versions = new HashMap<>();
                 for (ChapterMetadata chapter : chapters(projectId)) versions.put(chapter.id(), chapter.version());
-                return new ChapterView("view-" + runId, versions);
+                return new ChapterView("view-" + replyJobId, versions);
             }
             public List<Setting> settings(String projectId) { return List.of(); }
         };
@@ -501,7 +503,7 @@ class AgentLoopTest {
                 .filter(tool -> tool.spec().name().equals("search_chapters")).findFirst().orElseThrow();
         AgentTool.ToolResult result = search.execute(JSON.valueToTree(Map.of("keyword", "不存在")), input().context());
         assertTrue(result.success());
-        assertEquals(List.of(32, 8), batchSizes);
+        assertEquals(List.of(32, 9), batchSizes);
         assertEquals(List.of(), ((Map<?,?>) result.data()).get("matches"));
     }
 
@@ -522,11 +524,11 @@ class AgentLoopTest {
                 return chapters.stream().map(chapter -> new ToolContext.Chapter(chapter.id(), chapter.id(), 1,
                         chapter.version(), chapter.id().equals("c1") ? "矛盾" : "无关正文")).toList();
             }
-            public ChapterView captureChapterView(String runId, String projectId, String targetId, long baseVersion,
+            public ChapterView captureChapterView(String replyJobId, String projectId, String targetId, long baseVersion,
                                                   Map<String, ToolContext.Chapter> alreadyRead) {
                 Map<String, Long> versions = new HashMap<>();
                 for (ChapterMetadata chapter : chapters(projectId)) versions.put(chapter.id(), chapter.version());
-                return new ChapterView("view-" + runId, versions);
+                return new ChapterView("view-" + replyJobId, versions);
             }
             public List<Setting> settings(String projectId) { return List.of(); }
         };
@@ -551,9 +553,9 @@ class AgentLoopTest {
                 stopped.set(true);
                 return chapter;
             }
-            public ChapterView captureChapterView(String runId, String projectId, String targetId, long baseVersion,
+            public ChapterView captureChapterView(String replyJobId, String projectId, String targetId, long baseVersion,
                                                   Map<String, ToolContext.Chapter> alreadyRead) {
-                return base.captureChapterView(runId, projectId, targetId, baseVersion, alreadyRead);
+                return base.captureChapterView(replyJobId, projectId, targetId, baseVersion, alreadyRead);
             }
             public List<Setting> settings(String projectId) { return base.settings(projectId); }
         };
@@ -655,17 +657,17 @@ class AgentLoopTest {
         assertEquals("林舟不会游泳，也不想游泳", result.candidate().baseContent());
     }
 
-    @Test void unifiedProposalUsesThePinnedReferenceVersionAndRejectsAMismatchedVersion() {
+    @Test void unifiedProposalUsesTheReadChapterVersionAndRejectsAMismatchedVersion() {
         Script model = new Script(List.of(
                 response("", List.of(call("read", "read_chapter", "{\"chapterId\":\"target\"}")), FinishReason.TOOL_CALLS),
-                response("", List.of(call("wrong", "propose_chapter_edit", "{\"chapterId\":\"target\",\"expectedVersion\":2,\"proposedContent\":\"修正正文\",\"reason\":\"修正\"}")), FinishReason.TOOL_CALLS),
-                response("", List.of(call("right", "propose_chapter_edit", "{\"chapterId\":\"target\",\"expectedVersion\":1,\"proposedContent\":\"修正正文\",\"reason\":\"修正\"}")), FinishReason.TOOL_CALLS),
+                response("", List.of(call("wrong", "propose_chapter_edit", "{\"chapterId\":\"target\",\"expectedVersion\":1,\"proposedContent\":\"修正正文\",\"reason\":\"修正\"}")), FinishReason.TOOL_CALLS),
+                response("", List.of(call("right", "propose_chapter_edit", "{\"chapterId\":\"target\",\"expectedVersion\":2,\"proposedContent\":\"修正正文\",\"reason\":\"修正\"}")), FinishReason.TOOL_CALLS),
                 response("已提出建议", List.of(), FinishReason.FINAL)));
         LoopOutcome.Completed result = (LoopOutcome.Completed) loop(model, LoopLimits.defaults()).run(unifiedInput());
-        assertTrue(trace.wireResults.getFirst().contains("参考快照正文"));
+        assertTrue(trace.wireResults.getFirst().contains("当前版本"));
         assertTrue(trace.wireResults.get(1).contains("VERSION_CONFLICT"));
-        assertEquals(1, result.candidate().baseVersion());
-        assertEquals("参考快照正文", result.candidate().baseContent());
+        assertEquals(2, result.candidate().baseVersion());
+        assertEquals("当前版本", result.candidate().baseContent());
     }
 
     @Test void unifiedProposalCannotUseAnUnreadChapter() {
@@ -789,18 +791,16 @@ class AgentLoopTest {
   }
 
     private LoopInput unifiedInput() {
-        ToolContext context = new ToolContext(UUID.randomUUID().toString(), "p", null, 0, null);
-        context.unified(true);
-        context.preferredChapter("target", 1, "参考快照正文");
+        ToolContext context = new ToolContext(UUID.randomUUID().toString(), "p");
         return new LoopInput(context, "按需处理", "系统约束", "scripted", 100,
                 Instant.now().plusSeconds(180), List.of(Message.user(
-                        LoopInput.assistantUserMessage("target", 1L, "按需处理"))), List.of(), 0);
+                        "按需处理")), List.of(), 0);
     }
 
     private AgentLoop loop(ModelGateway model, LoopLimits limits) {
         return new AgentLoop(model, ContentTools.all(content, KEY), trace, limits, Clock.systemUTC(), cancelled::get);
     }
-    private LoopInput input() { return new LoopInput(new ToolContext(UUID.randomUUID().toString(), "p", "target", 2, "旧章😀"),
+    private LoopInput input() { return new LoopInput(new ToolContext(UUID.randomUUID().toString(), "p"),
             "检查设定", "系统约束", "scripted", 100, Instant.now().plusSeconds(180)); }
     private static JsonNode node(String json) { try { return JSON.readTree(json); } catch (Exception e) { throw new AssertionError(e); } }
     private static ToolCall call(String id, String name, String args) { return new ToolCall(id, name, node(args)); }
@@ -825,15 +825,15 @@ class AgentLoopTest {
         final List<List<Long>> modelInputs = new ArrayList<>();
         final List<String> startedTools = new ArrayList<>(), aborted = new ArrayList<>(), wireResults = new ArrayList<>();
         Runnable afterToolFinished = () -> {};
-        public void modelStarted(String runId, int index, List<Long> input) { modelInputs.add(input); }
-        public long modelFinished(String runId, int index, Response response) { return ++nextSeq; }
-        public long modelFailed(String runId, int index, String code, String detail) { return ++nextSeq; }
-        public String toolStarted(String runId, int index, ToolCall call) { startedTools.add(call.name()); return UUID.randomUUID().toString(); }
-        public long toolFinished(String runId, int index, ToolCall call, String executionId,
+        public void modelStarted(String replyJobId, int index, List<Long> input) { modelInputs.add(input); }
+        public long modelFinished(String replyJobId, int index, Response response) { return ++nextSeq; }
+        public long modelFailed(String replyJobId, int index, String code, String detail) { return ++nextSeq; }
+        public String toolStarted(String replyJobId, int index, ToolCall call) { startedTools.add(call.name()); return UUID.randomUUID().toString(); }
+        public long toolFinished(String replyJobId, int index, ToolCall call, String executionId,
                                  AgentTool.ToolResult result, String json, int cumulative, boolean returnedToModel) {
             wireResults.add(json); afterToolFinished.run(); return returnedToModel ? ++nextSeq : -1;
         }
-        public void toolAborted(String runId, int index, ToolCall call, String reason) { aborted.add(call.id()); }
+        public void toolAborted(String replyJobId, int index, ToolCall call, String reason) { aborted.add(call.id()); }
     }
     static final class FakeContent implements ToolContentReader {
         private final String priorContent;
@@ -860,9 +860,9 @@ class AgentLoopTest {
                             c.id().equals("prior") ? priorContent : "当前版本"))
                     .findFirst().orElse(null);
         }
-        public ChapterView captureChapterView(String runId, String projectId, String targetId, long baseVersion,
+        public ChapterView captureChapterView(String replyJobId, String projectId, String targetId, long baseVersion,
                                               Map<String, ToolContext.Chapter> alreadyRead) {
-            return new ChapterView("view-" + runId, Map.of("prior", 1L, "target", baseVersion));
+            return new ChapterView("view-" + replyJobId, Map.of("prior", 1L, "target", 2L));
         }
         public List<Setting> settings(String projectId) { return settingRows; }
     }
