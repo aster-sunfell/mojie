@@ -50,6 +50,8 @@ jobs:
         run: mvn -B -ntp verify
 
       - name: Deployment failure and recovery tests
+        env:
+          MOJIE_TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: python3 -m unittest discover -s scripts -p 'test_mojie_deploy.py' -v
 
   web-test:

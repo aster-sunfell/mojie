@@ -224,13 +224,28 @@ class DockerDriver:
             result[key] = next(m['Name'] for m in data['Mounts'] if m['Destination'] == destination and m['Type'] == 'volume')
         return result
 
+    def has_legacy_runs(self, record):
+        return self.sql(record, "SELECT to_regclass('tb_agent_run') IS NOT NULL") == 't'
+
     def drain(self, current):
+        counts = [
+            "SELECT count(*) FROM tb_skill_upload WHERE status IN ('UPLOADING','VALIDATING')",
+            "SELECT count(*) FROM tb_skill_execution WHERE status='STARTED'",
+        ]
+        if self.has_legacy_runs(current):
+            counts.append("SELECT count(*) FROM tb_agent_run WHERE status IN ('QUEUED','RUNNING')")
+        else:
+            counts.extend([
+                "SELECT count(*) FROM tb_conversation_reply_job WHERE status IN ('QUEUED','RUNNING','RETRY_WAIT')",
+                "SELECT count(*) FROM tb_conversation_title_job WHERE status IN ('QUEUED','RUNNING')",
+            ])
+        count_active = 'SELECT (' + ') + ('.join(counts) + ')'
         deadline = time.monotonic() + self.config.get('drainTimeoutSeconds', 360)
         while True:
             status = http_json(current['port'], '/api/v1/system/maintenance')['data']
             if status.get('active') is not True or type(status.get('activeWrites')) is not int:
                 raise RuntimeError('Old backend does not acknowledge the shared maintenance marker')
-            active = int(self.sql(current, "SELECT (SELECT count(*) FROM tb_conversation_reply_job WHERE status IN ('QUEUED','RUNNING','RETRY_WAIT')) + (SELECT count(*) FROM tb_skill_upload WHERE status IN ('UPLOADING','VALIDATING')) + (SELECT count(*) FROM tb_skill_execution WHERE status='STARTED') + (SELECT count(*) FROM tb_conversation_title_job WHERE status IN ('QUEUED','RUNNING'))"))
+            active = int(self.sql(current, count_active))
             if active == 0 and status['activeWrites'] == 0:
                 return
             if time.monotonic() >= deadline:
@@ -256,11 +271,22 @@ class DockerDriver:
             'chapters': 'SELECT id,project_id,title,content,version FROM tb_chapter ORDER BY id',
             'revisions': 'SELECT id,chapter_id,version,content FROM tb_chapter_revision ORDER BY id',
             'settings': 'SELECT id,project_id,title,content FROM tb_setting ORDER BY id',
-            'conversations': 'SELECT id,project_id,title,last_seq FROM tb_conversation ORDER BY id',
-            'messages': 'SELECT id,conversation_id,seq,role,content FROM tb_conversation_message ORDER BY id',
+            'conversations': 'SELECT id,project_id,title,last_seq FROM tb_conversation',
+            'messages': 'SELECT id,conversation_id,seq,role,content FROM tb_conversation_message',
             # Stable export names for the first two snapshot columns on both sides of V20.
             'snapshots': 'SELECT id,reply_job_id,hash FROM tb_agent_input_snapshot AS s(id,reply_job_id) ORDER BY id',
         }
+        # V18 creates one conversation per standalone run, retaining its original question
+        # and any final answer. Hash the exact expected rows alongside existing history.
+        if self.has_legacy_runs(record):
+            selections['conversations'] += """
+                UNION ALL SELECT id, project_id, left(instruction,30), 1 + (analysis IS NOT NULL)::int
+                FROM tb_agent_run WHERE conversation_id IS NULL"""
+            selections['messages'] += """
+                UNION ALL SELECT md5(id::text || ':user')::uuid, id, 1, 'USER', instruction
+                FROM tb_agent_run WHERE conversation_id IS NULL
+                UNION ALL SELECT md5(id::text || ':assistant')::uuid, id, 2, 'ASSISTANT', analysis
+                FROM tb_agent_run WHERE conversation_id IS NULL AND analysis IS NOT NULL"""
         return {name: self.sql(record, f"SELECT count(*) || ':' || encode(sha256(convert_to(COALESCE(string_agg(row_to_json(t)::text, E'\\n' ORDER BY t.id), ''), 'UTF8')), 'hex') FROM ({query}) t") for name, query in selections.items()}
 
     def backup(self, current):
