@@ -50,7 +50,7 @@ public final class SkillModels {
       List<PackageFile> files) {}
 
   @com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)
-  public record RunSkill(
+  public record ReplyJobSkill(
       String skillId,
       String versionId,
       String source,
@@ -64,7 +64,7 @@ public final class SkillModels {
   public record Artifact(
       String id,
       String projectId,
-      String runId,
+      String replyJobId,
       String executionId,
       String name,
       String storageKey,
@@ -77,7 +77,7 @@ public final class SkillModels {
 
   public record Execution(
       String id,
-      String runId,
+      String replyJobId,
       String toolExecutionId,
       String versionId,
       String script,

@@ -65,7 +65,7 @@ public final class ProposalInboxService {
   private static Map<String, Object> summary(Entry row) {
     Map<String, Object> result = new LinkedHashMap<>();
     result.put("id", row.id());
-    result.put("runId", row.runId());
+    result.put("replyJobId", row.replyJobId());
     result.put("conversationId", row.conversationId());
     result.put("conversationTitle", row.conversationTitle());
     result.put("targetType", row.targetType());

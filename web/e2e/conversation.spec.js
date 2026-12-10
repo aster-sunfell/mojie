@@ -19,6 +19,8 @@ test('persistent conversations isolate history and manage complete Skills', asyn
   await expect(page.locator('.conversationMessages:visible')).toContainText('可以一起讨论大纲。')
   const second = await page.evaluate(async id => { const { data } = await (await fetch('/api/v1/auth/me')).json(); return localStorage.getItem(`mojie:${data.id}:conversation:${id}`) }, project.id)
   expect(second).not.toBe(first)
+  await expect.poll(async () => (await (await request.get(`/api/v1/conversations/${first}`)).json()).data)
+    .toMatchObject({ title: '记住林舟怕火', titleSource: 'AI', titleJobStatus: 'SUCCEEDED' })
   const history = (await (await request.get(`http://127.0.0.1:18080/api/v1/projects/${project.id}/conversations`)).json()).data
   expect(history.items.map(item => item.id)).toEqual([second, first])
   expect(history.items.every(item => !Object.hasOwn(item, 'status'))).toBe(true)
@@ -51,7 +53,7 @@ test('persistent conversations isolate history and manage complete Skills', asyn
   const messages = (await (await request.get(`http://127.0.0.1:18080/api/v1/conversations/${first}/messages`)).json()).data.items
   const mentioned = messages.find(message => message.content.includes(`$${unique}`))
   expect(mentioned.skillMentions).toHaveLength(1)
-  const resources = (await (await request.get(`http://127.0.0.1:18080/api/v1/agent/runs/${mentioned.runId}/resources`)).json()).data
+  const resources = (await (await request.get(`http://127.0.0.1:18080/api/v1/conversation-reply-jobs/${mentioned.replyJobId}/resources`)).json()).data
   expect(resources.skills.find(skill => skill.source === 'EXPLICIT').providedToModel).toBe(true)
   await page.getByRole('textbox', { name: '对话消息' }).fill('继续讨论')
   await page.getByRole('button', { name: '发送', exact: true }).click()
@@ -87,11 +89,11 @@ test('context-only Skill guidance works with project reads and preserves unsuppo
   await page.getByRole('textbox', { name: '对话消息' }).fill(`E2E_SKILL_CONTEXT TARGET=${chapter.id} SETTING=${setting.id} 使用 $${name} 分析这一章，不要修改。`)
   await page.getByRole('button', { name: '发送', exact: true }).click()
   await expect(page.locator('.workTabPanel:visible .assistantAnswer')).toContainText('已核对目标章完整正文')
-  const runs = (await (await request.get(`${api}/agent/runs?projectId=${project.id}`)).json()).data.items
-  expect(runs[0].status).toBe('SUCCEEDED')
-  const run = (await (await request.get(`${api}/agent/runs/${runs[0].id}`)).json()).data
-  expect(run.steps.map(step => step.toolName)).toEqual(['read_skill', 'read_skill_file', 'read_settings', 'read_chapter'])
-  const resources = (await (await request.get(`${api}/agent/runs/${run.id}/resources`)).json()).data
+  const replyJobs = (await (await request.get(`${api}/conversation-reply-jobs?projectId=${project.id}`)).json()).data.items
+  expect(replyJobs[0].status).toBe('SUCCEEDED')
+  const job = (await (await request.get(`${api}/conversation-reply-jobs/${replyJobs[0].id}`)).json()).data
+  expect(job.steps.map(step => step.toolName)).toEqual(['read_skill', 'read_skill_file', 'read_settings', 'read_chapter'])
+  const resources = (await (await request.get(`${api}/conversation-reply-jobs/${job.id}/resources`)).json()).data
   expect(resources.skills.find(skill => skill.skillId === imported.skillId).providedToModel).toBe(true)
   expect(resources.artifacts).toEqual([])
   expect((await (await request.get(`${api}/chapters/${chapter.id}`)).json()).data.content).toBe(content)

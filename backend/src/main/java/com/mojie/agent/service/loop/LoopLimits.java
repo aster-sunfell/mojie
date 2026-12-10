@@ -3,7 +3,7 @@ package com.mojie.agent.service.loop;
 public record LoopLimits(int maxModelCalls, int maxToolCalls, int maxToolTextCodePoints,
                          int maxContextCodePoints, int maxContextTokens, long maxRequestMillis) {
     // Non-streaming providers may need over a minute to generate a complete response.
-    // AgentLoop also bounds every request by the run's remaining deadline.
+    // AgentLoop also bounds every request by the job's remaining deadline.
     public static final long DEFAULT_MAX_REQUEST_MILLIS = 180_000;
     public LoopLimits(int maxModelCalls, int maxToolCalls, int maxToolTextCodePoints,
                       int maxContextCodePoints, long maxRequestMillis) {

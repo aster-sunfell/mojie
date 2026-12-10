@@ -66,7 +66,7 @@ public final class AnthropicModelGateway implements ModelGateway, AutoCloseable 
     }
 
     @Override public Response call(Request request, Consumer<ModelGateway.TextDelta> onDelta) throws ModelException {
-        if (request.timeoutMillis() <= 0) throw new ModelException("RUN_TIMEOUT", "No request time remains");
+        if (request.timeoutMillis() <= 0) throw new ModelException("REPLY_JOB_TIMEOUT", "No request time remains");
         Objects.requireNonNull(onDelta);
         long started = System.nanoTime();
         MessageCreateParams.Builder params = MessageCreateParams.builder()
@@ -112,14 +112,16 @@ public final class AnthropicModelGateway implements ModelGateway, AutoCloseable 
         } catch (UnauthorizedException | PermissionDeniedException e) {
             throw new ModelException("MODEL_AUTH_ERROR", "Model authentication failed");
         } catch (RateLimitException e) {
-            throw new ModelException("MODEL_RATE_LIMITED", "Model rate limit reached");
+            throw new ModelException("MODEL_RATE_LIMITED", "Model rate limit reached", retryAfter(e));
         } catch (AnthropicIoException e) {
             if (Thread.currentThread().isInterrupted()) throw new CancellationException("Model stream cancelled");
             throw new ModelException(hasTimeoutCause(e) ? "MODEL_TIMEOUT" : "MODEL_NETWORK_ERROR", "Model stream connection failed");
         } catch (AnthropicServiceException e) {
+            if (e.statusCode() == 408 || e.statusCode() == 504)
+                throw new ModelException("MODEL_TIMEOUT", "Model request timed out", retryAfter(e));
             if (e.statusCode() == 402)
                 throw new ModelException("MODEL_PAYMENT_REQUIRED", "模型账户余额不足或需要开通付费权限，请检查模型服务账户。");
-            throw new ModelException("MODEL_ERROR", "Model provider failed with HTTP " + e.statusCode());
+            throw new ModelException(e.statusCode() >= 500 ? "MODEL_UPSTREAM_ERROR" : "MODEL_ERROR", "Model provider failed with HTTP " + e.statusCode(), retryAfter(e));
         } catch (AnthropicException e) {
             if (Thread.currentThread().isInterrupted()) throw new CancellationException("Model stream cancelled");
             throw new ModelException("MODEL_ERROR", "Model stream SDK failed");
@@ -127,7 +129,7 @@ public final class AnthropicModelGateway implements ModelGateway, AutoCloseable 
     }
 
     @Override public Response call(Request request) throws ModelException {
-        if (request.timeoutMillis() <= 0) throw new ModelException("RUN_TIMEOUT", "No request time remains");
+        if (request.timeoutMillis() <= 0) throw new ModelException("REPLY_JOB_TIMEOUT", "No request time remains");
         MessageCreateParams.Builder params = MessageCreateParams.builder()
                 .model(request.modelId()).maxTokens(request.maxOutputTokens())
                 .system(request.systemPrompt()).messages(toMessages(request.messages()));
@@ -139,15 +141,17 @@ public final class AnthropicModelGateway implements ModelGateway, AutoCloseable 
         } catch (UnauthorizedException | PermissionDeniedException e) {
             throw new ModelException("MODEL_AUTH_ERROR", "Model authentication failed");
         } catch (RateLimitException e) {
-            throw new ModelException("MODEL_RATE_LIMITED", "Model rate limit reached");
+            throw new ModelException("MODEL_RATE_LIMITED", "Model rate limit reached", retryAfter(e));
         } catch (AnthropicIoException e) {
             throw new ModelException(hasTimeoutCause(e) ? "MODEL_TIMEOUT" : "MODEL_NETWORK_ERROR", "Model connection failed");
         } catch (BadRequestException e) {
             throw new ModelException("MODEL_ERROR", "Model request was rejected");
         } catch (AnthropicServiceException e) {
+            if (e.statusCode() == 408 || e.statusCode() == 504)
+                throw new ModelException("MODEL_TIMEOUT", "Model request timed out", retryAfter(e));
             if (e.statusCode() == 402)
                 throw new ModelException("MODEL_PAYMENT_REQUIRED", "模型账户余额不足或需要开通付费权限，请检查模型服务账户。");
-            throw new ModelException("MODEL_ERROR", "Model provider failed with HTTP " + e.statusCode());
+            throw new ModelException(e.statusCode() >= 500 ? "MODEL_UPSTREAM_ERROR" : "MODEL_ERROR", "Model provider failed with HTTP " + e.statusCode(), retryAfter(e));
         } catch (AnthropicException e) {
             throw new ModelException("MODEL_ERROR", "Model SDK failed");
         }
@@ -256,5 +260,10 @@ public final class AnthropicModelGateway implements ModelGateway, AutoCloseable 
         }
         return false;
     }
+    private static long retryAfter(AnthropicServiceException e) {
+        return com.mojie.infrastructure.model.RetryAfter.seconds(
+            e.headers().values("retry-after").stream().findFirst().orElse(null));
+    }
+
     @Override public void close() { if (ownsClient) client.close(); }
 }

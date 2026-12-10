@@ -45,9 +45,9 @@ public final class AgentLoop {
   public LoopOutcome run(LoopInput input) {
     ToolContext context = input.context();
     context.executionClock(clock, input.deadline(), cancelled);
-    String runId = context.runId();
+    String replyJobId = context.replyJobId();
     List<Message> messages = new ArrayList<>();
-    if (input.initialMessages() == null) messages.add(Message.user(input.initialUserMessage()));
+    if (input.initialMessages() == null) messages.add(Message.user(input.instruction()));
     else messages.addAll(input.initialMessages());
     List<Long> messageSeqs = new ArrayList<>(List.of(1L));
     List<String> historyIds = input.historyMessageIds();
@@ -132,7 +132,7 @@ public final class AgentLoop {
                   "CONTEXT_TOO_LARGE", "Estimated input exceeds the provider context budget");
 
         int callIndex = ++modelCalls;
-        trace.modelRequest(runId, callIndex, List.copyOf(messageSeqs), request, historyIds, "TASK");
+        trace.modelRequest(replyJobId, callIndex, List.copyOf(messageSeqs), request, historyIds, "TASK");
         Response response;
         try {
           response =
@@ -141,22 +141,25 @@ public final class AgentLoop {
                   delta -> {
                     if (cancelled.getAsBoolean())
                       throw new java.util.concurrent.CancellationException();
-                    trace.modelText(runId, callIndex, delta.text());
+                    trace.modelText(replyJobId, callIndex, delta.text());
                   });
         } catch (ModelGateway.ModelException e) {
-          trace.modelFailed(runId, callIndex, e.code(), e.getMessage());
-          return new LoopOutcome.Failed(e.code(), e.getMessage());
+          trace.modelFailed(replyJobId, callIndex, e.code(), e.getMessage());
+          return new LoopOutcome.Failed(e.code(), e.getMessage(), e.retryAfterSeconds());
         } catch (java.util.concurrent.CancellationException e) {
           return new LoopOutcome.Cancelled();
+        } catch (com.mojie.common.error.BusinessException e) {
+          trace.modelFailed(replyJobId, callIndex, e.code(), e.getMessage());
+          return new LoopOutcome.Failed(e.code(), e.getMessage());
         } catch (RuntimeException e) {
-          trace.modelFailed(runId, callIndex, "MODEL_ERROR", e.getClass().getSimpleName());
+          trace.modelFailed(replyJobId, callIndex, "MODEL_ERROR", e.getClass().getSimpleName());
           return new LoopOutcome.Failed("MODEL_ERROR", "Model request failed unexpectedly");
         }
         stop = stop(input);
         if (stop != null) return stop;
         String invalid = validate(response);
         if (invalid != null) {
-          trace.modelFailed(runId, callIndex, "INVALID_MODEL_RESPONSE", invalid);
+          trace.modelFailed(replyJobId, callIndex, "INVALID_MODEL_RESPONSE", invalid);
           return new LoopOutcome.Failed("INVALID_MODEL_RESPONSE", invalid);
         }
         if (response.finishReason() == FinishReason.TRUNCATED
@@ -169,11 +172,11 @@ public final class AgentLoop {
                 case OTHER -> "INVALID_MODEL_RESPONSE";
                 default -> throw new IllegalStateException("Unexpected finish reason");
               };
-          trace.modelFailed(runId, callIndex, code, response.finishReason().name());
+          trace.modelFailed(replyJobId, callIndex, code, response.finishReason().name());
           return new LoopOutcome.Failed(code, response.finishReason().name());
         }
         context.markReadsProvided();
-        long assistantSeq = trace.modelFinished(runId, callIndex, response);
+        long assistantSeq = trace.modelFinished(replyJobId, callIndex, response);
         messages.add(Message.assistant(response.content()));
         messageSeqs.add(assistantSeq);
         List<ToolCall> batch = response.calls();
@@ -184,9 +187,6 @@ public final class AgentLoop {
           String analysis = response.text();
           if (analysis == null || analysis.isBlank())
             return new LoopOutcome.Failed("INVALID_MODEL_RESPONSE", "Empty final analysis");
-          if (context.targetChapterId() != null && !context.targetRead())
-            return new LoopOutcome.Failed(
-                "INSUFFICIENT_CONTEXT", "Target chapter was not fully read");
           // A successful read is useful to this conclusion only if a later model request consumed
           // its reply.
           stop = stop(input);
@@ -195,18 +195,18 @@ public final class AgentLoop {
               analysis, modelCalls, toolCalls, toolText, context.candidates());
         }
         if (finalOnly && modelCalls < limits.maxModelCalls()) {
-          abort(runId, callIndex, batch, "TOOL_LOOP_STOPPED");
+          abort(replyJobId, callIndex, batch, "TOOL_LOOP_STOPPED");
           return new LoopOutcome.Failed(
               "TOOL_LOOP_STOPPED",
               "Repeated tool failures or the remaining deadline require a direct answer; the model"
                   + " continued tool calls");
         }
         if (modelCalls >= limits.maxModelCalls()) {
-          abort(runId, callIndex, batch, "MODEL_CALLS");
+          abort(replyJobId, callIndex, batch, "MODEL_CALLS");
           return limit("MODEL_CALLS", modelCalls, limits.maxModelCalls());
         }
         if (batch.size() > limits.maxToolCalls() - toolCalls) {
-          abort(runId, callIndex, batch, "TOOL_CALLS");
+          abort(replyJobId, callIndex, batch, "TOOL_CALLS");
           return limit("TOOL_CALLS", toolCalls + batch.size(), limits.maxToolCalls());
         }
         List<ToolReply> replies = new ArrayList<>();
@@ -216,14 +216,14 @@ public final class AgentLoop {
           stop = stop(input);
           if (stop != null) {
             abort(
-                runId,
+                replyJobId,
                 callIndex,
                 batch.subList(i, batch.size()),
-                stop instanceof LoopOutcome.Cancelled ? "CANCELLED" : "RUN_TIMEOUT");
+                stop instanceof LoopOutcome.Cancelled ? "CANCELLED" : "REPLY_JOB_TIMEOUT");
             return stop;
           }
           toolCalls++;
-          String executionId = trace.toolStarted(runId, callIndex, call);
+          String executionId = trace.toolStarted(replyJobId, callIndex, call);
           context.toolExecutionId(executionId);
           ToolResult result =
               finishDirective == null
@@ -260,13 +260,13 @@ public final class AgentLoop {
           }
           int resultSize = codePoints(wire);
           if (resultSize > limits.maxToolTextCodePoints() - toolText) {
-            trace.toolFinished(runId, callIndex, call, executionId, result, wire, toolText, false);
-            abort(runId, callIndex, batch.subList(i + 1, batch.size()), "TOOL_TEXT");
+            trace.toolFinished(replyJobId, callIndex, call, executionId, result, wire, toolText, false);
+            abort(replyJobId, callIndex, batch.subList(i + 1, batch.size()), "TOOL_TEXT");
             return limit("TOOL_TEXT", toolText + resultSize, limits.maxToolTextCodePoints());
           }
           toolText += resultSize;
           long replySeq =
-              trace.toolFinished(runId, callIndex, call, executionId, result, wire, toolText, true);
+              trace.toolFinished(replyJobId, callIndex, call, executionId, result, wire, toolText, true);
           acknowledgeRead(call, result, context);
           replies.add(new ToolReply(call.id(), executionId, payload));
           replySeqs.add(replySeq);
@@ -277,10 +277,12 @@ public final class AgentLoop {
       }
     } catch (java.util.concurrent.CancellationException e) {
       return new LoopOutcome.Cancelled();
+    } catch (ModelGateway.ModelException e) {
+      return new LoopOutcome.Failed(e.code(), e.getMessage(), e.retryAfterSeconds());
     } catch (com.mojie.common.error.BusinessException e) {
       return new LoopOutcome.Failed(e.code(), e.getMessage());
     } catch (RuntimeException e) {
-      return new LoopOutcome.Failed("PERSISTENCE_ERROR", "A run record could not be committed");
+      return new LoopOutcome.Failed("PERSISTENCE_ERROR", "A job record could not be committed");
     } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
       return new LoopOutcome.Failed("PERSISTENCE_ERROR", "Cannot serialize tool result");
     }
@@ -347,10 +349,6 @@ public final class AgentLoop {
     if (!"read_chapter".equals(call.name())) return;
     Object rawId = data.get("chapterId");
     if (!(rawId instanceof String id)) return;
-    if (Objects.equals(context.targetChapterId(), id)) {
-      context.markTargetRead();
-      return;
-    }
     if (data.get("title") instanceof String title
         && data.get("chapterOrder") instanceof Number order
         && data.get("version") instanceof Number version
@@ -393,12 +391,12 @@ public final class AgentLoop {
   private LoopOutcome stop(LoopInput input) {
     if (cancelled.getAsBoolean()) return new LoopOutcome.Cancelled();
     if (!clock.instant().isBefore(input.deadline()))
-      return new LoopOutcome.Failed("RUN_TIMEOUT", "Run deadline reached");
+      return new LoopOutcome.Failed("REPLY_JOB_TIMEOUT", "Reply job deadline reached");
     return null;
   }
 
-  private void abort(String runId, int callIndex, List<ToolCall> calls, String reason) {
-    for (ToolCall call : calls) trace.toolAborted(runId, callIndex, call, reason);
+  private void abort(String replyJobId, int callIndex, List<ToolCall> calls, String reason) {
+    for (ToolCall call : calls) trace.toolAborted(replyJobId, callIndex, call, reason);
   }
 
   private LoopOutcome.Failed limit(String kind, long used, long max) {

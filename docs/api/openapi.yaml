@@ -246,9 +246,9 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Data' }
         '404': { $ref: '#/components/responses/Error' }
-  /agent/runs:
+  /conversation-reply-jobs:
     get:
-      operationId: listRuns
+      operationId: listReplyJobs
       parameters:
         - { name: projectId, in: query, required: true, schema: { type: string, format: uuid } }
         - { name: chapterId, in: query, schema: { type: string, format: uuid } }
@@ -258,24 +258,14 @@ paths:
       responses:
         '200': { $ref: '#/components/responses/Page' }
         '400': { $ref: '#/components/responses/Error' }
-    post:
-      operationId: submitRun
-      description: Uses an instance-wide clientRequestId. New submissions return MODEL_METADATA_UNAVAILABLE (503) while model context metadata is unavailable; existing idempotent receipts remain readable.
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/SubmitRun' }
-      responses:
-        '202': { $ref: '#/components/responses/Data' }
-        '409': { $ref: '#/components/responses/Error' }
-        '503': { $ref: '#/components/responses/Error' }
-  /agent/runs/{id}:
+  /conversation-reply-jobs/{id}:
     parameters:
       - { $ref: '#/components/parameters/Id' }
     get:
-      operationId: getRun
+      operationId: getReplyJob
       description: >-
+        Status is QUEUED, RUNNING, RETRY_WAIT, SUCCEEDED, FAILED or CANCELLED.
+        RETRY_WAIT retains the job ID and can be cancelled. Each attempt emits reply_attempt.started.
         Includes steps, sources and activities. Activities contain only user-facing text
         from task responses with tool calls, ordered by message sequence; each has a stable
         id, modelCallIndex and text. Final answers remain in analysis and conversation
@@ -283,27 +273,29 @@ paths:
         enabling the developer trace endpoint.
         output is the recoverable public draft for the latest TASK model call (or null),
         with modelCallIndex, text, lastEventSeq, status and finishReason. The draft and
-        run lastEventSeq are read in one consistent snapshot; subscribe after that cursor
+        reply job lastEventSeq are read in one consistent snapshot; subscribe after that cursor
         to receive subsequent increments. Drafts do not imply successful completion.
       responses:
         '200': { $ref: '#/components/responses/Data' }
         '404': { $ref: '#/components/responses/Error' }
-  /agent/runs/{id}/cancel:
+  /conversation-reply-jobs/{id}/cancel:
     parameters:
       - { $ref: '#/components/parameters/Id' }
     post:
-      operationId: cancelRun
+      operationId: cancelReplyJob
       responses:
         '200': { $ref: '#/components/responses/Data' }
-  /agent/runs/{id}/events:
+  /conversation-reply-jobs/{id}/events:
     parameters:
       - { $ref: '#/components/parameters/Id' }
     get:
-      operationId: streamRunEvents
+      operationId: streamReplyJobEvents
       description: >-
-        At most 20 active subscriptions globally; excess connections receive STREAM_CAPACITY_EXCEEDED.
+        At most 20 active subscriptions per backend instance; excess connections receive STREAM_CAPACITY_EXCEEDED.
         model.text.delta events carry payload.callIndex and payload.text (new public text only).
-        Use the envelope seq to deduplicate replay. Each model call has a separate draft.
+        Each envelope carries schemaVersion 2, replyJobId, seq, type, occurredAt and payload.
+        Deduplicate by replyJobId and seq across reconnects and retries. Each reply_attempt.started
+        identifies its attempt with payload.attemptId. Each model call has a separate draft.
         Provider reasoning, partial tool arguments and history compaction output are excluded.
       parameters:
         - { name: afterSeq, in: query, schema: { type: integer, format: int64, minimum: 0 } }
@@ -316,12 +308,12 @@ paths:
               schema: { type: string }
         '400': { $ref: '#/components/responses/Error' }
         '429': { $ref: '#/components/responses/Error' }
-  /agent/runs/{id}/trace:
+  /conversation-reply-jobs/{id}/trace:
     parameters:
       - { $ref: '#/components/parameters/Id' }
     get:
       operationId: getDevelopmentTrace
-      description: Available only when MOJIE_DEV_TRACE=true. Includes the run's persisted modelId and an allowlisted modelConfig (apiPath, maxOutputTokens, contextWindowTokens, contextWindowSource, contextWindowFetchedAt); no API key or opaque reasoning content.
+      description: Available only when MOJIE_DEV_TRACE=true. Includes the reply job’s persisted modelId and an allowlisted modelConfig (apiPath, maxOutputTokens, contextWindowTokens, contextWindowSource, contextWindowFetchedAt); no API key or opaque reasoning content.
       responses:
         '200': { $ref: '#/components/responses/Data' }
         '404': { $ref: '#/components/responses/Error' }
@@ -330,7 +322,7 @@ paths:
       - { $ref: '#/components/parameters/Id' }
     get:
       operationId: getProjectProposalSummary
-      description: Returns pendingCount (PENDING and PARTIALLY_APPLIED), conflictedCount and targetCount across all successful runs in the visible project. Counts are proposal documents, not individual edit blocks. Merely viewing suggestions does not change these counts.
+      description: Returns pendingCount (PENDING and PARTIALLY_APPLIED), conflictedCount and targetCount across all successful reply jobs in the visible project. Counts are proposal documents, not individual edit blocks. Merely viewing suggestions does not change these counts.
       responses:
         '200': { $ref: '#/components/responses/Data' }
         '404': { $ref: '#/components/responses/Error' }
@@ -339,7 +331,7 @@ paths:
       - { $ref: '#/components/parameters/Id' }
     get:
       operationId: listProjectPendingProposals
-      description: Lists published actionable proposals across all conversations, ordered by immutable createdAt/id descending. Includes source run/conversation, target title/order/type, operation, status, reason and remainingItemCount for chapter UPDATEs. Does not return chapter drafts. The cursor is bound to this project and filter.
+      description: Lists published actionable proposals across all conversations, ordered by immutable createdAt/id descending. Includes replyJobId and the source conversation, target title/order/type, operation, status, reason and remainingItemCount for chapter UPDATEs. Does not return chapter drafts. The cursor is bound to this project and filter.
       parameters:
         - { $ref: '#/components/parameters/Cursor' }
         - { $ref: '#/components/parameters/Limit' }
@@ -414,6 +406,7 @@ paths:
         format: uuid
     post:
       operationId: createConversation
+      description: Creates the conversation and its title job in WAITING_FOR_MESSAGE state.
       responses:
         '201':
           $ref: '#/components/responses/Data'
@@ -510,6 +503,7 @@ paths:
       - *id002
     post:
       operationId: sendConversationMessage
+      description: Returns messageId, conversationSeq, replyJobId and status. The first accepted message also queues independent title generation.
       responses:
         '202':
           $ref: '#/components/responses/Data'
@@ -543,6 +537,7 @@ paths:
         format: uuid
     post:
       operationId: retryConversationMessage
+      description: Starts a new reply job for the same message and returns its replyJobId.
       responses:
         '202':
           $ref: '#/components/responses/Data'
@@ -924,7 +919,7 @@ paths:
           $ref: '#/components/responses/Error'
         '410':
           $ref: '#/components/responses/Error'
-  /agent/runs/{id}/resources:
+  /conversation-reply-jobs/{id}/resources:
     parameters:
     - name: id
       in: path
@@ -933,7 +928,7 @@ paths:
         type: string
         format: uuid
     get:
-      operationId: getRunSkillsAndArtifacts
+      operationId: getReplyJobSkillsAndArtifacts
       responses:
         '200':
           $ref: '#/components/responses/Data'
@@ -1067,30 +1062,6 @@ components:
         expectedConversationSeq:
           type: integer
           minimum: 0
-        taskType:
-          type: string
-          default: ASSISTANT
-          description: Optional compatibility field. New clients omit this and use one assistant workflow.
-          enum:
-          - ASSISTANT
-          - CHAPTER_REVIEW
-          - CHAPTER_EDIT
-        targetChapterId:
-          type: string
-          format: uuid
-          description: Legacy chapter-task target; forbidden for ASSISTANT.
-        expectedVersion:
-          type: integer
-          minimum: 1
-        contextChapterId:
-          type: string
-          format: uuid
-          description: Optional preferred chapter for ASSISTANT turns; supply together with contextVersion. Not an edit target.
-        contextVersion:
-          type: integer
-          minimum: 1
-          maximum: 2147483647
-          description: Saved reference version fixed at acceptance; body is read only when needed.
         skillMentions:
           description: Explicit references in this message. Dollar references in content are also resolved. Other enabled Skills remain discoverable.
           type: array
@@ -1103,15 +1074,6 @@ components:
       properties:
         content: { type: string }
         expectedVersion: { type: integer, minimum: 1 }
-    SubmitRun:
-      type: object
-      required: [projectId, targetChapterId, expectedVersion, instruction, clientRequestId]
-      properties:
-        projectId: { type: string, format: uuid }
-        targetChapterId: { type: string, format: uuid }
-        expectedVersion: { type: integer, minimum: 1 }
-        instruction: { type: string }
-        clientRequestId: { type: string, format: uuid }
     Error:
       type: object
       required: [code, message, requestId, details]

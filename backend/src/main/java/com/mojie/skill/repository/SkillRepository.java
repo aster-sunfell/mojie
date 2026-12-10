@@ -53,9 +53,9 @@ public interface SkillRepository {
   int patch(
       String id, long expected, boolean enabled, String version, boolean deleted, String name);
 
-  List<RunSkill> runSkills(String run);
+  List<ReplyJobSkill> replyJobSkills(String replyJobId);
 
-  void bind(String run, String skill, String version, String source);
+  void bind(String replyJobId, String skill, String version, String source);
 
   void finishExecution(
       String id, String status, Integer exit, String stdout, String stderr, String code);
@@ -64,5 +64,5 @@ public interface SkillRepository {
 
   Artifact artifact(String id);
 
-  List<Artifact> artifacts(String run);
+  List<Artifact> artifacts(String replyJobId);
 }

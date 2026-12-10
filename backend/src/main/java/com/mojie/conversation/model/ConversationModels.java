@@ -10,9 +10,11 @@ public final class ConversationModels {
       String id,
       String projectId,
       String title,
+      String titleSource,
+      String titleJobStatus,
       long lastSeq,
       long version,
-      String activeRunId,
+      String activeReplyJobId,
       String modelId,
       JsonNode modelConfig,
       String createdAt,
@@ -27,32 +29,29 @@ public final class ConversationModels {
       String role,
       String content,
       JsonNode skillMentions,
-      String runId,
+      String clientRequestId,
+      String replyJobId,
       String status,
       String createdAt) {}
 
   public record Protocol(
       String id,
-      String runId,
+      String replyJobId,
       long messageSeq,
       String role,
       JsonNode content,
       String toolCallId,
       String toolExecutionId,
-      String runStatus,
+      String replyJobStatus,
       String finishReason,
       long turnSeq) {}
 
-  public record RunContext(
+  public record ReplyJobContext(
       String conversationId,
       String projectId,
-      String taskType,
-      long inputBoundary,
+      long historyThroughSeq,
       String triggerMessageId,
-      JsonNode configSnapshot,
-      String contextChapterId,
-      Long contextVersion,
-      String contextContent) {}
+      JsonNode configSnapshot) {}
 
   public record Summary(String id, long coveredSeq, String summary) {}
 
@@ -66,34 +65,9 @@ public final class ConversationModels {
       String content,
       String clientRequestId,
       Long expectedConversationSeq,
-      String taskType,
-      String targetChapterId,
-      Long expectedVersion,
-      List<SkillMention> skillMentions,
-      String contextChapterId,
-      Long contextVersion) {
-    public Send(
-        String content,
-        String clientRequestId,
-        Long expectedConversationSeq,
-        String taskType,
-        String targetChapterId,
-        Long expectedVersion,
-        List<SkillMention> skillMentions) {
-      this(
-          content,
-          clientRequestId,
-          expectedConversationSeq,
-          taskType,
-          targetChapterId,
-          expectedVersion,
-          skillMentions,
-          null,
-          null);
-    }
-  }
+      List<SkillMention> skillMentions) {}
 
-  public record Receipt(String messageId, long conversationSeq, String runId, String status) {}
+  public record Receipt(String messageId, long conversationSeq, String replyJobId, String status) {}
 
   public record Existing(
       String id,
@@ -102,5 +76,5 @@ public final class ConversationModels {
       String status,
       long seq,
       String conversationId,
-      String retryOf) {}
+      String retryOfJobId) {}
 }

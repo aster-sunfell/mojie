@@ -37,7 +37,6 @@ export function readableError(error) {
     SKILL_UNAVAILABLE: '引用的 Skill 不可用，请检查名称，或在设置中启用后重试。',
     VERSION_CONFLICT: '内容版本已变化，请先查看最新版本。',
     RESOURCE_BUSY: '作品有正在运行的任务或待确认建议。',
-    RUN_CAPACITY_EXCEEDED: '任务队列已满，请稍后重试。',
     MODEL_METADATA_UNAVAILABLE: '模型信息暂不可用，请稍后重试；章节和设定仍可编辑。',
     MODEL_ERROR: '模型尚未配置或本次模型请求失败。',
     TOOL_LOOP_STOPPED: '助手多次调用工具仍未解决问题，本轮已停止，请查看工具返回的具体原因。',

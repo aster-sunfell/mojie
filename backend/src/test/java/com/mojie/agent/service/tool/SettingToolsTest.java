@@ -14,8 +14,7 @@ class SettingToolsTest {
           .orElseThrow();
 
   private ToolContext context() {
-    var ctx = new ToolContext("run", "project", null, 0, null);
-    ctx.unified(true);
+    var ctx = new ToolContext("job", "project");
     ctx.readSettings().put("s", new ToolContext.SettingInput("CHARACTER", "林舟", "不会游泳", 2, "hash"));
     return ctx;
   }
@@ -50,15 +49,6 @@ class SettingToolsTest {
     assertEquals("不会游泳", ctx.candidate().baseContent());
     assertEquals("SETTING", ctx.candidate().targetType());
     assertEquals("PROPOSAL_ALREADY_EXISTS", tool.execute(args(2, "乘船"), ctx).error().code());
-  }
-
-  @Test
-  void legacyTurnsCannotProposeSettingEdits() {
-    var ctx = context();
-    ctx.markReadsProvided();
-    ctx.unified(false);
-    assertEquals("EDIT_DISABLED", tool.execute(args(2, "过桥"), ctx).error().code());
-    assertNull(ctx.candidate());
   }
 
   @Test

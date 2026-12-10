@@ -261,21 +261,21 @@ public final class JdbcSkillRepository implements SkillRepository {
         version);
   }
 
-  public List<RunSkill> runSkills(String run) {
+  public List<ReplyJobSkill> replyJobSkills(String replyJobId) {
     return db.records(
-        RunSkill.class,
+        ReplyJobSkill.class,
         "SELECT"
             + " rs.skill_id,rs.version_id,rs.source,rs.loaded,rs.provided_to_model,rs.loaded_message_seq,s.name,v.metadata,v.compatibility"
-            + " FROM tb_run_skill rs JOIN tb_skill s ON s.id=rs.skill_id JOIN tb_skill_version v ON"
-            + " v.id=rs.version_id WHERE rs.run_id=?::uuid ORDER BY s.name",
-        run);
+            + " FROM tb_reply_job_skill rs JOIN tb_skill s ON s.id=rs.skill_id JOIN tb_skill_version v ON"
+            + " v.id=rs.version_id WHERE rs.reply_job_id=?::uuid ORDER BY s.name",
+        replyJobId);
   }
 
-  public void bind(String run, String skill, String version, String source) {
+  public void bind(String replyJobId, String skill, String version, String source) {
     db.update(
-        "INSERT INTO tb_run_skill(run_id,skill_id,version_id,source)"
+        "INSERT INTO tb_reply_job_skill(reply_job_id,skill_id,version_id,source)"
             + " VALUES(?::uuid,?::uuid,?::uuid,?)",
-        run,
+        replyJobId,
         skill,
         version,
         source);
@@ -303,10 +303,10 @@ public final class JdbcSkillRepository implements SkillRepository {
     return db.firstRecord(Artifact.class, "SELECT * FROM tb_artifact WHERE id=?::uuid", id);
   }
 
-  public List<Artifact> artifacts(String run) {
+  public List<Artifact> artifacts(String replyJobId) {
     return db.records(
         Artifact.class,
-        "SELECT * FROM tb_artifact WHERE run_id=?::uuid ORDER BY created_at,id",
-        run);
+        "SELECT * FROM tb_artifact WHERE reply_job_id=?::uuid ORDER BY created_at,id",
+        replyJobId);
   }
 }

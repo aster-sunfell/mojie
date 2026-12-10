@@ -10,10 +10,9 @@ import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 
-/** Mutable state is owned by exactly one run; shared tool instances remain stateless. */
+/** Mutable state is owned by exactly one job; shared tool instances remain stateless. */
 public final class ToolContext implements com.mojie.common.cancellation.QueryCancellation {
-  private final String runId, projectId, targetChapterId, baseContent;
-  private final long baseVersion;
+  private final String replyJobId, projectId;
   private final Map<String, Chapter> readChapters = new HashMap<>();
   private final Map<String, SettingInput> readSettings = new HashMap<>();
   private ToolContentReader.ProjectMetadata readProject;
@@ -45,9 +44,6 @@ public final class ToolContext implements com.mojie.common.cancellation.QueryCan
     toolExecutionId = value;
   }
 
-  private boolean targetRead, unified;
-  private String preferredChapterId, preferredContent;
-  private long preferredVersion;
   private final Map<String, Long> providedChapters = new HashMap<>();
   private final Map<String, Integer> providedSettings = new HashMap<>();
   private Set<String> requiredSkills = Set.of();
@@ -63,32 +59,6 @@ public final class ToolContext implements com.mojie.common.cancellation.QueryCan
 
   public boolean requiredSkillsProvided() {
     return providedSkills.containsAll(requiredSkills);
-  }
-
-  public boolean unified() {
-    return unified;
-  }
-
-  public void unified(boolean value) {
-    unified = value;
-  }
-
-  public void preferredChapter(String id, long version, String content) {
-    preferredChapterId = id;
-    preferredVersion = version;
-    preferredContent = content;
-  }
-
-  public String preferredChapterId() {
-    return preferredChapterId;
-  }
-
-  public long preferredVersion() {
-    return preferredVersion;
-  }
-
-  public String preferredContent() {
-    return preferredContent;
   }
 
   public void markReadsProvided() {
@@ -110,41 +80,17 @@ public final class ToolContext implements com.mojie.common.cancellation.QueryCan
   private BooleanSupplier cancelled = () -> false;
   private final AtomicReference<Runnable> activeSearchCancellation = new AtomicReference<>();
 
-  public ToolContext(
-      String runId,
-      String projectId,
-      String targetChapterId,
-      long baseVersion,
-      String baseContent) {
-    this.runId = runId;
+  public ToolContext(String replyJobId, String projectId) {
+    this.replyJobId = replyJobId;
     this.projectId = projectId;
-    this.targetChapterId = targetChapterId;
-    this.baseVersion = baseVersion;
-    this.baseContent = baseContent;
   }
 
-  public String runId() {
-    return runId;
+  public String replyJobId() {
+    return replyJobId;
   }
 
   public String projectId() {
     return projectId;
-  }
-
-  public String targetChapterId() {
-    return targetChapterId;
-  }
-
-  public long baseVersion() {
-    return baseVersion;
-  }
-
-  public String baseContent() {
-    return baseContent;
-  }
-
-  public boolean targetRead() {
-    return targetRead;
   }
 
   public Candidate candidate() {
@@ -207,10 +153,6 @@ public final class ToolContext implements com.mojie.common.cancellation.QueryCan
       chapterView = Map.copyOf(view);
       chapterViewId = viewId;
     }
-  }
-
-  public void markTargetRead() {
-    targetRead = true;
   }
 
   public void setCandidate(Candidate value) {

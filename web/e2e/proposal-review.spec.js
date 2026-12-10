@@ -4,7 +4,7 @@ import { expect, test } from '@playwright/test'
 const base = '开头：雨还在下。\n\n林舟游过河。\n\n两人在桥边整理工具。\n\n他拿起红灯。\n\n尾声：他们继续赶路。\n'
 async function mockReview(page, { baseContent = base, currentContent = baseContent, changes = [['游过河', '走过桥'], ['红', '蓝']], save } = {}) {
   const chapter = { id: 'c', projectId: 'p', title: '第二章 · 暴雨', chapterOrder: 2, version: 1, content: currentContent }
-  const run = { id: 'r', projectId: 'p', targetChapterId: 'c', status: 'SUCCEEDED', proposalId: 'q',
+  const job = { id: 'r', projectId: 'p', targetChapterId: 'c', status: 'SUCCEEDED', proposalId: 'q',
     baseVersion: 1, queuedAt: '2026-10-01T00:00:00Z', lastEventSeq: 1, steps: [], sources: [],
     analysis: '人物设定中林舟不会游泳，建议改为过桥；灯笼颜色应与前文一致。' }
   const items = changes.map(([before, after], id) => {
@@ -12,7 +12,7 @@ async function mockReview(page, { baseContent = base, currentContent = baseConte
     return { id, before, after, start, end, lineNumber: baseContent.slice(0, start).split('\n').length,
       contextBefore: baseContent.slice(0, start), contextAfter: baseContent.slice(end), status: 'PENDING', savedVersion: null }
   })
-  const proposal = { id: 'q', runId: 'r', targetChapterId: 'c', baseVersion: 1, baseContent,
+  const proposal = { id: 'q', replyJobId: 'r', targetChapterId: 'c', baseVersion: 1, baseContent,
     proposedContent: changes.reduce((text, [before, after]) => text.replace(before, after), baseContent),
     reason: '修正游泳设定与灯笼颜色。', status: 'PENDING', items }
   const writes = []
@@ -41,13 +41,13 @@ async function mockReview(page, { baseContent = base, currentContent = baseConte
     if (path === '/system/maintenance') return data({ active: false })
     if (path === '/projects/p/conversations') return data({ items: [conversation], nextCursor: null })
     if (path === '/conversations/d') return data(conversation)
-    if (path === '/conversations/d/messages') return data({ items: [{ id: 'm', seq: 2, runId: 'r', role: 'ASSISTANT', content: run.analysis }], nextCursor: null })
+    if (path === '/conversations/d/messages') return data({ items: [{ id: 'm', seq: 2, replyJobId: 'r', role: 'ASSISTANT', content: job.analysis }], nextCursor: null })
     if (path === '/skills') return data({ items: [], nextCursor: null })
-    if (path === '/agent/runs/r/resources') return data({ skills: [], artifacts: [] })
+    if (path === '/conversation-reply-jobs/r/resources') return data({ skills: [], artifacts: [] })
     if (path === '/system/capabilities') return data({ agentConfigured: true, modelId: 'writing-model' })
     if (path === '/providers') return data({ items: [{ isDefault: true, modelId: 'writing-model', name: '写作供应商' }] })
-    if (path === '/agent/runs') return data({ items: [run], nextCursor: null })
-    if (path === '/agent/runs/r') return data(run)
+    if (path === '/conversation-reply-jobs') return data({ items: [job], nextCursor: null })
+    if (path === '/conversation-reply-jobs/r') return data(job)
     if (path === '/edit-proposals/q') return data(proposal)
     return route.fulfill({ status: 404, json: { message: `Unexpected request ${path}` } })
   })

@@ -47,10 +47,10 @@ class ApiExceptionHandlerTest {
     for (Exception failure :
         List.of(
             new IllegalStateException("Stream query failed"),
-            new BusinessException("RESOURCE_NOT_FOUND", "Run unavailable"))) {
+            new BusinessException("RESOURCE_NOT_FOUND", "Reply job unavailable"))) {
       MvcResult opened =
           mvc.perform(get("/stream").accept(MediaType.TEXT_EVENT_STREAM)).andReturn();
-      controller.emitter.send(SseEmitter.event().name("run.failed").data("MODEL_TIMEOUT"));
+      controller.emitter.send(SseEmitter.event().name("reply_job.failed").data("MODEL_TIMEOUT"));
       assertTrue(opened.getResponse().isCommitted());
       String sent = opened.getResponse().getContentAsString();
       controller.emitter.completeWithError(failure);
@@ -85,7 +85,7 @@ class ApiExceptionHandlerTest {
     @GetMapping(value = "/expected", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     SseEmitter expected(HttpServletResponse response) {
       response.setContentType(MediaType.TEXT_EVENT_STREAM_VALUE);
-      throw new BusinessException("RESOURCE_NOT_FOUND", "Run unavailable");
+      throw new BusinessException("RESOURCE_NOT_FOUND", "Reply job unavailable");
     }
 
     @GetMapping(value = "/invalid", produces = MediaType.TEXT_EVENT_STREAM_VALUE)

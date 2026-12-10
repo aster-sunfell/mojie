@@ -84,9 +84,9 @@ test('dollar completion sends stable references and the next task has no sticky 
   expect(state.writes[0].skillMentions).toEqual([{ skillId: 'character', name: '人物检查' }])
   await expect(input).toHaveValue('')
   // Finish the fixture's asynchronous task before submitting the next message.
-  const conversation = state.conversations[0], run = state.runs[0]
-  run.status = 'SUCCEEDED'; conversation.activeRunId = null
-  state.messages[conversation.id].push({ id: 'answer', role: 'ASSISTANT', content: '已检查', seq: ++conversation.lastSeq, runId: run.id, status: 'SUCCEEDED' })
+  const conversation = state.conversations[0], job = state.replyJobs[0]
+  job.status = 'SUCCEEDED'; conversation.activeReplyJobId = null
+  state.messages[conversation.id].push({ id: 'answer', role: 'ASSISTANT', content: '已检查', seq: ++conversation.lastSeq, replyJobId: job.id, status: 'SUCCEEDED' })
   await input.fill('讨论故事节奏')
   await page.getByRole('button', { name: '发送', exact: true }).click()
   await expect.poll(() => state.writes.length).toBe(2)

@@ -120,28 +120,28 @@ public final class ToolContentService implements ToolContentReader {
 
   @Override
   public ChapterView captureChapterView(
-      String run,
+      String replyJobId,
       String project,
       String target,
       long base,
       Map<String, ToolContext.Chapter> prior) {
-    return captureChapterView(run, project, target, base, prior, 5_000, null);
+    return captureChapterView(replyJobId, project, target, base, prior, 5_000, null);
   }
 
   @Override
   public ChapterView captureChapterView(
-      String run,
+      String replyJobId,
       String project,
       String target,
       long base,
       Map<String, ToolContext.Chapter> prior,
       long timeout) {
-    return captureChapterView(run, project, target, base, prior, timeout, null);
+    return captureChapterView(replyJobId, project, target, base, prior, timeout, null);
   }
 
   @Override
   public ChapterView captureChapterView(
-      String run,
+      String replyJobId,
       String project,
       String target,
       long base,
@@ -168,12 +168,12 @@ public final class ToolContentService implements ToolContentReader {
         () ->
             transactions.requiresNew(
                 () -> {
-                  if (!"RUNNING".equals(views.lockRun(run, project, timeout, context)))
-                    throw new IllegalStateException("Run is no longer active");
-                  ChapterView existing = views.find(run, context);
+                  if (!"RUNNING".equals(views.lockReplyJob(replyJobId, project, timeout, context)))
+                    throw new IllegalStateException("Reply job is no longer active");
+                  ChapterView existing = views.find(replyJobId, context);
                   if (existing != null) return existing;
                   UUID id = UUID.randomUUID();
-                  views.insert(run, id, snapshot, proposed, context);
+                  views.insert(replyJobId, id, snapshot, proposed, context);
                   return new ChapterView(id.toString(), proposed);
                 }));
   }

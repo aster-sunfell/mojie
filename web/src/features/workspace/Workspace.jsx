@@ -65,7 +65,7 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
     return () => { cancelled = true }
   }, [tool, renderedTool])
 
-  const [runBusy, setRunBusy] = useState(false), [activityRevision, setActivityRevision] = useState(0)
+  const [replyJobBusy, setReplyJobBusy] = useState(false), [activityRevision, setActivityRevision] = useState(0)
   const [settingsRevision, setSettingsRevision] = useState(0), [proposalStatuses, setProposalStatuses] = useState({})
   const [reviewInfo, setReviewInfo] = useState({})
   const onReviewInfo = useCallback((id, total, remaining) => {
@@ -73,7 +73,6 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
   }, [])
   const [request, setRequest] = useState(null)
   const [newChapterProposal, setNewChapterProposal] = useState(null)
-  const [lastChapterId, setLastChapterId] = useState(route?.type === 'chapters' ? route.id : null)
   const [chapterRecords, setChapterRecords] = useState({})
   const [dirtyPages, setDirtyPages] = useState({})
   const guards = useRef(new Map()), leaving = useRef(false), currentKey = useRef(activeKey)
@@ -82,12 +81,6 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
   const overlay = useMediaQuery('(max-width: 960px)')
   useEffect(() => { if (overlay) setTool(null) }, [overlay])
   const inbox = useProposalInbox(projectId)
-  const contextId = route?.type === 'chapters' ? route.id : lastChapterId
-  const chapter = chapterRecords[contextId] || null
-  const context = useRef(null)
-  context.current = chapter
-  const getContext = useCallback(() => ({ chapter: context.current }), [])
-
   function tabUrl(tab) {
     if (!tab) return base + '?empty=1'
     if (tab.type === 'chapterReviews') return base + '/chapters/' + encodeURIComponent(tab.chapterId) + '?review=' + encodeURIComponent(tab.id)
@@ -106,7 +99,6 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
     if (tab) document.getElementById('tab-' + tab.mountKey)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
   }, [activeKey])
   const chapterId = route?.type === 'chapters' ? route.id : null
-  useEffect(() => { if (chapterId) setLastChapterId(chapterId) }, [chapterId])
   const conversationId = route?.type === 'conversations' ? route.id : null
   useEffect(() => {
     if (conversationId) localStorage.setItem(storageKey, conversationId)
@@ -131,8 +123,8 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
   const refreshBusy = useCallback(async () => {
     const token = ++busyRequest.current
     try {
-      const page = await api(`/agent/runs?projectId=${projectId}&limit=20`)
-      if (token === busyRequest.current) setRunBusy(page.items.some(r => active(r.status)))
+      const page = await api(`/conversation-reply-jobs?projectId=${projectId}&limit=20`)
+      if (token === busyRequest.current) setReplyJobBusy(page.items.some(r => active(r.status)))
     } catch { /* Keep the last known status. */ }
   }, [projectId])
   useEffect(() => {
@@ -186,9 +178,6 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
     const owner = tab.chapterId || tab.id
     onDirty(tab.key, false)
     if (chapterViews.get(owner)?.length === 1) onDirty('chapters/' + owner, false)
-    if (tab.type === 'chapters') {
-      if (lastChapterId === tab.id) setLastChapterId(null)
-    }
   }
   async function leave(url) {
     if (url === '/') {
@@ -219,13 +208,13 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
       return list.map(t => t === tab ? { ...t, title: title || t.title, busy, dirty } : t)
     })
   }, [])
-  async function openProposal(run) {
-    if (run?.status !== 'SUCCEEDED' || !run.proposalId) return false
-    if (run.targetType === 'SETTING') activate(tabFor('settingReviews', run.proposalId, run.targetTitle || '作品设定'))
-    else if (run.operation === 'CREATE') setNewChapterProposal(run.proposalId)
-    else if (run.targetChapterId) {
+  async function openProposal(job) {
+    if (job?.status !== 'SUCCEEDED' || !job.proposalId) return false
+    if (job.targetType === 'SETTING') activate(tabFor('settingReviews', job.proposalId, job.targetTitle || '作品设定'))
+    else if (job.operation === 'CREATE') setNewChapterProposal(job.proposalId)
+    else if (job.targetChapterId) {
       setTool(null)
-      activate({ ...tabFor('chapterReviews', run.proposalId, run.targetTitle || '章节'), chapterId: run.targetChapterId, queuedAt: run.queuedAt || run.createdAt })
+      activate({ ...tabFor('chapterReviews', job.proposalId, job.targetTitle || '章节'), chapterId: job.targetChapterId, queuedAt: job.queuedAt || job.createdAt })
     } else return false
     return true
   }
@@ -237,7 +226,7 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
     setTool(current => current === name ? null : name)
   }
   const directory = <ChapterSidebar projectId={projectId} project={project} chapters={chapters} selectedChapterId={chapterId}
-    busy={runBusy} cursor={cursor} onLeave={leave} onAddChapter={addChapter} onLoadMore={() => loadChapters(cursor).catch(e => setError(readableError(e)))} />
+    busy={replyJobBusy} cursor={cursor} onLeave={leave} onAddChapter={addChapter} onLoadMore={() => loadChapters(cursor).catch(e => setError(readableError(e)))} />
   const count = inbox.counts ? inbox.counts.pendingCount + inbox.counts.conflictedCount : null
   function titleOf(tab) {
     if (tab.type === 'settingReviews') return '审阅 · ' + tab.title
@@ -279,18 +268,18 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
         const visible = t.key === activeKey
         return <div role="tabpanel" key={t.mountKey} hidden={!visible} className="workTabPanel" id={'panel-' + t.mountKey} aria-labelledby={'tab-' + t.mountKey}>
           {['conversations', 'drafts'].includes(t.type) && <ConversationPanel projectId={projectId} chapters={chapters} title={t.title} capabilities={capabilities} initialId={t.type === 'drafts' ? '' : t.id}
-            draftKey={t.id ? t.mountKey : ''} storageKey={storageKey} visible={visible} chapter={chapter} dirty={dirtyPages['chapters/' + contextId]}
-            getContext={getContext} projectBusy={runBusy} skillRevision={skillRevision} navigate={navigate} reviewInfo={reviewInfo} proposalStatuses={proposalStatuses}
+            draftKey={t.id ? t.mountKey : ''} storageKey={storageKey} visible={visible}
+            projectBusy={replyJobBusy} skillRevision={skillRevision} navigate={navigate} reviewInfo={reviewInfo} proposalStatuses={proposalStatuses}
             requestedConversation={request} onOpenProposal={openProposal} onActivityChange={onActivity}
             onCreated={c => adopt(t, tabFor('conversations', c.id, c.title))} mountKey={t.mountKey} onInfo={updateInfo} />}
           {t.type === 'inbox' && visible && <ProposalInbox projectId={projectId} counts={inbox.counts} onRefresh={inbox.refresh}
             revision={proposalStatuses} onReview={openProposal} onConversation={item => {
-              setRequest({ id: item.conversationId, runId: item.runId, requestId: crypto.randomUUID() })
+              setRequest({ id: item.conversationId, replyJobId: item.replyJobId, requestId: crypto.randomUUID() })
               openConversation({ id: item.conversationId, title: item.conversationTitle })
             }} />}
           {['settings', 'settingReviews', 'newSettings'].includes(t.type) && <Settings tab projectId={projectId} active={visible && !applicationSettingsOpen}
             itemId={t.type === 'settings' ? t.id : null} creatingNew={t.type === 'newSettings'} proposalId={t.type === 'settingReviews' ? t.id : null}
-            mountKey={t.mountKey} onInfo={updateInfo} onClose={() => closeTab(t, true)} onProposalChange={onProposalChange} disabled={runBusy}
+            mountKey={t.mountKey} onInfo={updateInfo} onClose={() => closeTab(t, true)} onProposalChange={onProposalChange} disabled={replyJobBusy}
             onChanged={item => { setSettingsRevision(n => n + 1); if (item && t.type === 'newSettings') adopt(t, tabFor('settings', item.id, item.title)) }} />}
         </div>
       })}
@@ -304,7 +293,7 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
         onRename={(id, title) => setTabs(list => list.map(t => t.type === 'conversations' && t.id === id ? { ...t, title } : t))} />
           <button className="link toolInbox" onClick={() => activate(tabFor('inbox'))}>待处理建议 <span className="proposalInboxCount">{count ?? '—'}</span></button></>
         : <><header className="toolPanelHeading"><h2>作品设定</h2></header><SettingList projectId={projectId} selectedId={route?.type === 'settings' && route.id}
-          revision={settingsRevision} disabled={runBusy} onSelect={item => activate(tabFor('settings', item.id, item.title))}
+          revision={settingsRevision} disabled={replyJobBusy} onSelect={item => activate(tabFor('settings', item.id, item.title))}
           onAdd={() => activate(tabFor('newSettings', crypto.randomUUID()))} /></>}
       </aside>}
     </div>
@@ -313,7 +302,7 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
         <button key={id} id={'work-tool-' + id} className="railButton" title={label} aria-label={label} aria-expanded={tool === id} aria-controls="workspace-tool-panel" onClick={() => toggleTool(id)}><Icon name={icon} /></button>)}
     </nav>
     {mobile && <Drawer id="chapter-drawer" open={showChapters} title="章节导航" onClose={() => setShowChapters(false)}>{directory}</Drawer>}
-    {newChapterProposal && <NewChapterProposal key={newChapterProposal} proposalId={newChapterProposal} disabled={runBusy}
+    {newChapterProposal && <NewChapterProposal key={newChapterProposal} proposalId={newChapterProposal} disabled={replyJobBusy}
       onClose={() => setNewChapterProposal(null)} onStatusChange={onProposalChange}
       onSaved={async id => { await loadChapters(); setNewChapterProposal(null); activate(tabFor('chapters', id)) }} />}
   </div>

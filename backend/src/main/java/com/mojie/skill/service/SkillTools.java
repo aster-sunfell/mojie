@@ -21,8 +21,8 @@ public final class SkillTools {
     this.conversations = conversations;
   }
 
-  public List<Map<String, Object>> directory(String run) {
-    return service.runSkills(run).stream()
+  public List<Map<String, Object>> directory(String replyJobId) {
+    return service.replyJobSkills(replyJobId).stream()
         .map(
             s ->
                 Map.<String, Object>of(
@@ -41,8 +41,8 @@ public final class SkillTools {
         .toList();
   }
 
-  public List<Map<String, Object>> explicit(String run) {
-    return service.repository().runSkills(run).stream()
+  public List<Map<String, Object>> explicit(String replyJobId) {
+    return service.repository().replyJobSkills(replyJobId).stream()
         .filter(s -> s.source().equals("EXPLICIT"))
         .map(
             s ->
@@ -56,20 +56,20 @@ public final class SkillTools {
         .toList();
   }
 
-  private RunSkill authorized(String run, String id, boolean loaded) {
-    var meta = conversations.runContext(run);
+  private ReplyJobSkill authorized(String replyJobId, String id, boolean loaded) {
+    var meta = conversations.replyJobContext(replyJobId);
     if (meta == null || meta.conversationId() == null)
       throw new BusinessException("SKILL_UNAVAILABLE", "Skill tools are unavailable for this task");
     var skill = service.requireSkill(id);
     if (!skill.enabled()) throw new BusinessException("SKILL_UNAVAILABLE", "Skill is disabled");
-    RunSkill s =
-        service.repository().runSkills(run).stream()
+    ReplyJobSkill s =
+        service.repository().replyJobSkills(replyJobId).stream()
             .filter(x -> x.skillId().equals(id))
             .findFirst()
             .orElseThrow(
                 () ->
                     new BusinessException(
-                        "SKILL_UNAVAILABLE", "Skill is not in this Run's directory"));
+                        "SKILL_UNAVAILABLE", "Skill is not in this reply job's directory"));
     if (loaded && (!s.loaded() || !s.providedToModel()))
       throw new BusinessException(
           "SKILL_UNAVAILABLE", "Load Skill guidance in an earlier model request first");
@@ -77,11 +77,11 @@ public final class SkillTools {
     return s;
   }
 
-  private Map<String, Object> read(String run, String id) {
-    RunSkill s = authorized(run, id, false);
+  private Map<String, Object> read(String replyJobId, String id) {
+    ReplyJobSkill s = authorized(replyJobId, id, false);
     if (!s.loaded()
-        && service.repository().runSkills(run).stream().filter(RunSkill::loaded).count() >= 8)
-      throw new BusinessException("SKILL_UPLOAD_LIMIT_EXCEEDED", "This Run has loaded 8 Skills");
+        && service.repository().replyJobSkills(replyJobId).stream().filter(ReplyJobSkill::loaded).count() >= 8)
+      throw new BusinessException("SKILL_UPLOAD_LIMIT_EXCEEDED", "This reply job has loaded 8 Skills");
     Version v = service.requireVersion(id, s.versionId());
     var files = service.repository().files(v.id());
     FileEntry body =
@@ -158,7 +158,7 @@ public final class SkillTools {
           String skill = required(args, "skillId");
           return switch (name) {
             case "read_skill" -> {
-              RunSkill existing = authorized(ctx.runId(), skill, false);
+              ReplyJobSkill existing = authorized(ctx.replyJobId(), skill, false);
               yield ToolResult.ok(
                   existing.loaded() && existing.providedToModel()
                       ? Map.of(
@@ -170,10 +170,10 @@ public final class SkillTools {
                           true,
                           "message",
                           "Guidance is already in the current effective context")
-                      : read(ctx.runId(), skill),
+                      : read(ctx.replyJobId(), skill),
                   List.of());
             }
-            case "read_skill_file" -> ToolResult.ok(readFile(ctx.runId(), skill, args), List.of());
+            case "read_skill_file" -> ToolResult.ok(readFile(ctx.replyJobId(), skill, args), List.of());
             default -> throw new IllegalArgumentException("Unknown tool");
           };
         } catch (BusinessException e) {
@@ -183,8 +183,8 @@ public final class SkillTools {
     };
   }
 
-  private Map<String, Object> readFile(String run, String skill, JsonNode args) {
-    RunSkill s = authorized(run, skill, true);
+  private Map<String, Object> readFile(String replyJobId, String skill, JsonNode args) {
+    ReplyJobSkill s = authorized(replyJobId, skill, true);
     Version v = service.repository().version(skill, s.versionId());
     String path = required(args, "relativePath");
     var file =

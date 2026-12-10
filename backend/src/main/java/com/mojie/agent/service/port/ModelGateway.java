@@ -68,7 +68,12 @@ public interface ModelGateway {
     }
     final class ModelException extends Exception {
         private final String code;
-        public ModelException(String code, String message) { super(message); this.code = Objects.requireNonNull(code); }
+        private final long retryAfterSeconds;
+        public ModelException(String code, String message) { this(code,message,0); }
+        public ModelException(String code, String message, long retryAfterSeconds) {
+            super(message); this.code = Objects.requireNonNull(code); this.retryAfterSeconds = retryAfterSeconds;
+        }
+        public long retryAfterSeconds() { return retryAfterSeconds; }
         public String code() { return code; }
     }
 }

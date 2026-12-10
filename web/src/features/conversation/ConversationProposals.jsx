@@ -2,10 +2,10 @@ import React, { useEffect, useRef, useState } from 'react'
 import { api } from '../../shared/api/client.js'
 import { Icon } from '../../shared/ui/Icon.jsx'
 
-export function proposalsForRun(run) {
-  if (run?.status !== 'SUCCEEDED') return []
-  if (run.proposals?.length) return run.proposals.map(proposal => ({ ...run, ...proposal }))
-  return run.proposalId ? [run] : []
+export function proposalsForReplyJob(job) {
+  if (job?.status !== 'SUCCEEDED') return []
+  if (job.proposals?.length) return job.proposals.map(proposal => ({ ...job, ...proposal }))
+  return job.proposalId ? [job] : []
 }
 
 function proposalTitle(proposal, chapters) {

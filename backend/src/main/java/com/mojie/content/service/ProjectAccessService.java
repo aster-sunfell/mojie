@@ -15,8 +15,8 @@ public final class ProjectAccessService {
 
   public void lock(String projectId, boolean requireIdle) {
     Map<String, Object> project = required(fields(projects.lockVisible(projectId)));
-    if (requireIdle && project.get("activeRunId") != null)
-      throw error("RESOURCE_BUSY", "Project has an active run");
+    if (requireIdle && project.get("activeReplyJobId") != null)
+      throw error("RESOURCE_BUSY", "Project has an active job");
   }
 
   public void requireNoProjectProposals(String id) {

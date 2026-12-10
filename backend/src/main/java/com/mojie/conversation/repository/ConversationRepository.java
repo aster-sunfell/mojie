@@ -24,31 +24,24 @@ public interface ConversationRepository {
 
   String insertMessage(String conversation, long seq, String content, String skillMentions);
 
-  String insertRun(
+  String insertReplyJob(
       String project,
       String conversation,
       String message,
       long boundary,
-      String task,
-      String chapter,
-      Long version,
-      String base,
-      String contextChapter,
-      Long contextVersion,
-      String contextContent,
-      String content,
       String key,
       String digest,
       String promptHash,
       String schemaHash,
       String model,
       String config,
-      String process,
       String retry);
 
-  int occupy(String conversation, long expected, String run, boolean retry, String title);
+  void enqueueTitle(String conversation, String message, String model, String config);
 
-  RunContext runContext(String run);
+  int occupy(String conversation, long expected, String replyJobId, boolean retry, String title);
+
+  ReplyJobContext replyJobContext(String replyJobId);
 
   List<Protocol> history(String conversation, long boundary, long after);
 
@@ -56,7 +49,7 @@ public interface ConversationRepository {
 
   void saveSummary(
       String conversation,
-      String run,
+      String replyJobId,
       long boundary,
       String content,
       String parent,

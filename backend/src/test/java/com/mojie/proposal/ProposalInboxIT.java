@@ -99,10 +99,10 @@ class ProposalInboxIT {
   void newChapterAndSettingDraftsAreListedWithoutRequiringAnExistingTarget() throws Exception {
     try (var database = new TestDatabase()) {
       var f = new Fixture(database.source());
-      String run = f.run(f.conversation(), "SUCCEEDED");
+      String job = f.createReplyJob(f.conversation(), "SUCCEEDED");
       String chapterDraft = UUID.randomUUID().toString(), settingDraft = UUID.randomUUID().toString();
-      f.proposals.insertCreate(chapterDraft, run, f.project, "CHAPTER", null, "新章节", "新章节正文", "开篇");
-      f.proposals.insertCreate(settingDraft, run, f.project, "SETTING", "WORLD", "新世界", "设定正文", "背景");
+      f.proposals.insertCreate(chapterDraft, job, f.project, "CHAPTER", null, "新章节", "新章节正文", "开篇");
+      f.proposals.insertCreate(settingDraft, job, f.project, "SETTING", "WORLD", "新世界", "设定正文", "背景");
       var inbox = f.content.proposalInbox();
       assertEquals(2, inbox.counts(f.project).targetCount());
       var items = inbox.page(f.project, "all", null, 20).items();
@@ -139,19 +139,20 @@ class ProposalInboxIT {
           + " VALUES(?::uuid,'旧讨论','test','{}') RETURNING id", project).get("id").toString();
     }
 
-    String run(String conversation, String status) {
+    String createReplyJob(String conversation, String status) {
       return db.first("""
-          INSERT INTO tb_agent_run(project_id,target_chapter_id,base_version,base_content,
-              conversation_id,instruction,client_request_id,request_digest,status,deadline_at,finished_at,
-              model_id,prompt_hash,tool_schema_hash,config_snapshot,task_type,created_at)
-          VALUES(?::uuid,?::uuid,2,?,?::uuid,'检查正文',?::uuid,repeat('c',64),?,now(),now(),
-              'test',repeat('a',64),repeat('b',64),'{}','CHAPTER_EDIT','2026-01-01T00:00:00Z') RETURNING id
-          """, project, chapter, BASE, conversation, UUID.randomUUID().toString(), status).get("id").toString();
+          WITH m AS (INSERT INTO tb_conversation_message(conversation_id,seq,role,content,status)
+            SELECT ?::uuid,coalesce(max(seq),0)+1,'USER','检查正文',? FROM tb_conversation_message WHERE conversation_id=?::uuid
+            RETURNING id,seq)
+          INSERT INTO tb_conversation_reply_job(project_id,conversation_id,trigger_message_id,history_through_seq,
+            client_request_id,request_digest,status,job_deadline_at,finished_at,model_id,prompt_hash,tool_schema_hash,config_snapshot)
+          SELECT ?::uuid,?::uuid,m.id,m.seq-1,uuidv7(),repeat('c',64),?,now(),now(),'test',repeat('a',64),repeat('b',64),'{}' FROM m RETURNING id
+          """,conversation,status,conversation,project,conversation,status).get("id").toString();
     }
 
     String proposal(String conversation, String status) {
       String id = UUID.randomUUID().toString();
-      proposals.insert(id, run(conversation, status), project, chapter, 2, BASE, CANDIDATE, "修正内容");
+      proposals.insert(id, createReplyJob(conversation, status), project, chapter, 2, BASE, CANDIDATE, "修正内容");
       db.update("UPDATE tb_edit_proposal SET created_at='2026-01-01T00:00:00Z' WHERE id=?::uuid", id);
       return id;
     }

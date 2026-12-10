@@ -24,7 +24,7 @@ function setup({ beforeSave, content = base } = {}) {
   })
   const proposal = { id: 'q', targetChapterId: 'c', status: 'PENDING', baseVersion: 1,
     baseContent: base, proposedContent: base.replace('甲', '新甲').replace('乙', '新乙'), items }
-  const run = { id: 'r', projectId: 'p', targetChapterId: 'c', status: 'SUCCEEDED', proposalId: 'q',
+  const job = { id: 'r', projectId: 'p', targetChapterId: 'c', status: 'SUCCEEDED', proposalId: 'q',
     baseVersion: 1, lastEventSeq: 1, steps: [], sources: [] }
   const conversation = { id: 'd', title: '历史任务', lastSeq: 2, version: 1 }
   const writes = []
@@ -53,12 +53,12 @@ function setup({ beforeSave, content = base } = {}) {
     if (path === '/projects/p/conversations') return reply({ items: [conversation], nextCursor: null })
     if (path === '/conversations/d') return reply(conversation)
     if (path === '/conversations/d/messages') return reply({ items: [
-      { id: 'm', seq: 2, role: 'ASSISTANT', content: '请审阅建议', runId: 'r' },
+      { id: 'm', seq: 2, role: 'ASSISTANT', content: '请审阅建议', replyJobId: 'r' },
     ], nextCursor: null })
     if (path === '/edit-proposals/q') return reply(structuredClone(proposal))
-    if (path === '/agent/runs') return reply({ items: [run], nextCursor: null })
-    if (path === '/agent/runs/r') return reply(run)
-    if (path === '/agent/runs/r/resources') return reply({ skills: [], artifacts: [] })
+    if (path === '/conversation-reply-jobs') return reply({ items: [job], nextCursor: null })
+    if (path === '/conversation-reply-jobs/r') return reply(job)
+    if (path === '/conversation-reply-jobs/r/resources') return reply({ skills: [], artifacts: [] })
     if (path === '/system/capabilities') return reply({ agentConfigured: false })
     if (path === '/skills') return reply({ items: [], nextCursor: null })
     throw new Error(`Unexpected request ${url}`)

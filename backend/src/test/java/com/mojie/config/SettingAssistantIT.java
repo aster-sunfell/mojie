@@ -96,19 +96,12 @@ class SettingAssistantIT {
       var agent =
           AgentConfiguration.create(
               source,
-              content,
               tx,
               PageCursor.configured(),
               gateway,
               Clock.systemUTC(),
               process,
-              "legacy",
-              "test-model",
-              16000,
               "test-cursor-key-123456".getBytes(),
-              ModelApiConfig.MESSAGES,
-              1000000,
-              true,
               true);
       agent.startup().start();
       try {
@@ -130,28 +123,20 @@ class SettingAssistantIT {
                     new ModelApiConfig(
                         ModelApiConfig.MESSAGES, "http://127.0.0.1", "test", "test-model"),
                     gateway,
-                    process,
                     () -> Map.of("contextWindowTokens", 1000000));
         String project = (String) content.projects().createProject("设定建议测试").get("id");
         settingId.set(
             (String)
                 content.settings().createSetting(project, "CHARACTER", "林舟", "林舟不会游泳。").get("id"));
         var conversation = service.create(project);
-        assertThrows(
-            IllegalArgumentException.class,
-            () ->
-                service.send(
-                    conversation.id(),
-                    new Send(
-                        "旧讨论", UUID.randomUUID().toString(), 0L, "CHAT", null, null, List.of())));
-
         Send first = send("EDIT", 0);
         var receipt = service.send(conversation.id(), first);
-        var snapshot = await(agent, receipt.runId());
-        assertEquals("SETTING", snapshot.get("targetType"));
-        assertEquals(settingId.get(), snapshot.get("targetSettingId"));
+        var snapshot = await(agent, receipt.replyJobId());
+        var target = tree(encode(snapshot.get("proposals"))).get(0);
+        assertEquals("SETTING", target.path("targetType").asText());
+        assertEquals(settingId.get(), target.path("targetSettingId").asText());
         assertNull(snapshot.get("targetChapterId"));
-        assertEquals("林舟", snapshot.get("targetTitle"));
+        assertEquals("林舟", target.path("targetTitle").asText());
         String proposalId = (String) snapshot.get("proposalId");
         var proposal = content.proposals().detail(proposalId);
         assertEquals("林舟不会游泳。", proposal.get("baseContent"));
@@ -159,9 +144,9 @@ class SettingAssistantIT {
         assertEquals("RULE", proposal.get("proposedType"));
         assertEquals("林舟的行动规则", proposal.get("proposedTitle"));
         assertEquals("林舟不会游泳。", content.settings().setting(settingId.get()).get("content"));
-        assertEquals(receipt.runId(), service.send(conversation.id(), first).runId());
+        assertEquals(receipt.replyJobId(), service.send(conversation.id(), first).replyJobId());
         assertEquals(
-            "SETTING", agent.query().list(project, null, null, 20).getFirst().get("targetType"));
+            receipt.replyJobId(), agent.query().list(project, null, null, 20).getFirst().get("id"));
 
         assertEquals(
             "APPLIED",
@@ -197,7 +182,7 @@ class SettingAssistantIT {
         receipt =
             service.send(
                 conversation.id(), send("STALE", service.get(conversation.id()).lastSeq()));
-        snapshot = await(agent, receipt.runId());
+        snapshot = await(agent, receipt.replyJobId());
         proposalId = (String) snapshot.get("proposalId");
         content.settings().updateSetting(settingId.get(), "CHARACTER", "林舟", "用户的新设定", 2);
         assertEquals("CONFLICTED", content.proposals().accept(proposalId).status());
@@ -207,10 +192,10 @@ class SettingAssistantIT {
 
         var onlyInput = send("只分析人物，不要生成修改建议", service.get(conversation.id()).lastSeq());
         receipt = service.send(conversation.id(), onlyInput);
-        snapshot = await(agent, receipt.runId());
+        snapshot = await(agent, receipt.replyJobId());
         assertFalse(snapshot.containsKey("analysisOnly"));
         assertNull(snapshot.get("proposalId"));
-        assertEquals(receipt.runId(), service.send(conversation.id(), onlyInput).runId());
+        assertEquals(receipt.replyJobId(), service.send(conversation.id(), onlyInput).replyJobId());
         assertEquals(
             "IDEMPOTENCY_CONFLICT",
             assertThrows(
@@ -222,19 +207,14 @@ class SettingAssistantIT {
                                 "改为修改人物设定",
                                 onlyInput.clientRequestId(),
                                 onlyInput.expectedConversationSeq(),
-                                null,
-                                null,
-                                null,
-                                List.of(),
-                                null,
-                                null)))
+                                List.of())))
                 .code());
 
         freshVersion.set(3);
         receipt =
             service.send(
                 conversation.id(), send("ACCEPT", service.get(conversation.id()).lastSeq()));
-        snapshot = await(agent, receipt.runId());
+        snapshot = await(agent, receipt.replyJobId());
         assertEquals(
             "APPLIED", content.proposals().accept((String) snapshot.get("proposalId")).status());
         saved = content.settings().setting(settingId.get());
@@ -242,7 +222,6 @@ class SettingAssistantIT {
         assertEquals("林舟的行动规则", saved.get("title"));
         assertEquals(4, saved.get("version"));
       } finally {
-        agent.sweeper().close();
         agent.executor().close();
       }
     }
@@ -253,12 +232,7 @@ class SettingAssistantIT {
         content,
         UUID.randomUUID().toString(),
         seq,
-        null,
-        null,
-        null,
-        List.of(),
-        null,
-        null);
+        List.of());
   }
 
   private static ToolCall call(String name, Map<String, Object> args) {
@@ -273,17 +247,17 @@ class SettingAssistantIT {
     return new Response(text, List.of(), FinishReason.FINAL, "test", "end_turn", Map.of());
   }
 
-  private static Map<String, Object> await(AgentConfiguration.Services agent, String run)
+  private static Map<String, Object> await(AgentConfiguration.Services agent, String job)
       throws Exception {
     long end = System.nanoTime() + 10_000_000_000L;
     while (System.nanoTime() < end) {
-      var snapshot = agent.query().detail(run);
+      var snapshot = agent.query().detail(job);
       if (Set.of("SUCCEEDED", "FAILED", "CANCELLED").contains(snapshot.get("status"))) {
         assertEquals("SUCCEEDED", snapshot.get("status"), snapshot.toString());
         return snapshot;
       }
       Thread.sleep(20);
     }
-    throw new AssertionError("Run did not finish");
+    throw new AssertionError("Reply job did not finish");
   }
 }

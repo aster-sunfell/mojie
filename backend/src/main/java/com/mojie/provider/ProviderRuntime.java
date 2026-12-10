@@ -41,7 +41,18 @@ public final class ProviderRuntime implements ModelGateway {
   }
 
   public Providers.Selection selected() {
-    return UserScope.once(this, () -> providers.selection(null));
+    return UserScope.once(
+        this,
+        () -> {
+          var execution = UserScope.execution();
+          if (execution == null) return providers.selection(null);
+          if (execution.providerId() == null)
+            throw new BusinessException("PROVIDER_CHANGED", "任务缺少供应商配置");
+          var selection = providers.selection(execution.providerId());
+          if (selection.revision() != execution.providerRevision())
+            throw new BusinessException("PROVIDER_CHANGED", "任务使用的供应商配置已更改");
+          return selection;
+        });
   }
 
   public ModelApiConfig config() {
@@ -91,6 +102,13 @@ public final class ProviderRuntime implements ModelGateway {
 
   public Response call(Request request, Consumer<TextDelta> onDelta) throws ModelException {
     return invoke(config(), request, onDelta);
+  }
+
+  public Response callSnapshot(UUID id, long revision, Request request) throws ModelException {
+    var selection = providers.selection(id);
+    if (selection.revision() != revision || !selection.config().modelId().equals(request.modelId()))
+      throw new ModelException("PROVIDER_CHANGED", "命名供应商配置已更改");
+    return invoke(selection.config(), request, null);
   }
 
   public void test(UUID id) {

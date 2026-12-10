@@ -3,7 +3,7 @@ package com.mojie.content;
 import com.mojie.support.*;
 import com.mojie.agent.service.*;
 import com.mojie.agent.model.*;
-import com.mojie.agent.model.RunAdmission.*;
+import com.mojie.support.ReplyJobFixture.*;
 import com.mojie.agent.service.tool.ToolContentService;
 import com.mojie.common.error.*;
 import com.mojie.proposal.service.ProposalService;
@@ -126,24 +126,24 @@ class ContentServicesIT {
 
     private static String proposal(PGSimpleDataSource source, String project, String chapter,
                                     int version, String proposed) throws Exception {
-        var admission = TestServices.admission(source, Clock.systemUTC(), UUID.randomUUID());
+        var admission = TestServices.admission(source);
         var receipt = admission.create(new Request(project, chapter, version,
                 "检查正文", UUID.randomUUID().toString()), new Config("System", "[]", "model", Map.of()));
         String id = UUID.randomUUID().toString();
         try (Connection c = source.getConnection()) {
-            try (PreparedStatement s = c.prepareStatement("UPDATE tb_agent_run SET status = 'SUCCEEDED', finished_at = now() WHERE id = ?::uuid")) {
-                s.setString(1, receipt.runId()); s.executeUpdate();
+            try (PreparedStatement s = c.prepareStatement("UPDATE tb_conversation_reply_job SET status = 'SUCCEEDED', finished_at = now() WHERE id = ?::uuid")) {
+                s.setString(1, receipt.replyJobId()); s.executeUpdate();
             }
-            try (PreparedStatement s = c.prepareStatement("UPDATE tb_project SET active_run_id = NULL WHERE id = ?::uuid")) {
+            try (PreparedStatement s = c.prepareStatement("UPDATE tb_project SET active_reply_job_id = NULL WHERE id = ?::uuid")) {
                 s.setString(1, project); s.executeUpdate();
             }
             try (PreparedStatement s = c.prepareStatement("""
-                    INSERT INTO tb_edit_proposal(id, run_id, project_id, target_chapter_id, base_version,
+                    INSERT INTO tb_edit_proposal(id, reply_job_id, project_id, target_chapter_id, base_version,
                                                  base_content, proposed_content, reason, status)
-                    SELECT ?::uuid, id, project_id, target_chapter_id, base_version, base_content, ?, '修正矛盾', 'PENDING'
-                      FROM tb_agent_run WHERE id = ?::uuid
+                    SELECT ?::uuid, ?::uuid, project_id, id, version, content, ?, '修正矛盾', 'PENDING'
+                      FROM tb_chapter WHERE id = ?::uuid
                     """)) {
-                s.setString(1, id); s.setString(2, proposed); s.setString(3, receipt.runId()); s.executeUpdate();
+                s.setString(1, id); s.setString(2, receipt.replyJobId()); s.setString(3, proposed); s.setString(4,chapter); s.executeUpdate();
             }
         }
         return id;
@@ -176,7 +176,7 @@ class ContentServicesIT {
         });
     }
 
-    @Test void authorWritesPreserveHistoryAndFreezeSettingsDuringRun() throws Exception {
+    @Test void authorWritesPreserveHistoryAndFreezeSettingsDuringReplyJob() throws Exception {
         withDatabase(source -> {
             Flyway.configure().dataSource(source).load().migrate();
             ContentFixture content = new ContentFixture(source);
@@ -222,31 +222,31 @@ class ContentServicesIT {
             assertThrows(IllegalArgumentException.class, () -> content.settingPage(project, "CHARACTER", null,
                     firstSettingPage.nextCursor(), 1));
             UUID processId = UUID.randomUUID();
-            RunAdmissionService admission = TestServices.admission(source, Clock.systemUTC(), processId);
+            ReplyJobFixture admission = TestServices.admission(source);
             Receipt receipt = admission.create(new Request(project, chapter, 2,
                     "检查设定", UUID.randomUUID().toString()), new Config("System", "[]", "model", Map.of("maxOutputTokens", 1000)));
             assertEquals("QUEUED", receipt.status());
-            Map<String,Object> queuedTrace = new QueryFixture(source).trace(receipt.runId());
-            assertTrue(queuedTrace.get("messages").toString().contains(chapter));
+            Map<String,Object> queuedTrace = new QueryFixture(source).trace(receipt.replyJobId());
+            assertFalse(queuedTrace.get("messages").toString().contains(chapter));
             assertEquals("RESOURCE_BUSY", assertThrows(BusinessException.class,
                     () -> content.updateSetting(setting, "CHARACTER", "林舟", "会游泳")).code());
             assertEquals("RESOURCE_BUSY", assertThrows(BusinessException.class,
                     () -> content.createChapter(project, "第二章")).code());
             assertEquals(3, content.saveChapter(chapter, "林舟学会了游泳。", 2).get("version"));
             QueryFixture query = new QueryFixture(source);
-            assertEquals(1, query.list(project, chapter, null, 20).size());
-            Map<String,Object> detail = query.detail(receipt.runId());
+            assertEquals(0, query.list(project, chapter, null, 20).size());
+            Map<String,Object> detail = query.detail(receipt.replyJobId());
             assertEquals(1L, detail.get("lastEventSeq"));
-            assertEquals("run.queued", query.events(receipt.runId(), 0, 20).getFirst().type());
-            assertEquals(0, query.events(receipt.runId(), 1, 20).size());
+            assertEquals("reply_job.queued", query.events(receipt.replyJobId(), 0, 20).getFirst().type());
+            assertEquals(0, query.events(receipt.replyJobId(), 1, 20).size());
             assertThrows(BusinessException.class, () -> query.detail(UUID.randomUUID().toString()));
-            RunLifecycleService lifecycle = TestServices.lifecycle(source, TestServices.completion(source, Clock.systemUTC()));
-            assertTrue(lifecycle.start(project, receipt.runId(), processId));
+            ReplyJobLifecycleService lifecycle = TestServices.lifecycle(source, TestServices.completion(source));
+            assertNotNull(lifecycle.claim(processId));
             ToolContentService repository = TestServices.toolContent(source);
             assertEquals(2, repository.chapters(project, 2000).size());
             assertEquals("林舟不会游泳。", repository.chapterRevision(project, chapter, 2, 2000).content());
             assertEquals(2, repository.settings(project, 2000).size());
-            ToolContext context = new ToolContext(receipt.runId(), project, chapter, 2, "林舟不会游泳。");
+            ToolContext context = new ToolContext(receipt.replyJobId(), project);
             AgentTool search = ContentTools.all(repository, "test-cursor-secret".getBytes()).stream()
                     .filter(tool -> tool.spec().name().equals("search_chapters")).findFirst().orElseThrow();
             assertTrue(search.execute(new JsonMapper().readTree("{\"keyword\":\"林舟\",\"scope\":\"ALL_CHAPTERS\"}"), context).success());

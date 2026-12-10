@@ -13,12 +13,12 @@ test.beforeEach(async ({ request }) => {
 })
 
 test.afterEach(async ({ request }) => {
-  const runs = (await (await request.get(`${api}/agent/runs?projectId=${project.id}`)).json()).data.items
-  for (const run of runs) {
-    if (!run.proposalId) continue
-    const proposal = (await (await request.get(`${api}/edit-proposals/${run.proposalId}`)).json()).data
+  const replyJobs = (await (await request.get(`${api}/conversation-reply-jobs?projectId=${project.id}`)).json()).data.items
+  for (const job of replyJobs) {
+    if (!job.proposalId) continue
+    const proposal = (await (await request.get(`${api}/edit-proposals/${job.proposalId}`)).json()).data
     if (['PENDING', 'PARTIALLY_APPLIED', 'CONFLICTED'].includes(proposal.status))
-      await request.post(`${api}/edit-proposals/${run.proposalId}/reject`)
+      await request.post(`${api}/edit-proposals/${job.proposalId}/reject`)
   }
   expect((await request.delete(`${api}/projects/${project.id}`)).status()).toBe(204)
 })
@@ -35,10 +35,11 @@ test('setting edits preserve the chapter draft and save reviewed content with hi
   await page.locator('.editor').fill('用户未保存的章节草稿。')
   await openChat(page, null)
   await propose(page)
-  const runs = (await (await request.get(`${api}/agent/runs?projectId=${project.id}`)).json()).data.items
-  expect(runs[0].targetType).toBe('SETTING')
-  expect(runs[0].targetSettingId).toBe(setting.id)
-  expect(runs[0].targetChapterId).toBeNull()
+  const replyJobs = (await (await request.get(`${api}/conversation-reply-jobs?projectId=${project.id}`)).json()).data.items
+  const detail = (await (await request.get(`${api}/conversation-reply-jobs/${replyJobs[0].id}`)).json()).data
+  expect(detail.proposals).toHaveLength(1)
+  expect(detail.proposals[0]).toMatchObject({ targetType: 'SETTING', targetSettingId: setting.id, targetChapterId: null })
+  expect(replyJobs[0].targetChapterId).toBeUndefined()
   expect((await (await request.get(`${api}/settings/${setting.id}`)).json()).data.version).toBe(1)
   await page.getByRole('button', { name: '审阅', exact: true }).click()
   const dialog = page.getByRole('region', { name: '设定详情' })
@@ -57,8 +58,8 @@ test('setting edits preserve the chapter draft and save reviewed content with hi
   const saved = (await (await request.get(`${api}/settings/${setting.id}`)).json()).data
   expect(saved).toMatchObject({ type: 'RULE', title: '林舟的行动规则', version: 2, content: '用户审阅后调整：林舟谨慎，会选择石桥。' })
   const revisions = (await (await request.get(`${api}/settings/${setting.id}/revisions`)).json()).data
-  expect(revisions[0]).toMatchObject({ source: 'AGENT', proposalId: runs[0].proposalId })
-  await request.put(`${api}/edit-proposals/${runs[0].proposalId}/setting`, { data: { ...saved, expectedVersion: 1 } })
+  expect(revisions[0]).toMatchObject({ source: 'AGENT', proposalId: replyJobs[0].proposalId })
+  await request.put(`${api}/edit-proposals/${replyJobs[0].proposalId}/setting`, { data: { ...saved, expectedVersion: 1 } })
   expect((await (await request.get(`${api}/settings/${setting.id}/revisions`)).json()).data).toHaveLength(2)
   await page.getByRole('tab', { name: /第一章/ }).click()
   await page.getByRole('button', { name: '保存正文' }).click()
@@ -91,9 +92,9 @@ test('mobile natural-language analysis reads settings without proposals and edit
   await page.getByRole('textbox', { name: '对话消息' }).fill(`E2E_SETTING_EDIT SETTING=${setting.id} 只分析人物，不要生成修改建议。`)
   await page.getByRole('button', { name: '发送', exact: true }).click()
   await expect(page.locator('.conversationMessage.assistant')).toContainText('仅分析设定，未生成修改建议。')
-  let runs = (await (await request.get(`${api}/agent/runs?projectId=${project.id}`)).json()).data.items
-  expect(runs[0].proposalId).toBeNull()
-  expect(runs[0].targetChapterId).toBeNull()
+  let replyJobs = (await (await request.get(`${api}/conversation-reply-jobs?projectId=${project.id}`)).json()).data.items
+  expect(replyJobs[0].proposalId).toBeNull()
+  expect(replyJobs[0].targetChapterId).toBeUndefined()
   await propose(page)
   await page.getByRole('button', { name: '审阅', exact: true }).click()
   const dialog = page.getByRole('region', { name: '设定详情' })
@@ -104,6 +105,8 @@ test('mobile natural-language analysis reads settings without proposals and edit
   await page.screenshot({ path: 'test-results/setting-proposal-mobile.png' })
   await save.click()
   await expect(dialog).toContainText('设定已保存')
-  runs = (await (await request.get(`${api}/agent/runs?projectId=${project.id}`)).json()).data.items
-  expect(runs[0].targetType).toBe('SETTING')
+  replyJobs = (await (await request.get(`${api}/conversation-reply-jobs?projectId=${project.id}`)).json()).data.items
+  const detail = (await (await request.get(`${api}/conversation-reply-jobs/${replyJobs[0].id}`)).json()).data
+  expect(detail.proposals).toHaveLength(1)
+  expect(detail.proposals[0]).toMatchObject({ targetType: 'SETTING', targetSettingId: setting.id, targetChapterId: null })
 })

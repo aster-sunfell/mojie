@@ -20,12 +20,12 @@ test('suggestions from separate old conversations are discoverable, reviewable a
   for (let i = 0; i < 2; i++) {
     const conversation = (await (await request.post(`${api}/projects/${projectId}/conversations`, { data: {} })).json()).data
     const response = await request.post(`${api}/conversations/${conversation.id}/messages`, { data: {
-      content: `E2E_EDIT 第 ${i + 1} 次检查设定并提交候选稿。`, clientRequestId: randomUUID(),
-      expectedConversationSeq: 0, contextChapterId: chapter.id, contextVersion: 2,
+      content: `E2E_SEARCH_EDIT 第 ${i + 1} 次检查设定并提交候选稿。`, clientRequestId: randomUUID(),
+      expectedConversationSeq: 0,
     } })
     expect(response.status()).toBe(202)
-    const run = (await response.json()).data
-    await expect.poll(async () => (await (await request.get(`${api}/agent/runs/${run.runId}`)).json()).data.status).toBe('SUCCEEDED')
+    const job = (await response.json()).data
+    await expect.poll(async () => (await (await request.get(`${api}/conversation-reply-jobs/${job.replyJobId}`)).json()).data.status).toBe('SUCCEEDED')
   }
   await page.goto('/')
   const card = page.getByRole('article', { name: '作品：待处理建议真实接口验收', exact: true })
@@ -38,13 +38,14 @@ test('suggestions from separate old conversations are discoverable, reviewable a
   await expect(dialog.locator('[data-proposal-id]')).toHaveCount(2)
   const first = (await (await request.get(`${api}/projects/${projectId}/edit-proposals`)).json()).data.items[0]
   await dialog.locator(`[data-proposal-id="${first.id}"]`).getByRole('button', { name: '查看对话' }).click()
-  await expect(page.locator(`[data-run-id="${first.runId}"]`)).toBeFocused()
+  await expect(page.locator(`[data-reply-job-id="${first.replyJobId}"]`)).toBeFocused()
   const history = await showAssistant(page)
   await expect(history.getByRole('button', { name: /打开对话：/ })).toHaveCount(2)
   await entry.click()
   await page.getByRole('region', { name: '待处理建议' }).locator(`[data-proposal-id="${first.id}"]`).getByRole('button', { name: '审阅' }).click()
   await expect(page.locator('.editorHeader h1')).toHaveText('第二章 · 旧桥')
   await page.getByRole('button', { name: '应用', exact: true }).click()
+  await showAssistant(page)
   await expect(page.getByRole('button', { name: '待处理建议 1' })).toBeVisible()
   await page.getByRole('link', { name: '返回作品列表' }).click()
   await expect(badge).toHaveText('1')

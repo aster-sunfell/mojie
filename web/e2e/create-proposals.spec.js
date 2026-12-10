@@ -36,9 +36,9 @@ test('empty work generates multiple drafts, saves new content, and restores all 
   await tray.getByRole('button', { name: '待审阅修改 · 2 项' }).click()
   await expect(tray.getByRole('button', { name: /新建设定/ })).toHaveCount(2)
   await expect(tray.getByRole('button', { name: /新建章节/ })).toHaveCount(0)
-  const runs = (await (await request.get(`${api}/agent/runs?projectId=${project.id}`)).json()).data.items
-  expect(runs).toHaveLength(1)
-  const detail = (await (await request.get(`${api}/agent/runs/${runs[0].id}`)).json()).data
+  const replyJobs = (await (await request.get(`${api}/conversation-reply-jobs?projectId=${project.id}`)).json()).data.items
+  expect(replyJobs).toHaveLength(1)
+  const detail = (await (await request.get(`${api}/conversation-reply-jobs/${replyJobs[0].id}`)).json()).data
   expect(detail.proposals).toHaveLength(4)
   expect(detail.proposals.filter(p => p.proposalStatus === 'APPLIED')).toHaveLength(2)
   for (const proposal of detail.proposals.filter(p => p.proposalStatus === 'PENDING')) await request.post(`${api}/edit-proposals/${proposal.proposalId}/reject`)

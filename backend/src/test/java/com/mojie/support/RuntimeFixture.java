@@ -2,7 +2,7 @@ package com.mojie.support;
 
 import com.mojie.agent.model.CancelResult;
 import com.mojie.agent.model.ModelApiConfig;
-import com.mojie.agent.model.RunAdmission.*;
+import com.mojie.support.ReplyJobFixture.*;
 import com.mojie.agent.service.port.ModelGateway;
 import com.mojie.common.pagination.PageCursor;
 import com.mojie.config.AgentConfiguration;
@@ -12,7 +12,8 @@ import javax.sql.DataSource;
 
 public final class RuntimeFixture implements AutoCloseable {
   private final AgentConfiguration.Services services;
-  private final UUID processId = UUID.randomUUID();
+  private final ReplyJobFixture jobs;
+  private final Config config;
 
   public RuntimeFixture(
       DataSource source,
@@ -47,23 +48,23 @@ public final class RuntimeFixture implements AutoCloseable {
       byte[] key,
       String path,
       int window) {
+    jobs = TestServices.admission(source);
+    config = new Config(prompt, "[]", modelId, java.util.Map.of(
+        "contextWindowTokens", window, "apiPath", path, "maxOutputTokens", output));
     services =
         AgentConfiguration.create(
             source,
-            TestServices.content(source),
             TestServices.transactions(source),
             PageCursor.configured(),
             model,
             clock,
-            processId,
-            prompt,
-            modelId,
-            output,
+            UUID.randomUUID(),
             key,
-            path,
-            window,
-            true,
             true);
+    services.replyJobs().conversationRuntime((job, context, tools) -> new com.mojie.agent.service.port.ConversationRuntime.Plan(
+        new com.mojie.agent.service.loop.LoopInput(context,job.instruction(),job.systemPrompt(),job.modelId(),
+            job.maxOutputTokens(),job.deadline()),
+        com.mojie.agent.service.loop.LoopLimits.defaults().withContextWindowTokens(job.contextWindowTokens()), tools));
   }
 
   public void start() {
@@ -71,31 +72,19 @@ public final class RuntimeFixture implements AutoCloseable {
   }
 
   public Receipt submit(Request request) {
-    return services.runs().submit(request);
+    var existing = jobs.findExisting(request);
+    return existing.orElseGet(() -> jobs.create(request, config));
   }
 
-  public CancelResult cancel(String project, String run) {
-    return services.runs().cancelProjectRun(project, run);
-  }
-
-  public int occupiedCapacity() {
-    return services.executor().occupiedCapacity();
+  public CancelResult cancel(String project, String job) {
+    return services.replyJobs().cancelProjectReplyJob(project, job);
   }
 
   public int runningThreads() {
     return services.executor().runningThreads();
   }
 
-  public UUID processInstanceId() {
-    return processId;
-  }
-
-  public boolean healthy() {
-    return services.executor().healthy();
-  }
-
   public void close() {
-    services.sweeper().close();
     services.executor().close();
   }
 }

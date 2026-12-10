@@ -6,7 +6,7 @@ import java.util.*;
 public interface ProposalRepository {
   int insertCreate(
       String id,
-      String runId,
+      String replyJobId,
       String projectId,
       String targetType,
       String type,
@@ -32,7 +32,7 @@ public interface ProposalRepository {
 
   int insert(
       String id,
-      String runId,
+      String replyJobId,
       String projectId,
       String targetChapterId,
       int baseVersion,
@@ -42,7 +42,7 @@ public interface ProposalRepository {
 
   int insertSetting(
       String id,
-      String runId,
+      String replyJobId,
       String projectId,
       String targetSettingId,
       int baseVersion,

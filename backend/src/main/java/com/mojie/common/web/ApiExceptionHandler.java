@@ -34,7 +34,6 @@ public final class ApiExceptionHandler {
               "VERSION_CONFLICT",
               "IDEMPOTENCY_CONFLICT",
               "PROPOSAL_STATE_CONFLICT",
-              "RUN_CAPACITY_EXCEEDED",
               "CONVERSATION_VERSION_CONFLICT",
               "SKILL_VERSION_CONFLICT",
               "SKILL_UNAVAILABLE" ->

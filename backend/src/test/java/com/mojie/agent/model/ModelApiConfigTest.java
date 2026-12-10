@@ -32,7 +32,7 @@ class ModelApiConfigTest {
         }
     }
 
-    @Test void invalidPathAndBaseUrlFailBeforeAnyRun() {
+    @Test void invalidPathAndBaseUrlFailBeforeAnyReplyJob() {
         IllegalArgumentException path = assertThrows(IllegalArgumentException.class,
                 () -> ModelApiConfig.from(Map.of("MOJIE_MODEL_API_PATH", "/v1/responses")));
         assertTrue(path.getMessage().contains("/v1/responses"));

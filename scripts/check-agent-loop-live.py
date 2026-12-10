@@ -2,7 +2,7 @@
 """Run the five PRD live-model cases through an already started, isolated Java API.
 
 Only Python's standard library is needed. Creates new test projects, applies one
-test proposal twice, and keeps all fixtures and failed runs for investigation.
+test proposal twice, and keeps all fixtures and failed reply jobs for investigation.
 Model credentials stay in the Java process; this script never reads them.
 """
 
@@ -104,36 +104,38 @@ class Audit:
             self.api(f"/projects/{project['id']}/settings", "POST", dict(type=kind, title=title, content=content))
         target = chapters[-1]
         entry["targetChapterId"] = target["id"]
-        receipt = self.api("/agent/runs", "POST", dict(projectId=project["id"], targetChapterId=target["id"],
-                           expectedVersion=target["version"], instruction=fixture["instruction"], clientRequestId=str(uuid.uuid4())))
-        run_id = receipt["runId"]
-        entry["runId"] = run_id
+        conversation = self.api(f"/projects/{project['id']}/conversations", "POST")
+        receipt = self.api(f"/conversations/{conversation['id']}/messages", "POST",
+                           dict(content=target["title"] + "：" + fixture["instruction"],
+                                expectedConversationSeq=0, clientRequestId=str(uuid.uuid4())))
+        reply_job_id = receipt["replyJobId"]
+        entry["replyJobId"] = reply_job_id
         self.save()
         started = time.monotonic()
         while True:
-            run = self.api("/agent/runs/" + run_id)
-            if run["status"] in {"SUCCEEDED", "FAILED", "CANCELLED"}:
+            job = self.api("/conversation-reply-jobs/" + reply_job_id)
+            if job["status"] in {"SUCCEEDED", "FAILED", "CANCELLED"}:
                 break
             if time.monotonic() - started > 250:
-                raise RuntimeError("Observation limit exceeded; inspect the recorded runId before retrying")
+                raise RuntimeError("Observation limit exceeded; inspect the recorded replyJobId before retrying")
             time.sleep(1)
-        entry.update(elapsedSeconds=round(time.monotonic() - started, 1), run=run)
+        entry.update(elapsedSeconds=round(time.monotonic() - started, 1), job=job)
         self.save()
         current = self.api("/chapters/" + target["id"])
-        checks = dict(succeeded=run["status"] == "SUCCEEDED",
+        checks = dict(succeeded=job["status"] == "SUCCEEDED",
                       chapterUnchangedBeforeAdoption=current["content"] == fixture["target"] and current["version"] == target["version"],
                       targetFullReadProvided=any(s["kind"] == "FULL_CHAPTER" and s.get("chapterId") == target["id"]
-                                                and s["providedToModel"] for s in run["sources"]),
-                      expectedProposalPresence=bool(run.get("proposalId")) == ("expected" in fixture))
-        trace = self.api("/agent/runs/" + run_id + "/trace")
+                                                and s["providedToModel"] for s in job["sources"]),
+                      expectedProposalPresence=bool(job.get("proposalId")) == ("expected" in fixture))
+        trace = self.api("/conversation-reply-jobs/" + reply_job_id + "/trace")
         entry["modelId"] = trace.get("modelId")
         entry["modelConfig"] = trace.get("modelConfig")
         checks["expectedPersistedModel"] = trace.get("modelId") == self.report["expectedModel"]
         entry["modelCalls"] = [{k: call.get(k) for k in
                                ["callIndex", "status", "finishReason", "rawFinishReason", "usage", "errorCode", "errorDetail"]}
                               for call in trace["modelCalls"]]
-        if run.get("proposalId"):
-            proposal = self.api("/edit-proposals/" + run["proposalId"])
+        if job.get("proposalId"):
+            proposal = self.api("/edit-proposals/" + job["proposalId"])
             entry["proposal"] = proposal
             entry["proposalCodePoints"] = len(proposal["proposedContent"])
             checks["proposalPending"] = proposal["status"] == "PENDING"
@@ -148,18 +150,18 @@ class Audit:
                          and latest["version"] == target["version"] + 1
                          and latest["content"] == proposal["proposedContent"]
                          and sum(r["source"] == "AGENT" for r in history) == 1)
-        with urllib.request.urlopen(urllib.request.Request(self.base + "/agent/runs/" + run_id + "/events",
+        with urllib.request.urlopen(urllib.request.Request(self.base + "/conversation-reply-jobs/" + reply_job_id + "/events",
                                      headers={**self.headers, "Last-Event-ID": "2"}), timeout=15) as response:
             events = [json.loads(line[5:]) for line in response.read().decode().splitlines() if line.startswith("data:")]
         entry["sseReplay"] = dict(count=len(events), lastType=events[-1]["type"] if events else None)
         checks["sseContinuousToTerminal"] = bool(events) and all(e["seq"] == 3 + i for i, e in enumerate(events)) \
-            and events[-1]["type"] == "run." + run["status"].lower()
+            and events[-1]["type"] == "reply_job." + job["status"].lower()
         entry["checks"] = checks
         entry["passed"] = all(checks.values())
         self.save()
-        print(json.dumps(dict(caseId=fixture["id"], runId=run_id, status=run["status"], passed=entry["passed"],
-                              elapsedSeconds=entry["elapsedSeconds"], modelCalls=run["modelCallCount"],
-                              toolCalls=run["toolCallCount"], errorCode=run.get("errorCode"), checks=checks), ensure_ascii=False), flush=True)
+        print(json.dumps(dict(caseId=fixture["id"], replyJobId=reply_job_id, status=job["status"], passed=entry["passed"],
+                              elapsedSeconds=entry["elapsedSeconds"], modelCalls=job["modelCallCount"],
+                              toolCalls=job["toolCallCount"], errorCode=job.get("errorCode"), checks=checks), ensure_ascii=False), flush=True)
 
 
 def main():

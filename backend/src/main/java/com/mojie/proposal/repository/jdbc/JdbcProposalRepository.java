@@ -21,7 +21,7 @@ public final class JdbcProposalRepository implements ProposalRepository {
             SELECT p.id, p.project_id, p.target_chapter_id, p.base_version, p.proposed_content,
                    p.status, p.applied_version, p.base_content, p.review_decisions,
                    p.target_type, p.target_setting_id, p.base_type, p.base_title, p.proposed_type, p.proposed_title, p.operation, p.created_chapter_id, p.created_setting_id
-              FROM tb_edit_proposal p JOIN tb_agent_run r ON r.id = p.run_id
+              FROM tb_edit_proposal p JOIN tb_conversation_reply_job r ON r.id = p.reply_job_id
              WHERE p.id = ?::uuid AND r.status = 'SUCCEEDED' FOR UPDATE OF p
             """,
             id);
@@ -52,7 +52,7 @@ public final class JdbcProposalRepository implements ProposalRepository {
   public String projectId(String id) {
     Map<String, Object> p =
         db.first(
-            "SELECT p.project_id FROM tb_edit_proposal p JOIN tb_agent_run r ON r.id = p.run_id"
+            "SELECT p.project_id FROM tb_edit_proposal p JOIN tb_conversation_reply_job r ON r.id = p.reply_job_id"
                 + " WHERE p.id = ?::uuid AND r.status = 'SUCCEEDED'",
             id);
     return p == null ? null : p.get("projectId").toString();
@@ -63,7 +63,7 @@ public final class JdbcProposalRepository implements ProposalRepository {
     Map<String, Object> p =
         db.first(
             "SELECT p.base_content, p.proposed_content, p.status, p.review_decisions FROM"
-                + " tb_edit_proposal p JOIN tb_agent_run r ON r.id = p.run_id WHERE p.id = ?::uuid"
+                + " tb_edit_proposal p JOIN tb_conversation_reply_job r ON r.id = p.reply_job_id WHERE p.id = ?::uuid"
                 + " AND p.target_chapter_id = ?::uuid AND r.status = 'SUCCEEDED'"
                 + " FOR UPDATE OF p",
             id,
@@ -110,11 +110,11 @@ public final class JdbcProposalRepository implements ProposalRepository {
     return db.firstRecord(
         ProposalDetail.class,
         """
-        SELECT p.id, p.run_id, p.project_id, p.target_chapter_id, p.base_version,
+        SELECT p.id, p.reply_job_id, p.project_id, p.target_chapter_id, p.base_version,
                p.base_content, p.proposed_content, p.reason, p.status, p.applied_version,
                p.created_at, p.updated_at, p.review_decisions,
                p.target_type, p.target_setting_id, p.base_type, p.base_title, p.proposed_type, p.proposed_title, p.operation, p.created_chapter_id, p.created_setting_id
-          FROM tb_edit_proposal p JOIN tb_agent_run r ON r.id = p.run_id
+          FROM tb_edit_proposal p JOIN tb_conversation_reply_job r ON r.id = p.reply_job_id
          WHERE p.id = ?::uuid
         """,
         id);
@@ -123,7 +123,7 @@ public final class JdbcProposalRepository implements ProposalRepository {
   @Override
   public int insertCreate(
       String id,
-      String runId,
+      String replyJobId,
       String projectId,
       String targetType,
       String type,
@@ -132,19 +132,19 @@ public final class JdbcProposalRepository implements ProposalRepository {
       String reason) {
     return db.update(
         """
-        INSERT INTO tb_edit_proposal(id,run_id,project_id,target_type,operation,base_version,
+        INSERT INTO tb_edit_proposal(id,reply_job_id,project_id,target_type,operation,base_version,
             base_content,proposed_type,proposed_title,proposed_content,reason,status,proposal_index)
-        VALUES (?::uuid,?::uuid,?::uuid,?,'CREATE',0,'',?,?,?,?,'PENDING',(SELECT count(*)+1 FROM tb_edit_proposal WHERE run_id=?::uuid))
+        VALUES (?::uuid,?::uuid,?::uuid,?,'CREATE',0,'',?,?,?,?,'PENDING',(SELECT count(*)+1 FROM tb_edit_proposal WHERE reply_job_id=?::uuid))
         """,
         id,
-        runId,
+        replyJobId,
         projectId,
         targetType,
         type,
         title,
         content,
         reason,
-        runId);
+        replyJobId);
   }
 
   @Override
@@ -167,7 +167,7 @@ public final class JdbcProposalRepository implements ProposalRepository {
   @Override
   public int insert(
       String id,
-      String runId,
+      String replyJobId,
       String projectId,
       String targetChapterId,
       int baseVersion,
@@ -175,25 +175,25 @@ public final class JdbcProposalRepository implements ProposalRepository {
       String proposedContent,
       String reason) {
     return db.update(
-        "INSERT INTO tb_edit_proposal(id, run_id, project_id, target_chapter_id, base_version,"
+        "INSERT INTO tb_edit_proposal(id, reply_job_id, project_id, target_chapter_id, base_version,"
             + " base_content, proposed_content, reason, status, proposal_index) VALUES (?::uuid,"
             + " ?::uuid, ?::uuid, ?::uuid, ?, ?, ?, ?, 'PENDING', (SELECT count(*)+1 FROM"
-            + " tb_edit_proposal WHERE run_id=?::uuid))",
+            + " tb_edit_proposal WHERE reply_job_id=?::uuid))",
         id,
-        runId,
+        replyJobId,
         projectId,
         targetChapterId,
         baseVersion,
         baseContent,
         proposedContent,
         reason,
-        runId);
+        replyJobId);
   }
 
   @Override
   public int insertSetting(
       String id,
-      String runId,
+      String replyJobId,
       String projectId,
       String targetSettingId,
       int baseVersion,
@@ -205,13 +205,13 @@ public final class JdbcProposalRepository implements ProposalRepository {
       String proposedContent,
       String reason) {
     return db.update(
-        "INSERT INTO tb_edit_proposal(id, run_id, project_id, target_type, target_setting_id,"
+        "INSERT INTO tb_edit_proposal(id, reply_job_id, project_id, target_type, target_setting_id,"
             + " base_version, base_type, base_title, base_content, proposed_type, proposed_title,"
             + " proposed_content, reason, status, proposal_index) VALUES (?::uuid, ?::uuid,"
             + " ?::uuid, 'SETTING', ?::uuid, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', (SELECT count(*)+1"
-            + " FROM tb_edit_proposal WHERE run_id=?::uuid))",
+            + " FROM tb_edit_proposal WHERE reply_job_id=?::uuid))",
         id,
-        runId,
+        replyJobId,
         projectId,
         targetSettingId,
         baseVersion,
@@ -222,6 +222,6 @@ public final class JdbcProposalRepository implements ProposalRepository {
         proposedTitle,
         proposedContent,
         reason,
-        runId);
+        replyJobId);
   }
 }

@@ -48,31 +48,31 @@ public interface ToolContentReader {
 
   /** Captured in one consistent read, then durably saved by the repository before returning. */
   ChapterView captureChapterView(
-      String runId,
+      String replyJobId,
       String projectId,
       String targetId,
       long baseVersion,
       Map<String, ToolContext.Chapter> alreadyRead);
 
   default ChapterView captureChapterView(
-      String runId,
+      String replyJobId,
       String projectId,
       String targetId,
       long baseVersion,
       Map<String, ToolContext.Chapter> alreadyRead,
       long timeoutMillis) {
-    return captureChapterView(runId, projectId, targetId, baseVersion, alreadyRead);
+    return captureChapterView(replyJobId, projectId, targetId, baseVersion, alreadyRead);
   }
 
   default ChapterView captureChapterView(
-      String runId,
+      String replyJobId,
       String projectId,
       String targetId,
       long baseVersion,
       Map<String, ToolContext.Chapter> alreadyRead,
       long timeoutMillis,
       ToolContext context) {
-    return captureChapterView(runId, projectId, targetId, baseVersion, alreadyRead, timeoutMillis);
+    return captureChapterView(replyJobId, projectId, targetId, baseVersion, alreadyRead, timeoutMillis);
   }
 
   List<Setting> settings(String projectId);

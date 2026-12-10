@@ -2,7 +2,7 @@ package com.mojie.content;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.mojie.agent.model.RunAdmission.*;
+import com.mojie.support.ReplyJobFixture.*;
 import com.mojie.common.error.BusinessException;
 import com.mojie.common.repository.jdbc.JdbcAccess;
 import com.mojie.proposal.model.ProposalReview.*;
@@ -99,7 +99,7 @@ class ChapterReviewConcurrencyIT {
 
   private static String proposal(
       DataSource source, String project, String chapter, String proposed) {
-    var admission = TestServices.admission(source, Clock.systemUTC(), UUID.randomUUID());
+    var admission = TestServices.admission(source);
     var receipt =
         admission.create(
             new Request(project, chapter, 2L, "审核", UUID.randomUUID().toString()),
@@ -110,24 +110,23 @@ class ChapterReviewConcurrencyIT {
         .required(
             () -> {
               db.update(
-                  "UPDATE tb_agent_run SET status = 'SUCCEEDED', finished_at = now() WHERE id ="
+                  "UPDATE tb_conversation_reply_job SET status = 'SUCCEEDED', finished_at = now() WHERE id ="
                       + " ?::uuid",
-                  receipt.runId());
+                  receipt.replyJobId());
               db.update(
-                  "UPDATE tb_project SET active_run_id = NULL WHERE id = ?::uuid AND active_run_id"
+                  "UPDATE tb_project SET active_reply_job_id = NULL WHERE id = ?::uuid AND active_reply_job_id"
                       + " = ?::uuid",
                   project,
-                  receipt.runId());
+                  receipt.replyJobId());
               db.update(
                   """
-INSERT INTO tb_edit_proposal(id, run_id, project_id, target_chapter_id, base_version,
+INSERT INTO tb_edit_proposal(id, reply_job_id, project_id, target_chapter_id, base_version,
         base_content, proposed_content, reason, status)
-SELECT ?::uuid, id, project_id, target_chapter_id, base_version, base_content, ?, '审核', 'PENDING'
-FROM tb_agent_run WHERE id = ?::uuid
+SELECT ?::uuid, ?::uuid, project_id, id, version, content, ?, '审核', 'PENDING'
+FROM tb_chapter WHERE id = ?::uuid
 """,
                   proposal,
-                  proposed,
-                  receipt.runId());
+                  receipt.replyJobId(), proposed, chapter);
               return null;
             });
     return proposal;

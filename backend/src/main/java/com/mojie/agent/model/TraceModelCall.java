@@ -6,6 +6,7 @@ import java.util.*;
 
 public record TraceModelCall(
     String id,
+    String attemptId,
     int callIndex,
     List<Long> inputMessageSeqs,
     String status,
@@ -21,6 +22,7 @@ public record TraceModelCall(
   public Map<String, Object> fields() {
     Map<String, Object> fields = new LinkedHashMap<>();
     fields.put("id", id);
+    fields.put("attemptId", attemptId);
     fields.put("callIndex", callIndex);
     fields.put("inputMessageSeqs", inputMessageSeqs);
     fields.put("status", status);

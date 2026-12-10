@@ -230,7 +230,7 @@ class DockerDriver:
             status = http_json(current['port'], '/api/v1/system/maintenance')['data']
             if status.get('active') is not True or type(status.get('activeWrites')) is not int:
                 raise RuntimeError('Old backend does not acknowledge the shared maintenance marker')
-            active = int(self.sql(current, "SELECT (SELECT count(*) FROM tb_agent_run WHERE status IN ('QUEUED','RUNNING')) + (SELECT count(*) FROM tb_skill_upload WHERE status IN ('UPLOADING','VALIDATING')) + (SELECT count(*) FROM tb_skill_execution WHERE status='STARTED')"))
+            active = int(self.sql(current, "SELECT (SELECT count(*) FROM tb_conversation_reply_job WHERE status IN ('QUEUED','RUNNING','RETRY_WAIT')) + (SELECT count(*) FROM tb_skill_upload WHERE status IN ('UPLOADING','VALIDATING')) + (SELECT count(*) FROM tb_skill_execution WHERE status='STARTED') + (SELECT count(*) FROM tb_conversation_title_job WHERE status IN ('QUEUED','RUNNING'))"))
             if active == 0 and status['activeWrites'] == 0:
                 return
             if time.monotonic() >= deadline:
@@ -258,7 +258,8 @@ class DockerDriver:
             'settings': 'SELECT id,project_id,title,content FROM tb_setting ORDER BY id',
             'conversations': 'SELECT id,project_id,title,last_seq FROM tb_conversation ORDER BY id',
             'messages': 'SELECT id,conversation_id,seq,role,content FROM tb_conversation_message ORDER BY id',
-            'snapshots': 'SELECT id,run_id,hash FROM tb_agent_input_snapshot ORDER BY id',
+            # Stable export names for the first two snapshot columns on both sides of V20.
+            'snapshots': 'SELECT id,reply_job_id,hash FROM tb_agent_input_snapshot AS s(id,reply_job_id) ORDER BY id',
         }
         return {name: self.sql(record, f"SELECT count(*) || ':' || encode(sha256(convert_to(COALESCE(string_agg(row_to_json(t)::text, E'\\n' ORDER BY t.id), ''), 'UTF8')), 'hex') FROM ({query}) t") for name, query in selections.items()}
 

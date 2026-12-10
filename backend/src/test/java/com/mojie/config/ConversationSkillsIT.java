@@ -66,19 +66,12 @@ class ConversationSkillsIT {
       var agent =
           AgentConfiguration.create(
               source,
-              content,
               tx,
               PageCursor.configured(),
               gateway,
               Clock.systemUTC(),
               process,
-              "legacy",
-              "test-model",
-              16000,
               "test-cursor-key-123456".getBytes(),
-              ModelApiConfig.MESSAGES,
-              1000000,
-              true,
               true);
       agent.startup().start();
       try {
@@ -103,7 +96,6 @@ class ConversationSkillsIT {
                     new ModelApiConfig(
                         ModelApiConfig.MESSAGES, "http://127.0.0.1", "test", "test-model"),
                     gateway,
-                    process,
                     () -> {
                       if (metadata.get() == null)
                         throw new BusinessException(
@@ -129,11 +121,11 @@ class ConversationSkillsIT {
         skills.patch(skill.id(), skill.version(), true, null, false);
         Send first =
             new Send(
-                "记住林舟怕火", UUID.randomUUID().toString(), 0L, "ASSISTANT", null, null, List.of());
+                "记住林舟怕火", UUID.randomUUID().toString(), 0L, List.of());
         Receipt receipt = service.send(a.id(), first);
-        await(agent, receipt.runId());
+        await(agent, receipt.replyJobId());
         metadata.set(null);
-        assertEquals(receipt.runId(), service.send(a.id(), first).runId());
+        assertEquals(receipt.replyJobId(), service.send(a.id(), first).replyJobId());
         assertEquals(
             "MODEL_METADATA_UNAVAILABLE",
             assertThrows(
@@ -145,9 +137,6 @@ class ConversationSkillsIT {
                                 "继续",
                                 UUID.randomUUID().toString(),
                                 2L,
-                                "ASSISTANT",
-                                null,
-                                null,
                                 List.of())))
                 .code());
         metadata.set(Map.of("contextWindowTokens", 900000, "contextWindowSource", "refreshed"));
@@ -163,9 +152,6 @@ class ConversationSkillsIT {
                                 "旧序号",
                                 UUID.randomUUID().toString(),
                                 0L,
-                                "ASSISTANT",
-                                null,
-                                null,
                                 List.of())))
                 .code());
         Receipt second =
@@ -175,11 +161,8 @@ class ConversationSkillsIT {
                     "他为什么避开火？",
                     UUID.randomUUID().toString(),
                     2L,
-                    "ASSISTANT",
-                    null,
-                    null,
                     List.of()));
-        await(agent, second.runId());
+        await(agent, second.replyJobId());
         var snapshotDb = new JdbcAccess(source);
         assertEquals(
             1000000,
@@ -187,8 +170,8 @@ class ConversationSkillsIT {
                     snapshotDb
                         .first(
                             "SELECT (config_snapshot->>'contextWindowTokens')::int AS tokens FROM"
-                                + " tb_agent_run WHERE id=?::uuid",
-                            receipt.runId())
+                                + " tb_conversation_reply_job WHERE id=?::uuid",
+                            receipt.replyJobId())
                         .get("tokens"))
                 .intValue());
         assertEquals(
@@ -197,8 +180,8 @@ class ConversationSkillsIT {
                     snapshotDb
                         .first(
                             "SELECT (config_snapshot->>'contextWindowTokens')::int AS tokens FROM"
-                                + " tb_agent_run WHERE id=?::uuid",
-                            second.runId())
+                                + " tb_conversation_reply_job WHERE id=?::uuid",
+                            second.replyJobId())
                         .get("tokens"))
                 .intValue());
         assertTrue(requests.get(1).messages().toString().contains("记住林舟怕火"));
@@ -207,17 +190,17 @@ class ConversationSkillsIT {
             service.send(
                 b.id(),
                 new Send(
-                    "讨论大纲", UUID.randomUUID().toString(), 0L, "ASSISTANT", null, null, List.of()));
-        await(agent, independent.runId());
+                    "讨论大纲", UUID.randomUUID().toString(), 0L, List.of()));
+        await(agent, independent.replyJobId());
         assertFalse(requests.get(2).messages().toString().contains("林舟怕火"));
         Receipt third =
             service.send(
                 a.id(),
                 new Send(
-                    "请检查人物", UUID.randomUUID().toString(), 4L, "ASSISTANT", null, null, List.of()));
-        await(agent, third.runId());
-        assertEquals("SUCCEEDED", agent.query().detail(third.runId()).get("status"));
-        var loaded = skills.runSkills(third.runId()).getFirst();
+                    "请检查人物", UUID.randomUUID().toString(), 4L, List.of()));
+        await(agent, third.replyJobId());
+        assertEquals("SUCCEEDED", agent.query().detail(third.replyJobId()).get("status"));
+        var loaded = skills.replyJobSkills(third.replyJobId()).getFirst();
         assertTrue(loaded.loaded());
         assertTrue(loaded.providedToModel());
         assertEquals(upload.versionId(), loaded.versionId());
@@ -242,7 +225,7 @@ class ConversationSkillsIT {
             0,
             ((Number)
                     db.first(
-                            "SELECT count(*) AS n FROM tb_conversation WHERE active_run_id IS NOT"
+                            "SELECT count(*) AS n FROM tb_conversation WHERE active_reply_job_id IS NOT"
                                 + " NULL")
                         .get("n"))
                 .intValue());
@@ -262,13 +245,10 @@ class ConversationSkillsIT {
                     "使用 $character-check 检查",
                     UUID.randomUUID().toString(),
                     6L,
-                    "ASSISTANT",
-                    null,
-                    null,
                     List.of(new SkillMention(skill.id(), "character-check"))));
-        await(agent, mentioned.runId());
-        assertEquals("SUCCEEDED", agent.query().detail(mentioned.runId()).get("status"));
-        var explicit = skills.runSkills(mentioned.runId()).getFirst();
+        await(agent, mentioned.replyJobId());
+        assertEquals("SUCCEEDED", agent.query().detail(mentioned.replyJobId()).get("status"));
+        var explicit = skills.replyJobSkills(mentioned.replyJobId()).getFirst();
         assertEquals("EXPLICIT", explicit.source());
         assertEquals(update.versionId(), explicit.versionId());
         assertTrue(explicit.loaded());
@@ -296,10 +276,10 @@ class ConversationSkillsIT {
             service.send(
                 a.id(),
                 new Send(
-                    "继续", UUID.randomUUID().toString(), 8L, "ASSISTANT", null, null, List.of()));
-        await(agent, continued.runId());
+                    "继续", UUID.randomUUID().toString(), 8L, List.of()));
+        await(agent, continued.replyJobId());
         assertEquals(10, service.get(a.id()).lastSeq());
-        var discoverable = skills.runSkills(continued.runId()).getFirst();
+        var discoverable = skills.replyJobSkills(continued.replyJobId()).getFirst();
         assertEquals("DISCOVERABLE", discoverable.source());
         assertFalse(discoverable.loaded());
         assertEquals(update.versionId(), discoverable.versionId());
@@ -314,9 +294,6 @@ class ConversationSkillsIT {
                                 "使用 $unknown-skill",
                                 UUID.randomUUID().toString(),
                                 10L,
-                                "ASSISTANT",
-                                null,
-                                null,
                                 List.of())))
                 .code());
         var renamed =
@@ -334,15 +311,12 @@ class ConversationSkillsIT {
                     "使用 $character-check 检查",
                     UUID.randomUUID().toString(),
                     10L,
-                    "ASSISTANT",
-                    null,
-                    null,
                     List.of(new SkillMention(skill.id(), "character-check"))));
-        awaitTerminal(agent, skipped.runId());
-        assertEquals("FAILED", agent.query().detail(skipped.runId()).get("status"));
+        awaitTerminal(agent, skipped.replyJobId());
+        assertEquals("FAILED", agent.query().detail(skipped.replyJobId()).get("status"));
         assertEquals(
-            "SKILL_GUIDANCE_REQUIRED", agent.query().detail(skipped.runId()).get("errorCode"));
-        assertFalse(skills.runSkills(skipped.runId()).getFirst().loaded());
+            "SKILL_GUIDANCE_REQUIRED", agent.query().detail(skipped.replyJobId()).get("errorCode"));
+        assertFalse(skills.replyJobSkills(skipped.replyJobId()).getFirst().loaded());
         var newer =
             skills.importPackage(
                 skill.id(),
@@ -352,10 +326,10 @@ class ConversationSkillsIT {
                         .getBytes(StandardCharsets.UTF_8)));
         skipGuidance.set(false);
         var retried = service.retry(a.id(), skipped.messageId(), UUID.randomUUID().toString());
-        await(agent, retried.runId());
-        assertEquals("SUCCEEDED", agent.query().detail(retried.runId()).get("status"));
-        assertEquals(renamed.versionId(), skills.runSkills(retried.runId()).getFirst().versionId());
-        assertTrue(skills.runSkills(retried.runId()).getFirst().providedToModel());
+        await(agent, retried.replyJobId());
+        assertEquals("SUCCEEDED", agent.query().detail(retried.replyJobId()).get("status"));
+        assertEquals(renamed.versionId(), skills.replyJobSkills(retried.replyJobId()).getFirst().versionId());
+        assertTrue(skills.replyJobSkills(retried.replyJobId()).getFirst().providedToModel());
         assertEquals(12, service.get(a.id()).lastSeq());
         var typed =
             service.send(
@@ -364,16 +338,12 @@ class ConversationSkillsIT {
                     "使用 $character-renamed 检查",
                     UUID.randomUUID().toString(),
                     12L,
-                    "ASSISTANT",
-                    null,
-                    null,
                     List.of()));
-        await(agent, typed.runId());
-        assertEquals("SUCCEEDED", agent.query().detail(typed.runId()).get("status"));
-        assertEquals("EXPLICIT", skills.runSkills(typed.runId()).getFirst().source());
-        assertEquals(newer.versionId(), skills.runSkills(typed.runId()).getFirst().versionId());
+        await(agent, typed.replyJobId());
+        assertEquals("SUCCEEDED", agent.query().detail(typed.replyJobId()).get("status"));
+        assertEquals("EXPLICIT", skills.replyJobSkills(typed.replyJobId()).getFirst().source());
+        assertEquals(newer.versionId(), skills.replyJobSkills(typed.replyJobId()).getFirst().versionId());
       } finally {
-        agent.sweeper().close();
         agent.executor().close();
       }
     }
@@ -460,19 +430,12 @@ class ConversationSkillsIT {
       var agent =
           AgentConfiguration.create(
               source,
-              content,
               tx,
               PageCursor.configured(),
               gateway,
               Clock.systemUTC(),
               process,
-              "legacy",
-              "test-model",
-              16000,
               "test-cursor-key-123456".getBytes(),
-              ModelApiConfig.MESSAGES,
-              1000000,
-              true,
               true);
       agent.startup().start();
       try {
@@ -494,7 +457,6 @@ class ConversationSkillsIT {
                     new ModelApiConfig(
                         ModelApiConfig.MESSAGES, "http://127.0.0.1", "test", "test-model"),
                     gateway,
-                    process,
                     () -> Map.of("contextWindowTokens", 1000000));
         String project = (String) content.projects().createProject("压缩测试").get("id");
         var a = service.create(project);
@@ -506,11 +468,8 @@ class ConversationSkillsIT {
                       "继续 " + n,
                       UUID.randomUUID().toString(),
                       (long) n * 2,
-                      "ASSISTANT",
-                      null,
-                      null,
                       List.of()));
-          await(agent, r.runId());
+          await(agent, r.replyJobId());
         }
         var db = new JdbcAccess(source);
         assertTrue(
@@ -541,24 +500,21 @@ class ConversationSkillsIT {
                       "继续 " + n,
                       UUID.randomUUID().toString(),
                       (long) n * 2,
-                      "ASSISTANT",
-                      null,
-                      null,
                       List.of()));
-          await(agent, r.runId());
+          await(agent, r.replyJobId());
         }
         fail.set(true);
         var failed =
             service.send(
                 b.id(),
                 new Send(
-                    "触发失败", UUID.randomUUID().toString(), 6L, "ASSISTANT", null, null, List.of()));
+                    "触发失败", UUID.randomUUID().toString(), 6L, List.of()));
         long end = System.nanoTime() + 10_000_000_000L;
         while (System.nanoTime() < end
             && Set.of("QUEUED", "RUNNING")
-                .contains(agent.query().detail(failed.runId()).get("status"))) Thread.sleep(20);
+                .contains(agent.query().detail(failed.replyJobId()).get("status"))) Thread.sleep(20);
         assertEquals(
-            "CONTEXT_COMPACTION_FAILED", agent.query().detail(failed.runId()).get("errorCode"));
+            "CONTEXT_COMPACTION_FAILED", agent.query().detail(failed.replyJobId()).get("errorCode"));
         assertEquals(
             7,
             ((Number)
@@ -569,28 +525,27 @@ class ConversationSkillsIT {
                         .get("n"))
                 .intValue());
       } finally {
-        agent.sweeper().close();
         agent.executor().close();
       }
     }
   }
 
-  private static void await(AgentConfiguration.Services agent, String run) throws Exception {
-    awaitTerminal(agent, run);
-    var snapshot = agent.query().detail(run);
+  private static void await(AgentConfiguration.Services agent, String job) throws Exception {
+    awaitTerminal(agent, job);
+    var snapshot = agent.query().detail(job);
     assertEquals("SUCCEEDED", snapshot.get("status"), snapshot.toString());
   }
 
-  private static void awaitTerminal(AgentConfiguration.Services agent, String run)
+  private static void awaitTerminal(AgentConfiguration.Services agent, String job)
       throws Exception {
     long end = System.nanoTime() + 10_000_000_000L;
     while (System.nanoTime() < end) {
-      var snapshot = agent.query().detail(run);
+      var snapshot = agent.query().detail(job);
       if (Set.of("SUCCEEDED", "FAILED", "CANCELLED").contains(snapshot.get("status"))) {
         return;
       }
       Thread.sleep(20);
     }
-    fail("Run did not finish");
+    fail("Reply job did not finish");
   }
 }

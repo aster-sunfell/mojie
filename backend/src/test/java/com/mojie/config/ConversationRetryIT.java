@@ -55,19 +55,12 @@ class ConversationRetryIT {
       var agent =
           AgentConfiguration.create(
               source,
-              content,
               tx,
               PageCursor.configured(),
               gateway,
               Clock.systemUTC(),
               process,
-              "legacy",
-              "test-model",
-              16000,
               "test-cursor-key-123456".getBytes(),
-              ModelApiConfig.MESSAGES,
-              1000000,
-              true,
               true);
       agent.startup().start();
       try {
@@ -88,45 +81,43 @@ class ConversationRetryIT {
                     skills,
                     new ModelApiConfig(
                         ModelApiConfig.MESSAGES, "http://127.0.0.1", "test", "test-model"),
-                    gateway, process, () -> Map.of("contextWindowTokens", 1000000));
+                    gateway, () -> Map.of("contextWindowTokens", 1000000));
         String project = (String) content.projects().createProject("失败协议测试").get("id");
         var conversation = service.create(project);
         var first =
             service.send(
                 conversation.id(),
-                new Send("原始输入", UUID.randomUUID().toString(), 0L, "ASSISTANT", null, null, List.of()));
-        terminal(agent, first.runId());
-        assertEquals("FAILED", agent.query().detail(first.runId()).get("status"));
-        var activities = tree(encode(agent.query().detail(first.runId()).get("activities")));
+                new Send("原始输入", UUID.randomUUID().toString(), 0L, List.of()));
+        terminal(agent, first.replyJobId());
+        assertEquals("FAILED", agent.query().detail(first.replyJobId()).get("status"));
+        var activities = tree(encode(agent.query().detail(first.replyJobId()).get("activities")));
         assertEquals(1, activities.size());
         assertEquals(1, activities.get(0).path("modelCallIndex").asInt());
         assertEquals("中间计划不能冒充回答\n\n接下来查阅相关资料。", activities.get(0).path("text").asText());
         assertFalse(activities.toString().contains("private reasoning"));
-        assertEquals(activities, tree(encode(agent.query().detail(first.runId()).get("activities"))));
+        assertEquals(activities, tree(encode(agent.query().detail(first.replyJobId()).get("activities"))));
         assertEquals(1, service.get(conversation.id()).lastSeq());
         var db = new JdbcAccess(source);
-        var publicQuery = new com.mojie.agent.service.RunQueryService(
-            new com.mojie.agent.repository.jdbc.JdbcRunReadRepository(source), tx, PageCursor.configured(), false);
-        assertEquals(activities, tree(encode(publicQuery.detail(first.runId()).get("activities"))));
-        db.update("UPDATE tb_agent_model_call SET phase='COMPACTION' WHERE run_id=?::uuid", first.runId());
-        assertEquals(List.of(), publicQuery.detail(first.runId()).get("activities"));
-        db.update("UPDATE tb_agent_model_call SET phase='TASK' WHERE run_id=?::uuid", first.runId());
-        // Old runs may retain the retired mode flag; retry uses the current unified behavior.
-        db.update("UPDATE tb_agent_run SET analysis_only=true WHERE id=?::uuid", first.runId());
+        var publicQuery = new com.mojie.agent.service.ReplyJobQueryService(
+            new com.mojie.agent.repository.jdbc.JdbcReplyJobReadRepository(source), tx, PageCursor.configured(), false);
+        assertEquals(activities, tree(encode(publicQuery.detail(first.replyJobId()).get("activities"))));
+        db.update("UPDATE tb_agent_model_call SET phase='COMPACTION' WHERE reply_job_id=?::uuid", first.replyJobId());
+        assertEquals(List.of(), publicQuery.detail(first.replyJobId()).get("activities"));
+        db.update("UPDATE tb_agent_model_call SET phase='TASK' WHERE reply_job_id=?::uuid", first.replyJobId());
         String key = UUID.randomUUID().toString();
         var retry = service.retry(conversation.id(), first.messageId(), key);
-        terminal(agent, retry.runId());
-        assertEquals(List.of(), agent.query().detail(retry.runId()).get("activities"));
-        assertNotEquals(first.runId(), retry.runId());
+        terminal(agent, retry.replyJobId());
+        assertEquals(List.of(), agent.query().detail(retry.replyJobId()).get("activities"));
+        assertNotEquals(first.replyJobId(), retry.replyJobId());
         assertEquals(first.messageId(), retry.messageId());
         assertEquals(
-            retry.runId(),
-            service.retry(conversation.id(), first.messageId(), key).runId());
+            retry.replyJobId(),
+            service.retry(conversation.id(), first.messageId(), key).replyJobId());
         assertTrue(
             requests.getLast().tools().stream().anyMatch(t -> t.name().equals("propose_chapter_edit")));
         assertTrue(
             requests.getLast().tools().stream().anyMatch(t -> t.name().equals("propose_setting_edit")));
-        assertFalse(agent.query().detail(retry.runId()).containsKey("analysisOnly"));
+        assertFalse(agent.query().detail(retry.replyJobId()).containsKey("analysisOnly"));
         assertEquals(
             1,
             ((Number)
@@ -141,9 +132,9 @@ class ConversationRetryIT {
             33,
             ((Number)
                     db.first(
-                            "SELECT count(*) AS n FROM tb_agent_step WHERE run_id=?::uuid AND"
+                            "SELECT count(*) AS n FROM tb_agent_step WHERE reply_job_id=?::uuid AND"
                                 + " status='ABORTED'",
-                            first.runId())
+                            first.replyJobId())
                         .get("n"))
                 .intValue());
         var another = service.create(project);
@@ -152,13 +143,13 @@ class ConversationRetryIT {
             service.send(
                 another.id(),
                 new Send(
-                    "保留失败输入", UUID.randomUUID().toString(), 0L, "ASSISTANT", null, null, List.of()));
-        terminal(agent, failed.runId());
+                    "保留失败输入", UUID.randomUUID().toString(), 0L, List.of()));
+        terminal(agent, failed.replyJobId());
         var next =
             service.send(
                 another.id(),
-                new Send("继续讨论", UUID.randomUUID().toString(), 1L, "ASSISTANT", null, null, List.of()));
-        terminal(agent, next.runId());
+                new Send("继续讨论", UUID.randomUUID().toString(), 1L, List.of()));
+        terminal(agent, next.replyJobId());
         Request last = requests.getLast();
         assertTrue(
             last.messages().stream()
@@ -178,19 +169,18 @@ class ConversationRetryIT {
                             UUID.randomUUID().toString()))
                 .code());
       } finally {
-        agent.sweeper().close();
         agent.executor().close();
       }
     }
   }
 
-  private void terminal(AgentConfiguration.Services agent, String run) throws Exception {
+  private void terminal(AgentConfiguration.Services agent, String job) throws Exception {
     long end = System.nanoTime() + 10000000000L;
     while (System.nanoTime() < end) {
       if (Set.of("SUCCEEDED", "FAILED", "CANCELLED")
-          .contains(agent.query().detail(run).get("status"))) return;
+          .contains(agent.query().detail(job).get("status"))) return;
       Thread.sleep(20);
     }
-    fail("Run did not terminate");
+    fail("Reply job did not terminate");
   }
 }

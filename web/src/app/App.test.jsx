@@ -9,16 +9,16 @@ const chapter = { id: 'c', projectId: 'p', chapterOrder: 1, title: '第一章', 
 const reply = data => ({ ok: true, status: 200, json: async () => ({ data }) })
 
 
-function renderApp(runIds = []) {
+function renderApp(replyJobIds = []) {
   const previous = fetch
-  const conversation = { id: 'dialog', title: '章节讨论', lastSeq: runIds.length * 2, version: 1 }
-  if (runIds.length) localStorage.setItem('mojie:conversation:p', conversation.id)
+  const conversation = { id: 'dialog', title: '章节讨论', lastSeq: replyJobIds.length * 2, version: 1 }
+  if (replyJobIds.length) localStorage.setItem('mojie:conversation:p', conversation.id)
   globalThis.fetch = vi.fn((url, options) => {
-    if (url.startsWith('/api/v1/projects/p/conversations?')) return Promise.resolve(reply({ items: runIds.length ? [conversation] : [], nextCursor: null }))
+    if (url.startsWith('/api/v1/projects/p/conversations?')) return Promise.resolve(reply({ items: replyJobIds.length ? [conversation] : [], nextCursor: null }))
     if (url === '/api/v1/conversations/dialog') return Promise.resolve(reply(conversation))
-    if (url.startsWith('/api/v1/conversations/dialog/messages?')) return Promise.resolve(reply({ items: runIds.map((runId, index) => ({ id: `m${index}`, runId, role: 'ASSISTANT', content: `建议 ${runId}`, seq: index * 2 + 2 })), nextCursor: null }))
+    if (url.startsWith('/api/v1/conversations/dialog/messages?')) return Promise.resolve(reply({ items: replyJobIds.map((replyJobId, index) => ({ id: `m${index}`, replyJobId, role: 'ASSISTANT', content: `建议 ${replyJobId}`, seq: index * 2 + 2 })), nextCursor: null }))
     if (url === '/api/v1/skills?limit=50') return Promise.resolve(reply({ items: [], nextCursor: null }))
-    if (url === '/api/v1/agent/runs?projectId=p&limit=20') return Promise.resolve(reply({ items: [], nextCursor: null }))
+    if (url === '/api/v1/conversation-reply-jobs?projectId=p&limit=20') return Promise.resolve(reply({ items: [], nextCursor: null }))
     if (url.endsWith('/resources')) return Promise.resolve(reply({ skills: [], artifacts: [] }))
     return previous(url, options)
   })
@@ -36,7 +36,7 @@ test('late save response preserves newer typing and uses the returned version on
     if (url === '/api/v1/projects/p') return Promise.resolve(reply(project))
     if (url === '/api/v1/projects/p/chapters?limit=50') return Promise.resolve(reply({ items: [chapter], nextCursor: null }))
     if (url === '/api/v1/chapters/c' && options.method === 'GET') return Promise.resolve(reply(chapter))
-    if (url.startsWith('/api/v1/agent/runs?')) return Promise.resolve(reply({ items: [], nextCursor: null }))
+    if (url.startsWith('/api/v1/conversation-reply-jobs?')) return Promise.resolve(reply({ items: [], nextCursor: null }))
     if (url === '/api/v1/system/capabilities') return Promise.resolve(reply({ agentConfigured: false }))
     if (url === '/api/v1/chapters/c/content' && options.method === 'PUT') {
       writes.push(JSON.parse(options.body))
@@ -71,7 +71,7 @@ test('save response from a previous chapter cannot replace the selected chapter'
     if (url === '/api/v1/projects/p/chapters?limit=50') return Promise.resolve(reply({ items: [chapter, other], nextCursor: null }))
     if (url === '/api/v1/chapters/c' && options.method === 'GET') return Promise.resolve(reply(chapter))
     if (url === '/api/v1/chapters/c2' && options.method === 'GET') return Promise.resolve(reply(other))
-    if (url.startsWith('/api/v1/agent/runs?')) return Promise.resolve(reply({ items: [], nextCursor: null }))
+    if (url.startsWith('/api/v1/conversation-reply-jobs?')) return Promise.resolve(reply({ items: [], nextCursor: null }))
     if (url === '/api/v1/system/capabilities') return Promise.resolve(reply({ agentConfigured: false }))
     if (url === '/api/v1/chapters/c/content' && options.method === 'PUT') return pending
     throw new Error(`Unexpected request ${url}`)
@@ -95,16 +95,16 @@ test('late proposal detail from a previously selected task cannot appear under a
   window.history.replaceState({}, '', '/projects/p/chapters/c')
   let finishOldProposal
   const oldProposal = new Promise(resolve => { finishOldProposal = resolve })
-  const run = id => ({ id, projectId: 'p', targetChapterId: 'c', status: 'SUCCEEDED', proposalId: `q-${id}`, proposalStatus: 'PENDING',
+  const job = id => ({ id, projectId: 'p', targetChapterId: 'c', status: 'SUCCEEDED', proposalId: `q-${id}`, proposalStatus: 'PENDING',
     lastEventSeq: 1, queuedAt: id === 'r1' ? '2026-09-29T00:00:00Z' : '2026-09-29T01:00:00Z', steps: [], sources: [] })
   globalThis.fetch = vi.fn(url => {
     if (url === '/api/v1/projects/p') return Promise.resolve(reply(project))
     if (url === '/api/v1/projects/p/chapters?limit=50') return Promise.resolve(reply({ items: [chapter], nextCursor: null }))
     if (url === '/api/v1/chapters/c') return Promise.resolve(reply(chapter))
-    if (url === '/api/v1/agent/runs?projectId=p&chapterId=c&limit=50')
-      return Promise.resolve(reply({ items: [run('r1'), run('r2')], nextCursor: null }))
-    if (url === '/api/v1/agent/runs/r1') return Promise.resolve(reply(run('r1')))
-    if (url === '/api/v1/agent/runs/r2') return Promise.resolve(reply(run('r2')))
+    if (url === '/api/v1/conversation-reply-jobs?projectId=p&chapterId=c&limit=50')
+      return Promise.resolve(reply({ items: [job('r1'), job('r2')], nextCursor: null }))
+    if (url === '/api/v1/conversation-reply-jobs/r1') return Promise.resolve(reply(job('r1')))
+    if (url === '/api/v1/conversation-reply-jobs/r2') return Promise.resolve(reply(job('r2')))
     if (url === '/api/v1/edit-proposals/q-r1') return oldProposal
     if (url === '/api/v1/edit-proposals/q-r2')
       return Promise.resolve(reply({ id: 'q-r2', status: 'PENDING', baseVersion: 1, baseContent: '原文', proposedContent: '第二份建议', reason: '第二份理由', items: [{ id: 0, start: 0, end: 2, lineNumber: 1, before: '原文', after: '第二份建议', contextBefore: '', contextAfter: '', status: 'PENDING' }] }))
@@ -138,7 +138,7 @@ test('chapter navigation loads the next page without losing the first page', asy
     if (url === '/api/v1/chapters/c51' && options.method === 'GET') return Promise.resolve(reply(later))
     if (url === '/api/v1/chapters/c51/content' && options.method === 'PUT')
       return Promise.resolve(reply({ ...later, content: '更新后的正文', version: 2 }))
-    if (url.startsWith('/api/v1/agent/runs?')) return Promise.resolve(reply({ items: [], nextCursor: null }))
+    if (url.startsWith('/api/v1/conversation-reply-jobs?')) return Promise.resolve(reply({ items: [], nextCursor: null }))
     if (url === '/api/v1/system/capabilities') return Promise.resolve(reply({ agentConfigured: false }))
     throw new Error(`Unexpected request ${url}`)
   })
@@ -168,7 +168,7 @@ test('setting search queries the server beyond the loaded page', async () => {
       return Promise.resolve(reply({ items: [], nextCursor: 'more' }))
     if (url === '/api/v1/projects/p/settings?limit=50&keyword=%E6%B2%B3%E6%B5%81')
       return Promise.resolve(reply({ items: [remote], nextCursor: null }))
-    if (url.startsWith('/api/v1/agent/runs?')) return Promise.resolve(reply({ items: [], nextCursor: null }))
+    if (url.startsWith('/api/v1/conversation-reply-jobs?')) return Promise.resolve(reply({ items: [], nextCursor: null }))
     if (url === '/api/v1/system/capabilities') return Promise.resolve(reply({ agentConfigured: false }))
     throw new Error(`Unexpected request ${url}`)
   })
@@ -195,7 +195,7 @@ test.each([
     if (url === '/api/v1/chapters/c2') return Promise.resolve(reply(other))
     if (url === '/api/v1/chapters/c/content' && options.method === 'PUT')
       return Promise.resolve(reply({ ...chapter, content: '未保存的草稿', version: 2 }))
-    if (url.startsWith('/api/v1/agent/runs?')) return Promise.resolve(reply({ items: [], nextCursor: null }))
+    if (url.startsWith('/api/v1/conversation-reply-jobs?')) return Promise.resolve(reply({ items: [], nextCursor: null }))
     if (url === '/api/v1/system/capabilities') return Promise.resolve(reply({ agentConfigured: false }))
     throw new Error(`Unexpected request ${url}`)
   })
@@ -222,7 +222,7 @@ test('failed save during tab close preserves the draft and stays on the chapter'
     if (url === '/api/v1/chapters/c') return Promise.resolve(reply(chapter))
     if (url === '/api/v1/chapters/c/content' && options.method === 'PUT')
       return Promise.resolve({ ok: false, status: 409, json: async () => ({ code: 'VERSION_CONFLICT', message: 'Version changed' }) })
-    if (url.startsWith('/api/v1/agent/runs?')) return Promise.resolve(reply({ items: [], nextCursor: null }))
+    if (url.startsWith('/api/v1/conversation-reply-jobs?')) return Promise.resolve(reply({ items: [], nextCursor: null }))
     if (url === '/api/v1/system/capabilities') return Promise.resolve(reply({ agentConfigured: false }))
     throw new Error(`Unexpected request ${url}`)
   })
@@ -239,7 +239,7 @@ test('applying suggestions saves immediately and preserves newer typing without 
   window.history.replaceState({}, '', '/projects/p/chapters/c')
   let finishSave
   const saved = new Promise(resolve => { finishSave = resolve })
-  const run = { id: 'r', projectId: 'p', targetChapterId: 'c', status: 'SUCCEEDED', proposalId: 'q',
+  const job = { id: 'r', projectId: 'p', targetChapterId: 'c', status: 'SUCCEEDED', proposalId: 'q',
     queuedAt: '2026-09-29T00:00:00Z', baseVersion: 1, lastEventSeq: 7, steps: [], sources: [] }
   const proposal = { id: 'q', status: 'PENDING', baseVersion: 1, baseContent: '原文',
     proposedContent: '采纳后的正文', reason: '修正设定冲突', items: [{ id: 0, start: 0, end: 2,
@@ -250,8 +250,8 @@ test('applying suggestions saves immediately and preserves newer typing without 
     if (url === '/api/v1/projects/p/chapters?limit=50') return Promise.resolve(reply({ items: [chapter], nextCursor: null }))
     if (url === '/api/v1/chapters/c') return Promise.resolve(reply(chapter))
     if (url === '/api/v1/chapters/c/content') { writes.push(JSON.parse(options.body)); return saved }
-    if (url.startsWith('/api/v1/agent/runs?')) return Promise.resolve(reply({ items: [run], nextCursor: null }))
-    if (url === '/api/v1/agent/runs/r') return Promise.resolve(reply(run))
+    if (url.startsWith('/api/v1/conversation-reply-jobs?')) return Promise.resolve(reply({ items: [job], nextCursor: null }))
+    if (url === '/api/v1/conversation-reply-jobs/r') return Promise.resolve(reply(job))
     if (url === '/api/v1/edit-proposals/q') return Promise.resolve(reply(proposal))
     if (url === '/api/v1/system/capabilities') return Promise.resolve(reply({ agentConfigured: false }))
     throw new Error(`Unexpected request ${url}`)
@@ -314,7 +314,7 @@ test('home shows the busy error and keeps the project when deletion is rejected'
     if (url === '/api/v1/projects?limit=20')
       return Promise.resolve(reply({ items: [{ id: 'p', title: '旧作', updatedAt: '2026-09-01T00:00:00Z' }], nextCursor: null }))
     if (url === '/api/v1/projects/p' && options.method === 'DELETE')
-      return Promise.resolve({ ok: false, status: 409, json: async () => ({ code: 'RESOURCE_BUSY', message: 'Project has an active run' }) })
+      return Promise.resolve({ ok: false, status: 409, json: async () => ({ code: 'RESOURCE_BUSY', message: 'Project has an active job' }) })
     throw new Error(`Unexpected request ${url}`)
   })
   renderApp()

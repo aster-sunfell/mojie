@@ -33,7 +33,11 @@ public sealed interface LoopOutcome {
     }
   }
 
-  record Failed(String code, String detail) implements LoopOutcome {}
+  record Failed(String code, String detail, long retryAfterSeconds) implements LoopOutcome {
+    public Failed(String code, String detail) {
+      this(code, detail, 0);
+    }
+  }
 
   record Cancelled() implements LoopOutcome {}
 }
