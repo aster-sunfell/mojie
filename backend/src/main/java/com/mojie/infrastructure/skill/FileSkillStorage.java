@@ -29,7 +29,6 @@ public final class FileSkillStorage implements SkillStorage {
     try {
       Files.createDirectories(this.root.resolve("skills/staging"));
       Files.createDirectories(this.root.resolve("skills/packages"));
-      Files.createDirectories(this.root.resolve("artifacts"));
     } catch (IOException e) {
       throw new IllegalStateException("File storage unavailable", e);
     }
@@ -281,15 +280,9 @@ public final class FileSkillStorage implements SkillStorage {
     removeTree(root.resolve("skills/packages/" + id));
   }
 
-  public void deleteArtifact(String id) {
-    UUID.fromString(id);
-    removeTree(root.resolve("artifacts/" + id));
-  }
-
-  public void cleanup(Set<String> versions, Set<String> uploads, Set<String> artifacts) {
+  public void cleanup(Set<String> versions, Set<String> uploads) {
     cleanupDirectory(root.resolve("skills/staging"), uploads);
     cleanupDirectory(root.resolve("skills/packages"), versions);
-    cleanupDirectory(root.resolve("artifacts"), artifacts);
   }
 
   private void cleanupDirectory(Path dir, Set<String> retained) {
@@ -330,20 +323,6 @@ public final class FileSkillStorage implements SkillStorage {
         }
       }
       return out.toByteArray();
-    } catch (IOException e) {
-      throw unavailable();
-    }
-  }
-
-  public byte[] artifact(Artifact file) {
-    try {
-      Path path = root.resolve("artifacts/" + UUID.fromString(file.id()) + "/file");
-      if (Files.isSymbolicLink(path)
-          || Files.size(path) != file.sizeBytes()
-          || file.sizeBytes() > FILE_LIMIT) throw unavailable();
-      byte[] bytes = Files.readAllBytes(path);
-      if (!hash(bytes).equals(file.hash().trim())) throw unavailable();
-      return bytes;
     } catch (IOException e) {
       throw unavailable();
     }

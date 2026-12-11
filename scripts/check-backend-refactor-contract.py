@@ -3,6 +3,8 @@
 Requires MOJIE_TEST_JDBC_URL, MOJIE_TEST_DB_USER and MOJIE_TEST_DB_PASSWORD.
 Starts local API fixtures on 18083/18084, captures normalized responses and drops its schemas.
 """
+import base64
+import tempfile
 import os, json, re, time, uuid, threading, subprocess, urllib.request, urllib.error, urllib.parse, pathlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -13,18 +15,41 @@ class Provider(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
-        blocks = [block for m in body['messages'] for block in m['content']]
-        if any((block.get('type') == 'tool_result' for block in blocks)):
+        blocks = [block for message in body['messages'] for block in message['content']
+                  if isinstance(block, dict)]
+        stop = 'end_turn'
+        if not body.get('tools'):
+            content = [{'type': 'text', 'text': '只读核查'}]
+        elif any(block.get('type') == 'tool_result' for block in blocks):
             content = [{'type': 'text', 'text': '已完整读取目标章节；只读核查结束。'}]
-            stop = 'end_turn'
         else:
-            text = next((x['text'] for x in blocks if x.get('type') == 'text'))
-            chapter = re.search('目标章节 ID: ([0-9a-f-]+)', text)[1]
+            instruction = ' '.join(block.get('text', '') for block in blocks)
+            chapter = re.search(r'只读核查 ([0-9a-f-]{36})', instruction)[1]
             content = [{'type': 'tool_use', 'id': 'contract-read', 'name': 'read_chapter', 'input': {'chapterId': chapter}}]
             stop = 'tool_use'
-        reply = json.dumps({'id': 'contract-message', 'type': 'message', 'role': 'assistant', 'model': body['model'], 'content': content, 'stop_reason': stop, 'stop_sequence': None, 'usage': {'input_tokens': 20, 'output_tokens': 20}}).encode()
+        message = {'id': 'contract-message', 'type': 'message', 'role': 'assistant', 'model': body['model'],
+                   'content': content, 'stop_reason': stop, 'stop_sequence': None,
+                   'usage': {'input_tokens': 20, 'output_tokens': 20}}
         self.send_response(200)
-        self.send_header('Content-Type', 'application/json')
+        if body.get('stream'):
+            block, = content
+            if block['type'] == 'tool_use':
+                start, delta = dict(block, input={}), {'type': 'input_json_delta', 'partial_json': json.dumps(block['input'])}
+            else:
+                start, delta = dict(block, text=''), {'type': 'text_delta', 'text': block['text']}
+            events = [
+                {'type': 'message_start', 'message': dict(message, content=[], stop_reason=None,
+                                                          usage={'input_tokens': 20, 'output_tokens': 0})},
+                {'type': 'content_block_start', 'index': 0, 'content_block': start},
+                {'type': 'content_block_delta', 'index': 0, 'delta': delta},
+                {'type': 'content_block_stop', 'index': 0},
+                {'type': 'message_delta', 'delta': {'stop_reason': stop, 'stop_sequence': None}, 'usage': {'output_tokens': 20}},
+                {'type': 'message_stop'}]
+            reply = ''.join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events).encode()
+            self.send_header('Content-Type', 'text/event-stream')
+        else:
+            reply = json.dumps(message).encode()
+            self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', str(len(reply)))
         self.send_header('Connection', 'close')
         self.end_headers()
@@ -48,6 +73,7 @@ for jar in [args.baseline_jar, args.candidate_jar]:
         parser.error('Executable JAR not found: ' + str(jar))
 if args.output.exists():
     parser.error('Output already exists; choose a new evidence file')
+storage = tempfile.TemporaryDirectory(prefix="mojie-contract-")
 procs = []
 schemas = []
 fixtures = {}
@@ -60,16 +86,26 @@ def scenario(name, port, jar):
     schema = 'mojie_contract_' + uuid.uuid4().hex
     schemas.append(schema)
     sql('CREATE SCHEMA ' + schema)
-    env = dict(os.environ)
-    env.update(MOJIE_DB_URL=url + ('&' if '?' in url else '?') + 'currentSchema=' + schema, MOJIE_DB_USER=os.environ['MOJIE_TEST_DB_USER'], MOJIE_DB_PASSWORD=os.environ['MOJIE_TEST_DB_PASSWORD'], MOJIE_PORT=str(port), MOJIE_MODEL_API_KEY='contract-test-key', MOJIE_MODEL_BASE_URL='http://127.0.0.1:' + str(provider.server_port), MOJIE_MODEL_API_PATH='/v1/messages', MOJIE_MODEL_ID='contract-test', MOJIE_MODEL_CONTEXT_TOKENS='200000', MOJIE_DEV_TRACE='true', MOJIE_DEV_TRACE_TOKEN=uuid.uuid4().hex)
+    work = pathlib.Path(storage.name) / name
+    work.mkdir(mode=0o700)
+    key = work / 'provider.keys'
+    key.write_bytes(b'1=' + base64.b64encode(os.urandom(32)))
+    key.chmod(0o600)
+    provider_origin = 'http://127.0.0.1:' + str(provider.server_port)
+    jdbc = url + ('&' if '?' in url else '?') + 'currentSchema=' + schema
+    env = dict(os.environ, MOJIE_DATA_DIR=str(work / 'data'), MOJIE_DB_URL=jdbc,
+               MOJIE_DB_USER=os.environ['MOJIE_TEST_DB_USER'], MOJIE_DB_PASSWORD=os.environ['MOJIE_TEST_DB_PASSWORD'],
+               MOJIE_PORT=str(port), MOJIE_PROVIDER_KEY_FILE=str(key), MOJIE_PROVIDER_ALLOWED_ORIGINS=provider_origin,
+               MOJIE_SESSION_SECURE='false', MOJIE_DEV_TRACE='true', MOJIE_DEV_TRACE_TOKEN=uuid.uuid4().hex)
     log = open('/tmp/mojie-http-' + name + '.log', 'w')
     proc = subprocess.Popen(['java', '-jar', jar], env=env, stdout=log, stderr=subprocess.STDOUT)
     procs.append(proc)
     base = 'http://127.0.0.1:' + str(port) + '/api/v1'
     observed = {}
+    session_headers = {'X-Mojie-Request': '1'}
 
     def request(method, path, body=None, headers=None):
-        req = urllib.request.Request(base + urllib.parse.quote(path, safe='/?=&:%'), None if body is None else json.dumps(body, ensure_ascii=False).encode(), method=method, headers={'Content-Type': 'application/json', **(headers or {})})
+        req = urllib.request.Request(base + urllib.parse.quote(path, safe='/?=&:%'), None if body is None else json.dumps(body, ensure_ascii=False).encode(), method=method, headers={'Content-Type': 'application/json', **session_headers, **(headers or {})})
         try:
             r = urllib.request.urlopen(req, timeout=15)
         except urllib.error.HTTPError as error:
@@ -92,6 +128,13 @@ def scenario(name, port, jar):
         time.sleep(0.1)
     else:
         raise RuntimeError(name + ' backend failed readiness')
+    classes = pathlib.Path(__file__).resolve().parents[1] / 'backend/target/test-classes'
+    session = work / 'session.json'
+    subprocess.run(['java', '-Dloader.main=com.mojie.support.BrowserTestAccount', '-Dloader.path=' + str(classes),
+                    '-cp', jar, 'org.springframework.boot.loader.launch.PropertiesLauncher',
+                    str(session), base, provider_origin], env=dict(env, MOJIE_TEST_JDBC_URL=jdbc), check=True)
+    cookie, = json.loads(session.read_text())['cookies']
+    session_headers['Cookie'] = cookie['name'] + '=' + cookie['value']
     capture('health', 'GET', '/health')
     capture('capabilities', 'GET', '/system/capabilities')
     project = capture('createProject', 'POST', '/projects', {'title': '契约作品'})['id']
@@ -131,7 +174,7 @@ def scenario(name, port, jar):
     capture('terminalCancel', 'POST', '/conversation-reply-jobs/' + job + '/cancel')
     capture('invalidEventCursor', 'GET', '/conversation-reply-jobs/' + job + '/events?afterSeq=-1')
     for (label, path, headers) in [('eventReplay', '/conversation-reply-jobs/' + job + '/events?afterSeq=0', {}), ('lastEventIdPrecedence', '/conversation-reply-jobs/' + job + '/events?afterSeq=0', {'Last-Event-ID': '6'})]:
-        with urllib.request.urlopen(urllib.request.Request(base + path, headers=headers), timeout=15) as response:
+        with urllib.request.urlopen(urllib.request.Request(base + path, headers={**session_headers, **headers}), timeout=15) as response:
             stream = response.read().decode()
             events = [json.loads(line[5:]) for line in stream.splitlines() if line.startswith('data:')]
             observed[label] = {'status': response.status, 'body': events}
@@ -141,9 +184,14 @@ try:
     scenario('baseline', 18083, str(args.baseline_jar))
     scenario('candidate', 18084, str(args.candidate_jar))
 
-    def normalize(value, identities):
+    def normalize(value, identities, field=None):
+        # Durations and job-derived public IDs vary between isolated runs.
+        if field == 'processDurationMs' and type(value) is int and value >= 0:
+            return '<duration-ms>'
+        if field == 'id' and isinstance(value, str) and re.fullmatch('[0-9a-f]{32}', value):
+            return identities.setdefault(value, '<public-id-' + str(len(identities) + 1) + '>')
         if isinstance(value, dict):
-            return {k: normalize(v, identities) for (k, v) in value.items()}
+            return {k: normalize(v, identities, k) for k, v in value.items()}
         if isinstance(value, list):
             return [normalize(v, identities) for v in value]
         if isinstance(value, str):
@@ -169,6 +217,7 @@ finally:
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait()
+    storage.cleanup()
     provider.shutdown()
     for schema in schemas:
         sql('DROP SCHEMA ' + schema + ' CASCADE')

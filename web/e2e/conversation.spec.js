@@ -98,7 +98,6 @@ test('context-only Skill guidance works with project reads and preserves unsuppo
   expect(job.activities.filter(item => item.kind !== 'commentary').map(item => item.kind)).toEqual(['skill', 'readSettings', 'readChapter'])
   const resources = (await (await request.get(`${api}/conversation-reply-jobs/${job.id}/resources`)).json()).data
   expect(resources.skills).toContain(name)
-  expect(resources.artifacts).toEqual([])
   expect((await (await request.get(`${api}/chapters/${chapter.id}`)).json()).data.content).toBe(content)
   expect((await request.delete(`${api}/projects/${project.id}`)).status()).toBe(204)
 })

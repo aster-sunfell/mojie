@@ -6,6 +6,4 @@ public final class RecoveryModels {
   public record FailedUpload(String id) {}
 
   public record Retained(String id) {}
-
-  public record ExecutionHandle(String id) {}
 }

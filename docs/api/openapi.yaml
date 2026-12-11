@@ -894,56 +894,6 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
-  /artifacts/{id}:
-    parameters:
-    - name: id
-      in: path
-      required: true
-      schema:
-        type: string
-        format: uuid
-    get:
-      operationId: getArtifact
-      description: Historical attachment metadata containing id, name, expiresAt and status.
-      responses:
-        '200':
-          $ref: '#/components/responses/Data'
-        '400':
-          $ref: '#/components/responses/Error'
-        '404':
-          $ref: '#/components/responses/Error'
-        '409':
-          $ref: '#/components/responses/Error'
-        '503':
-          $ref: '#/components/responses/Error'
-  /artifacts/{id}/download:
-    parameters:
-    - name: id
-      in: path
-      required: true
-      schema:
-        type: string
-        format: uuid
-    get:
-      operationId: downloadArtifact
-      responses:
-        '200':
-          description: Protected download, attachment and nosniff
-          content:
-            application/octet-stream:
-              schema:
-                type: string
-                format: binary
-        '400':
-          $ref: '#/components/responses/Error'
-        '404':
-          $ref: '#/components/responses/Error'
-        '409':
-          $ref: '#/components/responses/Error'
-        '503':
-          $ref: '#/components/responses/Error'
-        '410':
-          $ref: '#/components/responses/Error'
   /conversation-reply-jobs/{id}/resources:
     parameters:
     - name: id
@@ -953,8 +903,8 @@ paths:
         type: string
         format: uuid
     get:
-      operationId: getReplyJobSkillsAndArtifacts
-      description: Loaded Skill names as an array of strings and artifacts with id, name, expiresAt and status.
+      operationId: getReplyJobSkills
+      description: Loaded Skill names as an array of strings.
       responses:
         '200':
           $ref: '#/components/responses/Data'

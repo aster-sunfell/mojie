@@ -26,12 +26,6 @@ public final class JdbcSkillRepository implements SkillRepository {
         "SELECT id FROM tb_skill_upload WHERE status IN ('UPLOADING','VALIDATING')");
   }
 
-  public List<com.mojie.skill.model.RecoveryModels.ExecutionHandle> unfinishedExecutions() {
-    return db.records(
-        com.mojie.skill.model.RecoveryModels.ExecutionHandle.class,
-        "SELECT id FROM tb_skill_execution WHERE status='STARTED'");
-  }
-
   public void unavailable(String version) {
     db.update("UPDATE tb_skill_version SET status='UNAVAILABLE' WHERE id=?::uuid", version);
     db.update(
@@ -144,42 +138,6 @@ public final class JdbcSkillRepository implements SkillRepository {
         "SELECT id FROM tb_skill_upload WHERE status IN ('UPLOADING','VALIDATING')");
   }
 
-  public List<com.mojie.skill.model.RecoveryModels.Retained> retainedArtifacts() {
-    return db.records(
-        com.mojie.skill.model.RecoveryModels.Retained.class,
-        "SELECT id FROM tb_artifact WHERE status<>'EXPIRED'");
-  }
-
-  public List<Artifact> expiringArtifacts() {
-    return db.records(
-        Artifact.class,
-        "SELECT * FROM tb_artifact WHERE (status='READY' AND expires_at<now()) OR"
-            + " status='DELETING'");
-  }
-
-  public boolean claimExpiration(String id) {
-    if (db.first("SELECT id FROM tb_artifact WHERE id=?::uuid FOR UPDATE", id) == null)
-      return false;
-    return db.update(
-            "UPDATE tb_artifact a SET status='DELETING' WHERE id=?::uuid AND status IN"
-                + " ('READY','DELETING') AND expires_at<now() AND NOT EXISTS(SELECT 1 FROM"
-                + " tb_skill_execution e CROSS JOIN LATERAL jsonb_array_elements(e.inputs) i WHERE"
-                + " i->'source'->>'artifactId'=a.id::text)",
-            id)
-        == 1;
-  }
-
-  public void finishExpiration(String id) {
-    var a =
-        db.first(
-            "UPDATE tb_artifact SET status='EXPIRED' WHERE id=?::uuid AND status='DELETING'"
-                + " RETURNING size_bytes",
-            id);
-    if (a != null)
-      db.update(
-          "UPDATE tb_skill_quota SET used_bytes=used_bytes-? WHERE owner_id=(SELECT owner_id FROM tb_project WHERE id=(SELECT project_id FROM tb_artifact WHERE id=?::uuid))", a.get("sizeBytes"), id);
-  }
-
   public void validating(String upload) {
     db.update(
         "UPDATE tb_skill_upload SET status='VALIDATING' WHERE id=?::uuid AND status='UPLOADING'",
@@ -288,34 +246,5 @@ public final class JdbcSkillRepository implements SkillRepository {
         skill,
         version,
         source);
-  }
-
-  public void finishExecution(
-      String id, String status, Integer exit, String stdout, String stderr, String code) {
-    db.update(
-        "UPDATE tb_skill_execution SET"
-            + " status=?,exit_code=?,stdout=?,stderr=?,error_code=?,finished_at=now() WHERE"
-            + " id=?::uuid AND status='STARTED'",
-        status,
-        exit,
-        stdout,
-        stderr,
-        code,
-        id);
-  }
-
-  public Execution execution(String id) {
-    return db.firstRecord(Execution.class, "SELECT * FROM tb_skill_execution WHERE id=?::uuid", id);
-  }
-
-  public Artifact artifact(String id) {
-    return db.firstRecord(Artifact.class, "SELECT * FROM tb_artifact WHERE id=?::uuid", id);
-  }
-
-  public List<Artifact> artifacts(String replyJobId) {
-    return db.records(
-        Artifact.class,
-        "SELECT * FROM tb_artifact WHERE reply_job_id=?::uuid ORDER BY created_at,id",
-        replyJobId);
   }
 }

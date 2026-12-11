@@ -1,25 +1,30 @@
-# 连续对话、Skill 部署与恢复
+# Skill 文件卷、升级与恢复
 
-Java 配置 `MOJIE_DATA_DIR` 保存不可变包、staging 和产物；PG 保存状态、清单、引用及请求快照。生产 `mojie_files` 卷由 files-init 初始化 UID 10001 写权限。不要把数据目录发布为静态网站。
+本地和生产均将 PostgreSQL 挂到 `mojie_pgdata`，将 `mojie_files` 挂到后端的 `/data`。每个 Compose 项目拥有独立的卷。PG 保存账号、作品、对话、版本清单、引用及请求快照。文件卷的 `skills/packages/<版本 ID>/` 保存完整不可变包，`skills/staging/` 暂存上传。发布在同一卷内原子移动目录。后端启动时检查 READY 包，缺失或损坏的版本会被标记为 UNAVAILABLE。失败上传和孤立目录由定时维护清理。
 
-Skill 仅加载上下文，不执行脚本。生产无需执行器、Docker socket、Python/Node 运行时镜像或专用执行网络。完整包仍保存在文件卷，脚本仅可预览和导出。能力兼容性按当前策略重新计算，不修改旧包。
+## 从宿主机 Java 切换开发环境
 
-备份：执行 `python3 scripts/backup-conversation-skills.py --output /absolute/path/backup-YYYYMMDD`。脚本停止正在运行的 backend；对历史部署也会停止存在的旧执行器；等写进程退出后生成 PG custom dump、版本/产物文件归档和清单，再启动服务。服务恢复后，消费者继续领取已排队的回复任务。执行中断的任务在租约过期后按期限、尝试次数和已提交的输出判断能否重试。备份不包含密钥、历史可再生成的执行暂存；配置与密钥须另行管理。
+停止原 Java 后端，沿用 Compose 项目名 `deploy`。检查原 `MOJIE_DATA_DIR`；如果 `skills/packages/` 中有内容，在新后端首次启动前执行以下命令。将 `old_data` 设置为实际旧路径。只复制版本包，复制后设置所有者为 UID 10001。
 
-恢复必须使用独立 Compose project、独立空 PG 与文件卷，不能覆盖运行环境：
+```sh
+old_data="$PWD/.mojie-data"
+docker compose -f deploy/compose.yaml -p deploy run --rm --no-deps files-init
+docker compose -f deploy/compose.yaml -p deploy run --rm --no-deps \
+  -v "$old_data/skills/packages:/old-packages:ro" files-init \
+  sh -ec 'mkdir -p /data/skills/packages && cp -R /old-packages/. /data/skills/packages/ && chown -R 10001:10001 /data/skills/packages'
+```
 
-1. 启动恢复环境 postgres 和 files-init，保持 backend 停止；历史环境同时停止旧执行器。
-2. 将 postgres.dump 经 `docker exec -i <restore-postgres> pg_restore -U mojie -d mojie --exit-on-error` 恢复至空数据库。
-3. 使用可信 tar 工具把 files.tar 恢复至 `<restore-project>_mojie_files`。恢复前检查归档来源；运行 `scripts/verify-skill-files.py --manifest ... --data-dir ...` 对路径、大小及 SHA-256 逐项验证。
-4. 核对 PG 外键和版本引用，启动恢复环境 backend。启动扫描把缺失/损坏的 READY 包标记 UNAVAILABLE，未完成上传与执行明确失败。
-5. 查询旧对话继续一轮；读取固定旧版指导、导出包并下载有效产物，查询请求快照来源。仅确认卷文件仍在不算恢复验收。
+旧目录中的自存文件和凭据由其持有人单独管理。若原包目录为空，可直接运行开发启动脚本。
 
-服务启动时执行恢复检查和一次文件维护，此后每小时维护。失败 staging 和没有 PG 记录的孤立目录超过 24 小时后清理；UPLOADING/VALIDATING 上传及其待发布版本目录受到保护。检查发现 READY 包损坏时标记 UNAVAILABLE，当前版本停用，不能用其他版本替代。
+## 生产首次切换到 V22
 
-原始消息、压缩摘要、执行记录及已发布包默认永久保留；逻辑删除不减少历史包占用。此版本采用保守保留策略，已发布包不自动物理回收。提交结果未知须先回读 PG，不能直接删版本目录。需要释放历史包空间时应先设计并验证引用审计与保留策略。
+1. 使用**升级前**的备份脚本对当前活动项目做完整备份，保留原数据库、文件卷归档及对应版本的软件。对已由自动更新管理的实例，使用活动记录中的 Compose 文件、项目名和实际生产 env 文件。
+2. 更新宿主机的 `scripts/` 和 `deploy/compose.prod.yaml`，再部署新镜像。当前发布合同为 `deploymentContract: 3`，支持从已有的双镜像部署切换。完成进行中的旧部署事务后再更换宿主机程序。
+3. 更新程序冻结写入，在独立的候选数据库卷和文件卷恢复数据库与 Skill 包。候选后端启动时执行 Flyway V22，删除旧 Skill 执行记录、附件和对应事件，按作者的版本包大小重算已用配额。账号、作品、对话、上传的版本包和引用继续保留。
+4. 确认候选数据、包清单及入口健康后切换流量。提交前失败可恢复原环境。首次切换的旧备份和原卷保留在原处，旧附件不会进入候选文件卷。
 
-产物默认保留 30 天，API 到期返回 410。维护在 PG 锁定并复查执行输入引用后登记 DELETING，删除文件，再标记 EXPIRED 并释放配额；失败可重试且不重复释放。已被执行输入引用的产物文件继续保留用于审计，即使下载已到期。旧执行输入引用继续保留，不产生新脚本执行或新产物。运维不得直接删除被对话、回复任务或执行输入引用的文件。
+## 日常备份与恢复
 
-自动部署清单改为 `deploymentContract: 2`，只包含 backend/web 两个镜像。部署程序仍识别 contract 1 的历史三镜像记录，冻结、备份、恢复旧环境时按其已保存的服务配置处理；新候选环境不再创建执行器。恢复文件校验使用宿主机 Python 检查临时文件副本，不要求额外 Python 运行时镜像。
+运行 `python3 scripts/backup-conversation-skills.py --compose-file <活动配置> --env-file <环境文件> --project <活动项目名> --output <新的备份目录>`。脚本停止正在运行的后端，生成 PG custom dump、版本清单、仅含 `skills/packages/` 的文件归档和带 SHA-256 的 `complete.json`（schemaVersion 2），随后恢复后端。密钥另行备份。
 
-已有服务器首次升级前，应先更新经过审阅的宿主机 `scripts/` 与 `deploy/compose.prod.yaml`；旧部署程序只接受 contract 1，不能自行接受新清单。升级不会删除旧环境或历史执行记录，旧执行器在冻结时停止。不要直接删除旧工作目录或数据卷。
+恢复使用独立 Compose 项目与空数据卷。更新程序先核对归档摘要，再恢复 PG（含租户角色和 ACL）与文件卷，在启动前后分别校验 READY 包的文件大小和哈希。人工验收可读取原作品、打开已有对话、按指定版本读参考文件并导出整包。已发布的历史版本继续占用配额；逻辑删除和停用保留历史引用。

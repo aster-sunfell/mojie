@@ -44,7 +44,7 @@ SSE 的 `id` 使用十进制 `seq`，`event` 与信封中的 `type` 一致。公
 
 回复任务最多使用 16 次模型/32 次工具、120000 新增工具码点和 300 秒运行预算，存入配置快照；请求保存历史来源 ID 与完整逻辑输入。终态展示消息和对话活动槽在数据库事务内收尾。
 
-Skill 目录固定在回复任务上，版本包在文件卷不可变保存，PG 保存状态及引用；Skill 指导不授予权限。新增 context.compacted、skill.loaded、script.started、script.finished、artifact.created 持久化事件，按公开事件映射向作者更新状态。文件下载 attachment/nosniff。独立脚本沙箱及协调备份见 [运维说明](../design/conversation-skills-operations.md)。
+Skill 目录固定在回复任务上，版本包在文件卷不可变保存，PG 保存状态及引用；Skill 指导不授予权限。新增 context.compacted、skill.loaded 持久化事件，按公开事件映射向作者更新状态。文件下载 attachment/nosniff。文件卷及协调备份见 [运维说明](../design/conversation-skills-operations.md)。
 
 ## 统一助手上下文（2026-10-12）
 

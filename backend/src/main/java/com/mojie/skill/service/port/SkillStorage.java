@@ -12,13 +12,9 @@ public interface SkillStorage {
 
   Map<String, byte[]> unpack(byte[] bytes);
 
-  byte[] artifact(Artifact file);
-
   void discardVersion(String id);
 
-  void deleteArtifact(String id);
-
-  void cleanup(Set<String> versions, Set<String> uploads, Set<String> artifacts);
+  void cleanup(Set<String> versions, Set<String> uploads);
 
   void verify(Version version, List<FileEntry> files);
 }

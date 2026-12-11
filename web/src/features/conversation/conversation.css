@@ -49,8 +49,6 @@
 }
 @media(pointer:coarse){.conversationToolActivity>summary{min-height:44px}}
 .activityToolDetail{margin:2px 0 6px 8px;padding:10px 12px;max-height:min(320px,48dvh);border-radius:6px;background:#f3f5f2;color:#43564b;line-height:1.6;list-style:none;overflow-y:auto;overflow-wrap:anywhere}
-.messageResourceError{font-size:12px}
-.messageAttachments{display:flex;flex-direction:column;gap:6px;margin-top:10px;font-size:13px}
 .assistantEmptyMessage{color:#718379;font-size:14px;margin:4px 0 12px}
 .assistantProgress{display:flex;align-items:center;gap:8px;color:#718379;font-size:13px;padding:8px 0}
 .assistantProgress svg{animation:assistant-spin 1s linear infinite}

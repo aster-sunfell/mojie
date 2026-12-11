@@ -18,17 +18,18 @@ import java.nio.file.Path;
 import java.util.*;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.*;
 
 @Configuration
 @org.springframework.scheduling.annotation.EnableScheduling
 public class ConversationConfiguration {
   @Bean
-  SkillService skillService(DataSource db, TransactionRunner tx, PageCursor cursor) {
+  SkillService skillService(
+      DataSource db, TransactionRunner tx, PageCursor cursor, @Value("${mojie.data-dir}") Path dataDir) {
     return new SkillService(
         new JdbcSkillRepository(db),
-        new FileSkillStorage(
-            Path.of(System.getenv().getOrDefault("MOJIE_DATA_DIR", ".mojie-data"))),
+        new FileSkillStorage(dataDir),
         tx,
         cursor);
   }

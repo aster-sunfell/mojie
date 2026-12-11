@@ -25,7 +25,7 @@ class SkillLifecycleIT {
   void historicalPackagesUseCurrentPolicyAndPreserveUnsupportedFiles() throws Exception {
     try (TestDatabase database = new TestDatabase()) {
       var source = database.source();
-      Flyway.configure().dataSource(source).load().migrate();
+      Flyway.configure().dataSource(source).target("21").load().migrate();
       var repository = new JdbcSkillRepository(source);
       var skills =
           new SkillService(
@@ -52,7 +52,26 @@ class SkillLifecycleIT {
               + " compatibility='{\"environment\":{\"configured\":true},\"partialExecution\":false}'"
               + " WHERE id=?::uuid",
           upload.versionId());
+      db.update("UPDATE tb_skill_quota SET used_bytes = used_bytes + 40");
+      db.update("INSERT INTO tb_user(username, enabled) VALUES ('second', false)");
+      db.update(
+          "INSERT INTO tb_skill_quota(owner_id, used_bytes, reserved_bytes)"
+              + " SELECT id, 42, 7 FROM tb_user WHERE username='second'");
+
+      Flyway.configure().dataSource(source).load().migrate();
+      assertTrue((Boolean) db.first(
+          "SELECT to_regclass('tb_artifact') IS NULL AND to_regclass('tb_skill_execution') IS NULL AS gone")
+          .get("gone"));
+      assertEquals(0L, db.first(
+          "SELECT used_bytes FROM tb_skill_quota JOIN tb_user ON id=owner_id WHERE username='second'")
+          .get("usedBytes"));
+      assertEquals(7L, db.first(
+          "SELECT reserved_bytes FROM tb_skill_quota JOIN tb_user ON id=owner_id WHERE username='second'")
+          .get("reservedBytes"));
       var version = skills.requireVersion(upload.skillId(), upload.versionId());
+      assertEquals(version.sizeBytes(), db.first(
+          "SELECT used_bytes FROM tb_skill_quota JOIN tb_user ON id=owner_id WHERE username='legacy-owner'")
+          .get("usedBytes"));
       assertEquals("CONTEXT_ONLY", version.compatibility().path("mode").asText());
       assertFalse(version.compatibility().path("scriptExecution").asBoolean(true));
       assertEquals(2, version.compatibility().path("warnings").size());
@@ -69,9 +88,6 @@ class SkillLifecycleIT {
               .storage()
               .unpack(skills.export(upload.skillId(), version.id()))
               .get("scripts/check.py"));
-      assertEquals(
-          0,
-          ((Number) db.first("SELECT count(*) AS n FROM tb_skill_execution").get("n")).intValue());
     }
   }
 

@@ -22,7 +22,6 @@ import uuid
 
 BASE = Path(__file__).resolve().parent.parent
 SERVICES = {'backend': 'backend', 'web': 'nginx'}
-LEGACY_SERVICES = {**SERVICES, 'executor': 'skill-executor'}
 DIGEST = r'sha256:[0-9a-f]{64}'
 PRECOMMIT = {'PREPARED', 'DRAINING', 'FROZEN', 'CANDIDATE_READY', 'SWITCHED', 'ROLLING_BACK'}
 
@@ -63,11 +62,10 @@ def validate_release(value, repository):
         if type(value.get(name)) is not int or value[name] <= 0:
             raise ValueError('Invalid release sequence')
     contract = value.get('deploymentContract')
-    if value.get('sourceRef') != 'refs/heads/main' or contract not in (1, 2):
+    if value.get('sourceRef') != 'refs/heads/main' or contract != 3:
         raise ValueError('Unsupported deployment contract or source branch')
     images = value.get('images', {})
-    expected = LEGACY_SERVICES if contract == 1 else SERVICES
-    if set(images) != set(expected):
+    if set(images) != set(SERVICES):
         raise ValueError('A release must contain exactly the images required by its deployment contract')
     for name, ref in images.items():
         if not isinstance(ref, str) or not re.fullmatch(re.escape(prefix + '-' + name + '@') + DIGEST, ref):
@@ -152,6 +150,8 @@ class DockerDriver:
         execute(['docker', 'exec', self.gateway, 'nginx', '-s', 'reload'])
 
     def prepare(self, release, current):
+        if 'skill-executor' in read_json(current['compose'])['services']:
+            raise RuntimeError('Unsupported source deployment with a Skill executor')
         for image in release['images'].values():
             execute(['docker', 'pull', image])
         # Installed Compose is trusted local configuration, never taken from an artifact.
@@ -176,6 +176,8 @@ class DockerDriver:
         return self.make_record(resolved, 'mojie-r' + token, port, release['images'], token)
 
     def make_record(self, resolved, project, port, images, token):
+        if 'skill-executor' in resolved['services']:
+            raise RuntimeError('Install the current production Compose configuration')
         resolved = copy.deepcopy(resolved)
         directory = self.root / 'releases' / token
         directory.mkdir(parents=True, exist_ok=False, mode=0o700)
@@ -188,16 +190,8 @@ class DockerDriver:
             network.pop('name', None)
         for service in resolved['services'].values():
             service['restart'] = 'no'
-        if 'executor' not in images:
-            resolved['services'].pop('skill-executor', None)
-            resolved.get('networks', {}).pop('execution', None)
-            backend = resolved['services']['backend']
-            backend.get('environment', {}).pop('MOJIE_SKILL_EXECUTOR_URL', None)
-            networks = backend.get('networks', {})
-            if isinstance(networks, dict): networks.pop('execution', None)
-            elif 'execution' in networks: networks.remove('execution')
         for name, image in images.items():
-            service = LEGACY_SERVICES[name]
+            service = SERVICES[name]
             if service not in resolved['services']:
                 raise RuntimeError('Installed Compose does not support this release: ' + service)
             resolved['services'][service]['image'] = image
@@ -205,13 +199,6 @@ class DockerDriver:
         backend['environment']['MOJIE_MAINTENANCE_FILE'] = '/run/mojie-control/maintenance'
         backend['volumes'] = [v for v in backend['volumes'] if v['target'] != '/run/mojie-control']
         backend['volumes'].append({'type': 'bind', 'source': str(self.control), 'target': '/run/mojie-control', 'read_only': True, 'bind': {'selinux': 'z', 'create_host_path': True}})
-        # Retained contract-1 environments can still be restored during rollback.
-        if 'skill-executor' in resolved['services']:
-            executor = resolved['services']['skill-executor']
-            work_dir = str(self.root / 'executor' / token)
-            executor['environment']['MOJIE_EXECUTOR_WORK_DIR'] = work_dir
-            executor['volumes'] = [v for v in executor['volumes'] if v['target'] == '/var/run/docker.sock']
-            executor['volumes'].append({'type': 'bind', 'source': work_dir, 'target': work_dir, 'bind': {'selinux': 'z', 'create_host_path': True}})
         resolved['services']['nginx']['ports'] = [{'target': 80, 'published': str(port), 'host_ip': '127.0.0.1', 'protocol': 'tcp'}]
         path = directory / 'compose.json'
         write_json(path, resolved)
@@ -230,7 +217,6 @@ class DockerDriver:
     def drain(self, current):
         counts = [
             "SELECT count(*) FROM tb_skill_upload WHERE status IN ('UPLOADING','VALIDATING')",
-            "SELECT count(*) FROM tb_skill_execution WHERE status='STARTED'",
         ]
         if self.has_legacy_runs(current):
             counts.append("SELECT count(*) FROM tb_agent_run WHERE status IN ('QUEUED','RUNNING')")
@@ -252,12 +238,8 @@ class DockerDriver:
                 raise RuntimeError('Drain timed out; existing work is not interrupted')
             time.sleep(2)
 
-    def application_services(self, record):
-        installed = read_json(record['compose'])['services']
-        return [name for name in ('backend', 'skill-executor', 'nginx') if name in installed]
-
     def freeze(self, current):
-        services = self.application_services(current)
+        services = ('backend', 'nginx')
         self.command(current, 'stop', '-t', '60', *services)
         for service in services:
             info = json.loads(execute(['docker', 'inspect', self.container(current, service)]).stdout)[0]
@@ -300,6 +282,8 @@ class DockerDriver:
     def restore(self, candidate, backup):
         backup = Path(backup)
         completed = read_json(backup / 'complete.json')
+        if completed.get('schemaVersion') != 2:
+            raise RuntimeError('Expected a package-only backup (schemaVersion 2)')
         for name in ('manifest.json', 'postgres.dump', 'files.tar'):
             path = backup / name
             digest = hashlib.sha256()
@@ -311,7 +295,8 @@ class DockerDriver:
         with tarfile.open(backup / 'files.tar') as archive:
             for entry in archive:
                 path = Path(entry.name)
-                if path.is_absolute() or '..' in path.parts or not (entry.isfile() or entry.isdir()):
+                if (path.parts[:2] != ('skills', 'packages') or '..' in path.parts
+                        or not (entry.isfile() or entry.isdir())):
                     raise RuntimeError('Unsafe backup archive')
         self.command(candidate, 'up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '180', 'postgres')
         # A completed one-shot job is not a continuously running --wait target.
@@ -329,9 +314,8 @@ class DockerDriver:
             execute(['docker', 'run', '--rm', '-i', '--network', 'none', '-v', volume + ':/data', 'alpine:3.22', 'tar', '-C', '/data', '-xf', '-'], stdin=source)
         self.verify_files(candidate, backup)
 
-    def verify_files(self, candidate, backup, after_start=False):
+    def verify_files(self, candidate, backup):
         backup = Path(backup)
-        options = ['--skip-expired-artifacts'] if after_start else []
         # The host already runs Python. Verify a temporary copy without requiring a
         # Python runtime image, Docker socket in the application, or running uploaded code.
         with tempfile.TemporaryDirectory(prefix='verify-files-', dir=self.root) as temporary:
@@ -339,14 +323,14 @@ class DockerDriver:
             data.mkdir()
             execute(['docker', 'cp', self.container(candidate, 'backend') + ':/data/.', str(data)])
             execute([sys.executable, str(BASE / 'scripts/verify-skill-files.py'),
-                     '--manifest', str(backup / 'manifest.json'), '--data-dir', str(data), *options])
+                     '--manifest', str(backup / 'manifest.json'), '--data-dir', str(data)])
 
     def start(self, record):
         self.command(record, 'up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '180')
 
     def resume(self, record):
         # Start existing old containers; do not recreate them on a drain timeout.
-        self.command(record, 'start', 'postgres', *self.application_services(record))
+        self.command(record, 'start', 'postgres', 'backend', 'nginx')
         deadline = time.monotonic() + 180
         while True:
             try:
@@ -372,9 +356,6 @@ class DockerDriver:
         with urllib.request.urlopen(f'http://127.0.0.1:{record["port"]}/', timeout=10) as response:
             if response.status != 200 or b'<html' not in response.read().lower():
                 raise RuntimeError('Web frontend is not available')
-        if 'skill-executor' in self.application_services(record):
-            container = self.container(record, 'skill-executor')
-            execute(['docker', 'exec', container, 'python3', '-c', "import json,urllib.request; assert json.load(urllib.request.urlopen('http://127.0.0.1:8091/health',timeout=3))['status']=='UP'"])
         failed = self.sql(record, 'SELECT count(*) FROM flyway_schema_history WHERE NOT success')
         if failed != '0':
             raise RuntimeError('Flyway contains failed migrations')
@@ -458,7 +439,7 @@ class Deployment:
             self.driver.restore(candidate, state['backup'])
             self.driver.start(candidate)
             self.driver.verify(candidate, expected)
-            self.driver.verify_files(candidate, state['backup'], after_start=True)
+            self.driver.verify_files(candidate, state['backup'])
             state['phase'] = 'CANDIDATE_READY'
             self.save(state)
             self.driver.switch(candidate)
@@ -556,8 +537,7 @@ def register(config, driver, project, port):
     images = {}
     prefix = 'ghcr.io/' + config['repository'].lower()
     containers = []
-    installed_services = LEGACY_SERVICES if 'skill-executor' in resolved['services'] else SERVICES
-    for name, service in installed_services.items():
+    for name, service in SERVICES.items():
         command = ['docker', 'compose', '--env-file', config['envFile'], '-f', config['composeFile'], '-p', project, 'ps', '-a', '-q', service]
         container = execute(command, env=env).stdout.decode().strip()
         info = json.loads(execute(['docker', 'inspect', container]).stdout)[0]
@@ -581,13 +561,6 @@ def register(config, driver, project, port):
         raise RuntimeError('Running database does not use the expected independent data volume')
     containers.append(postgres)
     record = driver.make_record(resolved, project, port, images, 'initial-' + uuid.uuid4().hex[:8])
-    if 'skill-executor' in resolved['services']:
-        # Registration preserves an existing executor's mounts until that release retires.
-        spec = read_json(record['compose'])
-        spec['services']['skill-executor'] = copy.deepcopy(resolved['services']['skill-executor'])
-        spec['services']['skill-executor']['image'] = images['executor']
-        spec['services']['skill-executor']['restart'] = 'no'
-        write_json(record['compose'], spec)
     for container in containers:
         execute(['docker', 'update', '--restart', 'no', container])
     driver.gate(True)

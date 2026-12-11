@@ -46,15 +46,10 @@ def main():
     key_file = root / 'provider.keys'
     key_file.touch(mode=0o600)
     env = dict(os.environ, MOJIE_PROVIDER_KEY_FILE=str(key_file), MOJIE_IMAGE_TAG='verify', MOJIE_DB_PASSWORD='isolated_test_only',
-               MOJIE_CURSOR_SIGNING_KEY='isolated-test-cursor-key', MOJIE_MODEL_API_KEY='',
-               ANTHROPIC_API_KEY='', MOJIE_CONTROL_DIR=str(root / 'control'),
+               MOJIE_CURSOR_SIGNING_KEY='isolated-test-cursor-key', MOJIE_CONTROL_DIR=str(root / 'control'),
                MOJIE_BACKEND_IMAGE=args.old_backend,
                MOJIE_WEB_IMAGE=args.web)
     resolved = json.loads(execute(['docker', 'compose', '-f', str(BASE / 'deploy/compose.prod.yaml'), 'config', '--format', 'json'], env=env).stdout)
-    resolved['services']['backend']['environment']['MOJIE_MODEL_BASE_URL'] = ''
-    resolved['services']['backend']['environment']['MOJIE_MODEL_ID'] = ''
-    for name in ('MOJIE_MODEL_API_KEY', 'ANTHROPIC_API_KEY'):
-        resolved['services']['backend']['environment'][name] = ''
 
     class LocalDriver(DockerDriver):
         fixture = args.bad_backend

@@ -19,7 +19,7 @@ import org.springframework.stereotype.Component;
 @Component
 public final class ProviderRuntime implements ModelGateway {
   private final Providers providers;
-  private final ModelProperties properties;
+  private final ModelMetadataProperties metadataProperties;
   private final ModelStreamingProperties streaming;
   private final JdbcModelMetadataRepository cache;
   private final HttpModelMetadataClient client;
@@ -27,13 +27,13 @@ public final class ProviderRuntime implements ModelGateway {
 
   public ProviderRuntime(
       Providers providers,
-      ModelProperties properties,
+      ModelMetadataProperties metadataProperties,
       ModelStreamingProperties streaming,
       DataSource db,
       HttpModelMetadataClient client,
       Clock clock) {
     this.providers = providers;
-    this.properties = properties;
+    this.metadataProperties = metadataProperties;
     this.streaming = streaming;
     cache = new JdbcModelMetadataRepository(db);
     this.client = client;
@@ -70,8 +70,8 @@ public final class ProviderRuntime implements ModelGateway {
             cache,
             client,
             clock,
-            properties.metadata().refreshInterval(),
-            properties.metadata().maxCacheAge());
+            metadataProperties.refreshInterval(),
+            metadataProperties.maxCacheAge());
     resolver.loadCache();
     try {
       resolver.refreshIfNeeded();

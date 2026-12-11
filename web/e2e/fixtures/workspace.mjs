@@ -67,7 +67,7 @@ export async function mockWorkspace(page, { history = true,
     }
     if (path === '/conversation-reply-jobs') return data({ items: replyJobs, nextCursor: null })
     if (path.endsWith('/events')) return route.abort()
-    if (path.endsWith('/resources')) return data({ skills: [], artifacts: [] })
+    if (path.endsWith('/resources')) return data({ skills: [] })
     const job = replyJobs.find(item => path === `/conversation-reply-jobs/${item.id}` || path === `/conversation-reply-jobs/${item.id}/cancel`)
     if (job) {
       if (path.endsWith('/cancel')) { cancelled.push(job.id); job.cancelRequested = true }

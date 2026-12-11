@@ -20,7 +20,7 @@ public final class ReplyJobEventQueryService {
     Map<String, Object> payload = Map.of();
     switch (event.type()) {
       case "reply_job.queued", "reply_attempt.started", "reply_job.retry_wait" -> type = "reply.updated";
-      case "tool.started", "tool.finished", "model.finished", "skill.loaded", "artifact.created" -> type = "activity.updated";
+      case "tool.started", "tool.finished", "model.finished", "skill.loaded" -> type = "activity.updated";
       case "reply_job.succeeded", "reply_job.failed", "reply_job.cancelled" -> type = "reply.finished";
       case "model.text.delta" -> {
         if (!(event.payload() instanceof JsonNode data)

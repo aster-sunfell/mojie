@@ -33,6 +33,7 @@ class AccountIsolationIT {
           (ServletWebServerApplicationContext)
               new SpringApplication(MojieApplication.class)
                   .run(
+                      "--mojie.data-dir=" + dir.resolve("data"),
                       "--server.port=0",
                       "--server.address=127.0.0.1",
                       "--logging.level.root=ERROR",

@@ -25,7 +25,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.context.annotation.*;
 
 @Configuration
-@EnableConfigurationProperties({ModelProperties.class, ModelStreamingProperties.class})
+@EnableConfigurationProperties({ModelMetadataProperties.class, ModelStreamingProperties.class})
 public class AgentConfiguration {
   public record Services(
       ReplyJobService replyJobs,
@@ -85,8 +85,7 @@ public class AgentConfiguration {
   }
 
   @Bean(destroyMethod = "close")
-  HttpModelMetadataClient modelMetadataClient(ModelProperties properties, Clock clock) {
-    var metadata = properties.metadata();
+  HttpModelMetadataClient modelMetadataClient(ModelMetadataProperties metadata, Clock clock) {
     return new HttpModelMetadataClient(metadata.catalogUrl(), metadata.requestTimeout(), clock);
   }
 

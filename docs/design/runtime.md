@@ -23,6 +23,6 @@ Write transactions take the project lock before the conversation/job locks. The 
 
 发送消息时，系统将 16 次模型调用、32 次工具调用、120000 个新增工具码点和 300 秒运行预算存入回复任务的配置快照。每次模型请求保存历史来源 ID 与完整逻辑输入。任务结束时，正式助手消息和对话活动槽在同一数据库事务中更新。
 
-Skill 目录固定在回复任务上，版本包在文件卷不可变保存，PG 保存状态及引用；Skill 指导不授予权限。新增 context.compacted、skill.loaded、script.started、script.finished、artifact.created 持久化事件，继续使用按回复任务序号恢复的 SSE。文件下载 attachment/nosniff。独立脚本沙箱及协调备份见 [运维说明](../design/conversation-skills-operations.md)。
+Skill 目录固定在回复任务上，版本包在文件卷不可变保存，PG 保存状态及引用；Skill 指导不授予权限。新增 context.compacted、skill.loaded 持久化事件，继续使用按回复任务序号恢复的 SSE。文件下载 attachment/nosniff。文件卷及协调备份见 [运维说明](../design/conversation-skills-operations.md)。
 
 2026-10-12 更新：章节工具改名为 propose_chapter_edit，新增设定修改建议、设定版本与修订历史；输入区不再提供“仅分析”选项，助手依据作者指令决定是否生成建议；CHAT 不再接受，历史记录迁移为 ASSISTANT。当前协议以 [章节与设定修改建议](setting-edit-proposals.md) 为准。

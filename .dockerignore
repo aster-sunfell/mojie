@@ -2,6 +2,7 @@
 .agents/
 .codex/
 .aws/
+.mojie-data/
 reference/
 docs/*
 !docs/user-guide/

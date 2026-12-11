@@ -31,11 +31,11 @@ class ConversationStreamingIT {
       var source = (PGSimpleDataSource) database.source();
       String jdbc = source.getURL() + (source.getURL().contains("?") ? "&" : "?") + "currentSchema=" + source.getCurrentSchema();
       try (var context = (ServletWebServerApplicationContext) new SpringApplication(MojieApplication.class).run(
+          "--mojie.data-dir=" + temp.resolve("data"),
           "--server.port=0", "--MOJIE_DEV_TRACE=true", "--MOJIE_DEV_TRACE_TOKEN=integration-diagnostic", "--mojie.provider.key-file="+com.mojie.support.TestAccount.keys(temp), "--server.address=127.0.0.1",
           "--spring.datasource.url=" + jdbc, "--spring.datasource.username=" + source.getUser(),
           "--spring.datasource.password=" + source.getPassword(), "--spring.main.banner-mode=off", "--logging.level.root=ERROR",
-          "--mojie.provider.allowed-origins=http://127.0.0.1:" + provider.server.getAddress().getPort(),
-          "--mojie.model.id=test", "--mojie.model.context-tokens=1000000")) {
+          "--mojie.provider.allowed-origins=http://127.0.0.1:" + provider.server.getAddress().getPort())) {
         String base = "http://127.0.0.1:" + context.getWebServer().getPort() + "/api/v1";
         cookie=com.mojie.support.TestAccount.login(source,http,base,true);
         String providerId = request(base, "POST", "/providers", Map.of("name", "Stream test",

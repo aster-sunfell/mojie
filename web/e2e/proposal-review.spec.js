@@ -44,7 +44,7 @@ async function mockReview(page, { baseContent = base, currentContent = baseConte
     if (path === '/conversations/d') return data(conversation)
     if (path === '/conversations/d/messages') return data({ items: [{ id: 'm', seq: 2, replyJobId: 'r', role: 'ASSISTANT', content: job.analysis }], nextCursor: null })
     if (path === '/skills/references') return data({ items: [], nextCursor: null })
-    if (path === '/conversation-reply-jobs/r/resources') return data({ skills: [], artifacts: [] })
+    if (path === '/conversation-reply-jobs/r/resources') return data({ skills: [] })
     if (path === '/system/capabilities') return data({ agentConfigured: true, modelId: 'writing-model' })
     if (path === '/providers') return data({ items: [{ isDefault: true, modelId: 'writing-model', name: '写作供应商' }] })
     if (path === '/conversation-reply-jobs') return data({ items: [job], nextCursor: null })

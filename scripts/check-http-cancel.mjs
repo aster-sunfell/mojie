@@ -131,9 +131,6 @@ try {
       ...process.env, ...fixture.environment(modelPort),
       MOJIE_PORT: String(apiPort), MOJIE_BIND_HOST: '127.0.0.1',
       MOJIE_DB_URL: dbUrl, MOJIE_DB_USER: dbUser, MOJIE_DB_PASSWORD: dbPassword,
-      MOJIE_MODEL_ID: 'claude-test', MOJIE_MODEL_CONTEXT_TOKENS: '200000',
-      ANTHROPIC_API_KEY: 'local-cancel-test',
-      MOJIE_ANTHROPIC_BASE_URL: `http://127.0.0.1:${modelPort}`,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   })

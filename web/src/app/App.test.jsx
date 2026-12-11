@@ -19,7 +19,7 @@ function renderApp(replyJobIds = []) {
     if (url.startsWith('/api/v1/conversations/dialog/messages?')) return Promise.resolve(reply({ items: replyJobIds.map((replyJobId, index) => ({ id: `m${index}`, replyJobId, role: 'ASSISTANT', content: `建议 ${replyJobId}`, seq: index * 2 + 2 })), nextCursor: null }))
     if (url === '/api/v1/skills/references') return Promise.resolve(reply({ items: [], nextCursor: null }))
     if (url === '/api/v1/conversation-reply-jobs?projectId=p&limit=20') return Promise.resolve(reply({ items: [], nextCursor: null }))
-    if (url.endsWith('/resources')) return Promise.resolve(reply({ skills: [], artifacts: [] }))
+    if (url.endsWith('/resources')) return Promise.resolve(reply({ skills: [] }))
     return previous(url, options)
   })
   return render(<App />)

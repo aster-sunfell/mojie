@@ -8,7 +8,6 @@ import com.mojie.common.transaction.TransactionRunner;
 import com.mojie.skill.model.SkillModels.*;
 import com.mojie.skill.repository.SkillRepository;
 import com.mojie.skill.service.port.*;
-import java.time.Instant;
 import java.util.*;
 
 public final class SkillService {
@@ -31,14 +30,6 @@ public final class SkillService {
             repo.fail(upload.id(), "SERVICE_RESTARTED", "Upload interrupted by service restart");
             return null;
           });
-    for (var execution : repo.unfinishedExecutions()) {
-      tx.required(
-          () -> {
-            repo.finishExecution(
-                execution.id(), "FAILED", null, "", "Service restarted", "SERVICE_RESTARTED");
-            return null;
-          });
-    }
     for (var version : repo.allReadyVersions())
       try {
         storage.verify(version, repo.files(version.id()));
@@ -52,23 +43,11 @@ public final class SkillService {
   }
 
   public void maintain() {
-    for (var artifact : repo.expiringArtifacts())
-      if (tx.required(() -> repo.claimExpiration(artifact.id()))) {
-        storage.deleteArtifact(artifact.id());
-        tx.required(
-            () -> {
-              repo.finishExpiration(artifact.id());
-              return null;
-            });
-      }
     storage.cleanup(
         repo.retainedVersions().stream()
             .map(com.mojie.skill.model.RecoveryModels.Retained::id)
             .collect(java.util.stream.Collectors.toSet()),
         repo.retainedUploads().stream()
-            .map(com.mojie.skill.model.RecoveryModels.Retained::id)
-            .collect(java.util.stream.Collectors.toSet()),
-        repo.retainedArtifacts().stream()
             .map(com.mojie.skill.model.RecoveryModels.Retained::id)
             .collect(java.util.stream.Collectors.toSet()));
   }
@@ -111,10 +90,6 @@ public final class SkillService {
   public List<String> loadedSkillNames(String id) {
     return repo.replyJobSkills(id).stream().filter(ReplyJobSkill::loaded)
         .map(s -> s.metadata().path("name").asText(s.name())).distinct().toList();
-  }
-
-  public List<Artifact> replyJobArtifacts(String replyJobId) {
-    return repo.artifacts(replyJobId);
   }
 
   public Map<String, Object> capabilities() {
@@ -364,19 +339,6 @@ public final class SkillService {
       files.put(e.getKey(), data);
     }
     return importPackage(skill, files);
-  }
-
-  public Artifact artifact(String id) {
-    Artifact a = repo.artifact(id);
-    if (a == null) throw missing();
-    return a;
-  }
-
-  public byte[] downloadArtifact(String id) {
-    Artifact a = artifact(id);
-    if (!a.status().equals("READY") || Instant.parse(a.expiresAt()).isBefore(Instant.now()))
-      throw new BusinessException("ARTIFACT_EXPIRED", "Artifact has expired");
-    return storage.artifact(a);
   }
 
   private static BusinessException missing() {

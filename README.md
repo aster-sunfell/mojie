@@ -4,47 +4,23 @@
 
 ## 本地开发
 
-以下步骤适用于 Linux，需要 JDK 21、Maven、Node.js 20+ 和 Docker Compose。所有命令均在仓库根目录执行。
-
-### 首次准备
-
-复制本地配置并安装前端依赖。
+Linux 开发环境需要 Docker Compose v2.24+ 和 Node.js 20+。在仓库根目录执行：
 
 ```bash
 cp -n deploy/.env.example deploy/.env
 npm --prefix web ci
-```
-
-### 启动服务
-
-先启动 PostgreSQL 和 Nginx。数据库就绪后，命令会返回终端。
-
-```bash
-docker compose -f deploy/compose.yaml -p deploy up -d --wait postgres nginx
-```
-
-在一个终端启动 Java 后端。脚本会构建应用，启动时自动执行数据库迁移。
-
-```bash
-sh scripts/start-local-backend.sh
-```
-
-在另一个终端启动前端。
-
-```bash
+sh scripts/start-local-services.sh
 npm --prefix web run dev
 ```
 
-浏览器打开 <http://127.0.0.1:8088>。前端支持热更新。修改 Java 代码后，停止后端并重新运行启动脚本。
+打开 <http://127.0.0.1:8088>。启动脚本会构建后端镜像，启动 PostgreSQL、后端和 Nginx，并等待后端迁移完成和健康检查通过。Vite 在宿主机提供热更新。修改 Java 后重新运行启动脚本；查看后端日志用 `docker compose -f deploy/compose.yaml -p deploy logs -f backend`。
 
-### 首次登录
+开发和生产各自使用两个 Docker 命名卷。开发数据库沿用 `deploy_mojie_pgdata`，Skill 包和上传暂存写入 `deploy_mojie_files`，挂载在后端的 `/data`。已有开发环境首次切换时先停止宿主机 Java。如果原文件目录里有已发布的 Skill 包，在启动新后端前按[存储切换说明](docs/design/conversation-skills-operations.md)复制这些包。
 
-后端启动后，先在 PostgreSQL 创建开发账号，再登录工作台编辑作品和章节。要使用写作助手，还需在 `deploy/.env` 中将 `MOJIE_PROVIDER_KEY_FILE` 指向加密主密钥文件，重启后端，再到「设置 → 模型供应商」添加模型。[账号创建与模型配置指南](docs/user-guide/accounts-and-providers.md)
+后端就绪后在 PostgreSQL 创建开发账号。使用写作助手时，在 `deploy/.env` 指定宿主机密钥文件 `MOJIE_PROVIDER_KEY_FILE`，重新运行启动脚本，再到「设置 → 模型供应商」配置模型。[账号创建与模型配置指南](docs/user-guide/accounts-and-providers.md)
 
-### 停止服务
-
-在前后端终端分别按 `Ctrl+C`，然后停止容器。下次启动可继续使用已有数据。
+用 Ctrl+C 停止 Vite，再停止开发容器。下次启动会复用两个卷。
 
 ```bash
-docker compose -f deploy/compose.yaml -p deploy stop nginx postgres
+docker compose -f deploy/compose.yaml -p deploy stop
 ```

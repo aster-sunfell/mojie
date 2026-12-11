@@ -90,7 +90,7 @@ function setup({ initial = [], initialMessages = {}, result = 'SUCCEEDED', befor
     if (path === '/conversation-reply-jobs') return reply({ items: Object.values(replyJobs).map(r => ({ ...r })), nextCursor: null })
     const replyJobId = path.match(/^\/conversation-reply-jobs\/([^/]+)/)?.[1], job = replyJobs[replyJobId]
     if (job) {
-      if (path.endsWith('/resources')) return reply({ skills: [], artifacts: [] })
+      if (path.endsWith('/resources')) return reply({ skills: [] })
       if (path.endsWith('/cancel')) { cancelled.push(replyJobId); job.cancelRequested = true }
       return reply({ ...job })
     }

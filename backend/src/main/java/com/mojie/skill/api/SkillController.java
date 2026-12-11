@@ -146,30 +146,10 @@ public final class SkillController {
         f.relativePath().substring(f.relativePath().lastIndexOf('/') + 1));
   }
 
-  @GetMapping("/artifacts/{id}")
-  public Object artifact(@PathVariable String id) {
-    return PublicArtifact.of(service.artifact(id));
-  }
-
-  @GetMapping("/artifacts/{id}/download")
-  public ResponseEntity<byte[]> artifactDownload(@PathVariable String id) {
-    var a = service.artifact(id);
-    return download(service.downloadArtifact(id), a.name());
-  }
-
-  public record PublicArtifact(String id, String name, String expiresAt, String status) {
-    static PublicArtifact of(Artifact artifact) {
-      boolean available = "READY".equals(artifact.status())
-          && java.time.Instant.parse(artifact.expiresAt()).isAfter(java.time.Instant.now());
-      return new PublicArtifact(artifact.id(), artifact.name(), artifact.expiresAt(), available ? "READY" : "EXPIRED");
-    }
-  }
-
   @GetMapping("/conversation-reply-jobs/{id}/resources")
   public Object resources(@PathVariable String id) {
     replyJobs.scoped(id);
-    return Map.of("skills", service.loadedSkillNames(id),
-        "artifacts", service.replyJobArtifacts(id).stream().map(PublicArtifact::of).toList());
+    return Map.of("skills", service.loadedSkillNames(id));
   }
 
   private static ResponseEntity<byte[]> download(byte[] bytes, String name) {

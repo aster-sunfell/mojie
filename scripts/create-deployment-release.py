@@ -19,7 +19,7 @@ def main():
             raise ValueError('Unexpected image artifact')
         images.update(part)
     release = {
-        'schemaVersion': 1, 'deploymentContract': 2,
+        'schemaVersion': 1, 'deploymentContract': 3,
         'repository': os.environ['GITHUB_REPOSITORY'],
         'commit': os.environ['GITHUB_SHA'], 'sourceRef': os.environ['GITHUB_REF'],
         'runId': int(os.environ['GITHUB_RUN_ID']),

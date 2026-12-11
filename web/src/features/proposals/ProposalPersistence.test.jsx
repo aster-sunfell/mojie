@@ -58,7 +58,7 @@ function setup({ beforeSave, content = base } = {}) {
     if (path === '/edit-proposals/q') return reply(structuredClone(proposal))
     if (path === '/conversation-reply-jobs') return reply({ items: [job], nextCursor: null })
     if (path === '/conversation-reply-jobs/r') return reply(job)
-    if (path === '/conversation-reply-jobs/r/resources') return reply({ skills: [], artifacts: [] })
+    if (path === '/conversation-reply-jobs/r/resources') return reply({ skills: [] })
     if (path === '/system/capabilities') return reply({ agentConfigured: false })
     if (path === '/skills/references') return reply({ items: [], nextCursor: null })
     throw new Error(`Unexpected request ${url}`)

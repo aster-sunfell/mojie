@@ -4,80 +4,21 @@
 
 自动更新、隔离迁移与失败回退的设计见 [安全自动更新与失败回退方案](safe-update-and-rollback.md)，首版代码的安装与维护界面说明见 [操作说明](safe-update-operations.md)。生产服务器尚未接入或验证，未安装更新服务时仍按本文的手动流程操作。
 
-## 目标与生命周期
+## 本地与生产
 
-| 场景 | PostgreSQL | Nginx | Java 后端 | 前端构建 / 开发 | 生命周期 |
-| --- | --- | --- | --- | --- | --- |
-| 本地开发 | Docker 容器 | Docker 容器，按需启动 | 本机 Java 21，按需启动 | 本机 Node 20+ / Vite，按需启动 | PostgreSQL 与 Nginx 均由开发者手动启动、停止；本机进程各自按需启动 |
-| 远程部署 | Docker 容器 | Docker 容器，持续运行 | Docker 容器中的 Java 21 | GitHub Actions 中构建，静态页面封装在 Nginx 镜像中 | 首次部署后持续运行；容器退出或宿主机重启后自动恢复 |
+两个环境均以 Compose 启动 PostgreSQL、后端、文件卷初始化任务和 Nginx。数据库使用项目独立的 `mojie_pgdata` 卷，后端以 UID 10001 在 `mojie_files:/data` 写入 Skill 包和上传暂存。后端启动时执行 Flyway 迁移。版本文件和数据库的协调备份见[存储运维说明](conversation-skills-operations.md)。
 
-`docker compose up -d` 只让容器在后台运行，不决定重启策略。本地 PostgreSQL 与 Nginx 均明确设置 `restart: "no"`；远程 PostgreSQL、后端与 Nginx 设置 `restart: always`，并启用宿主机上的 Docker 开机启动。远程前端是静态构建产物，Node 只存在于 CI 构建阶段，无需常驻 Node 服务。远程宿主机无需安装 Maven、Java、Node、PostgreSQL 或 Nginx，只需 Docker 和支持 `up --wait` 的 Compose v2。
+本地项目沿用 `deploy`，从 `backend/Dockerfile` 构建镜像。开发 API 和数据库端口仅绑定宿主机回环地址，Nginx 在 Linux 主机网络通过 `127.0.0.1:8080` 访问后端，通过 `127.0.0.1:5173` 访问宿主机 Vite。浏览器入口为 `http://127.0.0.1:8088`，支持 HMR 和 SSE。日常启停命令见[项目 README](../../README.md)。
 
-## 当前实现与调整范围
+生产拉取 CI 发布的 backend/web 镜像，通过 Compose 内部网络连接 `postgres:5432` 和 `backend:8080`。生产 Nginx 提供静态页面，SSE 路由关闭代理缓冲。对外使用 HTTPS 入口及 Secure Cookie，数据库和后端仅在容器网络开放。开发和生产各自提供供应商主密钥，后端通过只读挂载读取。
 
-- [本地 Compose](../../deploy/compose.yaml) 定义按需启动的 PostgreSQL 和 Nginx；PostgreSQL 端口绑定 `127.0.0.1:5432`。
-- [后端配置](../../backend/src/main/resources/application.yaml) 默认连接 `localhost:5432`，监听 `127.0.0.1:8080`；生产 Compose 为容器覆盖这两个地址。
-- [Vite 配置](../../web/vite.config.js) 将 `/api` 代理到本机 8080；[前端 API](../../web/src/shared/api/client.js) 使用相对路径，适合让本地与远程浏览器统一从 Nginx 入口访问。
-- [Nginx 本地配置](../../deploy/nginx.conf) 代理本机 Vite 和 Java；[生产配置](../../deploy/nginx.prod.conf) 提供静态页面并代理容器后端。
-- [生产 Compose](../../deploy/compose.prod.yaml) 定义 PostgreSQL、后端和 Nginx 三个持续运行的服务，前后端只声明 `image`，不包含 `build`。
+生产环境通过 `deploy/.env.prod` 设置数据库密码、稳定的 `MOJIE_CURSOR_SIGNING_KEY` 和镜像提交 SHA。模型供应商通过设置页配置。已有 PostgreSQL 卷的密码轮换需要修改数据库用户密码。构建环境和生产密钥独立管理。
 
-镜像与环境文件的职责如下：
-
-| 文件 | 作用 |
-| --- | --- |
-| `.github/workflows/images.yml` | PR 执行测试；`main` 测试通过后构建前后端镜像并发布到 GHCR，以完整提交 SHA 为标签 |
-| `backend/Dockerfile` | 多阶段构建：Maven/JDK 21 编译可执行 JAR；最终镜像只保留 Java 21 运行环境和 JAR |
-| `backend/.dockerignore` | 排除 `target` 等本地产物 |
-| `web/Dockerfile` | 用锁文件执行 `npm ci`、`npm run build`；将 `dist` 复制到 Nginx 镜像 |
-| `.dockerignore` | 前端构建以仓库根目录为 context，排除无关目录及本地产物 |
-| `deploy/compose.prod.yaml` | 独立定义三个常驻服务、网络、数据卷、健康检查和重启策略；使用指定 SHA 的 GHCR 前后端镜像 |
-| `deploy/.env.example` | 本地与生产共用的环境变量示例；分别复制为不入库的 `deploy/.env` 和 `deploy/.env.prod` |
-| `deploy/nginx.conf` | 本地 Nginx：`/` 代理到本机 Vite，`/api` 代理到本机 Java；支持 Vite 热更新和 SSE |
-| `deploy/nginx.prod.conf` | 远程 Nginx：提供前端静态文件，并将 `/api` 代理到后端；SSE 路径关闭代理缓冲 |
-
-本地 Compose 的 `nginx` 服务使用 Nginx 镜像，只读挂载 `nginx.conf`，并与 PostgreSQL 一样设置 `restart: "no"`；它不依赖 PostgreSQL 的健康状态，以便单独测试前端。`.gitignore` 排除了实际使用的 `deploy/.env` 和 `deploy/.env.prod`。生产 Compose 独立定义服务，不与本地 Compose 叠加，以免本地 PostgreSQL 主机端口映射进入生产。本地沿用原有的 `deploy` 项目名及数据库卷，生产使用 `mojie-prod` 项目名，使两套容器、网络和数据卷彼此隔离。
-
-## 网络、配置与启动顺序
-
-本地后端继续使用 `jdbc:postgresql://localhost:5432/mojie`。在当前 Linux 开发环境中，本地 Nginx 容器使用 `network_mode: host`，配置为仅监听 `127.0.0.1:8088`，将 `/api` 转发到本机 Java 的 `127.0.0.1:8080`，将其余前端请求转发到本机 Vite 的 `127.0.0.1:5173`。这样 Java 与 Vite 可继续只监听本机回环地址。本地 Nginx 不设置 Compose `ports`，浏览器统一打开 `http://127.0.0.1:8088`。开发配置还需转发 WebSocket Upgrade，并将 Vite HMR 的浏览器端端口设为 8088；SSE 路径关闭代理缓冲。直接访问 Vite 的 5173 端口仅用于调试，不作为本地集成测试入口。
-
-本地 Nginx 与 PostgreSQL 可分别按需启动：只测后端 API 时无需启动 Nginx；通过浏览器测试工作台时启动 Nginx 和 Vite，相关 API 功能还需要本机 Java 与 PostgreSQL。Nginx 可先于本机进程启动，此时对应上游尚未启动的请求会暂时失败。现有 Vite `/api` 代理可供直接访问 5173 的调试场景使用，浏览器通过 8088 访问时由 Nginx 代理 `/api`。
-
-远程容器使用如下内部地址：
-
-| 配置 | 远程部署值 |
-| --- | --- |
-| `MOJIE_DB_URL` | `jdbc:postgresql://postgres:5432/mojie` |
-| `MOJIE_BIND_HOST` | `0.0.0.0` |
-| Nginx `/api` 上游 | `http://backend:8080` |
-
-远程 PostgreSQL 不发布主机端口，后端也只在 Compose 网络内供 Nginx 访问；默认只有 Nginx 绑定服务器的 `127.0.0.1:8088`。要从其他机器访问，应在其前面配置受保护的 HTTPS 入口；需要调整绑定地址与端口时，可在 `deploy/.env.prod` 中设置可选的 `MOJIE_HTTP_BIND` 和 `MOJIE_HTTP_PORT`，生产 Compose 未设置时使用默认值。Nginx 代理保留原始 `/api` 路径，并为 SSE 关闭缓冲、设置较长的读取超时。
-
-生产环境必须在 `deploy/.env.prod` 中显式提供数据库密码，以及稳定且私密的 `MOJIE_CURSOR_SIGNING_KEY`；启用模型任务时再提供 `MOJIE_MODEL_API_KEY`。还需设置 `MOJIE_IMAGE_TAG` 为 Actions 全部成功的完整提交 SHA；`MOJIE_IMAGE_PREFIX` 默认为 `ghcr.io/aster-sunfell/mojie`，迁移仓库时同步修改。前后端必须使用同一标签。可从 [共用示例](../../deploy/.env.example) 复制，取消注释并填入真实值后保留在服务器，不提交到 Git。CI 无需生产密钥，前后端构建产物不得包含模型密钥。`MOJIE_MODEL_ID` 等按部署需要配置。更改已有 PostgreSQL 数据卷对应的 `POSTGRES_PASSWORD` 环境变量不会自动修改数据库中已有用户的密码，轮换密码需要单独操作。
-
-模型配置通过 `application.yaml` 绑定。上下文窗口优先读取供应商元数据，缺少该字段时查询 models.dev 中与供应商和完整模型 ID 对应的条目；结果存入 PostgreSQL 缓存，默认每 24 小时刷新，获取失败时可继续使用 7 天内的缓存。无可用元数据时仍提供内容编辑和健康检查，暂停受理新的模型任务。自定义服务可选用 `MOJIE_MODEL_CONTEXT_TOKENS` 覆盖窗口，目录请求不携带模型密钥。
+模型配置由账号在「设置 → 模型供应商」中保存。上下文窗口优先读取供应商元数据，缺少该字段时查询 models.dev 中与供应商和完整模型 ID 对应的条目；结果存入 PostgreSQL 缓存，默认每 24 小时刷新，获取失败时可继续使用 7 天内的缓存。无可用元数据时仍提供内容编辑和健康检查，暂停受理新的模型任务。自定义服务可在供应商设置中填写上下文窗口，目录请求不携带模型密钥。
 
 V8 数据库迁移移除作者身份，保留历史内容并改为实例范围的任务幂等约束；历史请求键冲突时迁移回滚。升级时先停止旧后端，再启动新版本执行迁移。V9 新增模型元数据缓存。
 
 生产配置在 PostgreSQL 健康后启动后端，后端健康后再开放 Nginx。后端启动时由 `StartupLifecycle.start()` 执行 Flyway 迁移和旧进程任务清理。[健康接口](../../backend/src/main/java/com/mojie/system/api/SystemController.java) 在调度器为 `DEGRADED` 时仍返回 HTTP 200，因此容器健康检查解析响应体，只接受 `UP`。Compose 的 `depends_on` 处理初次启动顺序，不能代替运行期健康监控；`restart: always` 只会重启已退出的容器。
-
-## 操作方式
-
-以下本地命令从仓库根目录执行，后端与前端命令各占用一个终端。
-
-```bash
-# 本地：按需分别启动、停止容器；stop 保留数据库卷
-docker compose -f deploy/compose.yaml -p deploy up -d postgres
-docker compose -f deploy/compose.yaml -p deploy up -d nginx
-docker compose -f deploy/compose.yaml -p deploy stop nginx
-docker compose -f deploy/compose.yaml -p deploy stop postgres
-
-# 本地：后端与前端分别按需启动
-sh scripts/start-local-backend.sh
-(cd web && npm ci && npm run dev)
-```
-
-远程宿主机还需启用 Docker 服务的开机启动。`down` 会移除容器，因此不作为日常暂停命令；删除数据卷（例如 `down -v`）会删除数据库数据。生产数据卷需要定期备份并验证恢复。
 
 ## CI 构建与 GHCR 发布
 
@@ -134,7 +75,7 @@ curl --fail http://127.0.0.1:8088/api/v1/health
 
 生产 Compose 没有 `build`，`--no-build` 明确阻止在服务器编译。`--wait` 等待三个容器健康；失败时查看 `docker compose --env-file deploy/.env.prod -f deploy/compose.prod.yaml -p mojie-prod logs --tail 100`，检查后端配置和数据库连接。如果设置了自定义 HTTP 端口，相应修改 curl 地址。健康接口在 `DEGRADED` 时也返回 HTTP 200，必须确认响应体的 `status` 为 `UP`；还需实际检查前端页面、API 编辑和 SSE。
 
-`main` 是发布分支；如将来改用其他分支，应同步修改工作流和 fetch 命令。`deploy/.env.prod` 保留在服务器，不随 Git 更新；生产 Compose 会把其中的数据库密码、模型密钥等变量传给相应服务。更新不需要在服务器安装源码构建工具。
+`main` 是发布分支；如将来改用其他分支，应同步修改工作流和 fetch 命令。`deploy/.env.prod` 保留在服务器，不随 Git 更新；生产 Compose 会把其中的数据库密码传给相应服务，并向后端只读挂载供应商加密主密钥。更新不需要在服务器安装源码构建工具。
 
 正常应用更新不执行 `docker compose down`，并保留 PostgreSQL 数据卷。若本次提交包含数据库迁移，发布前备份数据库并确认迁移与当前数据兼容；若更换 PostgreSQL 大版本或镜像配置，单独制定数据库升级步骤。后端重建会造成短暂服务中断。V19 起，新实例可以领取已入队的回复任务。运行中任务等租约过期后按已提交的输出决定是否重试。升级到 V19 时需先排空任务并停止旧后端，旧版本仍依赖已删除的列。
 
@@ -159,7 +100,7 @@ curl --fail http://127.0.0.1:8088/api/v1/health
 
 ## 验收与边界
 
-1. 本地 PostgreSQL 与 Nginx 均可单独按需启动、停止；手动停止后，重启 Docker 或宿主机不会自动启动它们，数据库卷仍在。本机 Java 与 Vite 不随 Compose 启动。
+1. 本地 PostgreSQL 与 Nginx 均可单独按需启动、停止；手动停止后，重启 Docker 或宿主机不会自动启动它们，数据库卷仍在。后端由 Compose 启动，Vite 在宿主机运行。
 2. 本地浏览器通过 `127.0.0.1:8088` 访问工作台；普通 API、SSE 与 Vite 热更新都经过容器中的 Nginx。
 3. Actions 全部成功后发布同一完整 SHA 的前后端镜像；远程主机仅用 Docker / Compose 拉取并启动服务，无需 Maven、Java 或 Node；浏览器同源访问前端、普通 API 和 SSE。
 4. 单个生产容器意外退出及宿主机重启后，三个常驻服务恢复；数据库未向主机发布端口。验证服务健康状态，而不只验证容器进程存在。

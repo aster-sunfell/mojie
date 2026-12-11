@@ -1,5 +1,4 @@
-import React, { useEffect, useState } from 'react'
-import { api, readableError } from '../../shared/api/client.js'
+import React from 'react'
 import { Markdown } from '../../shared/ui/Markdown.jsx'
 import { ConversationActivity } from './ConversationActivity.jsx'
 
@@ -22,17 +21,6 @@ function MessageTime({ value }) {
 }
 
 export function ConversationTurn({ message, reply, job, onRetry, canRetry, connection, cancelRequested }) {
-  const [resources, setResources] = useState(null), [resourceError, setResourceError] = useState('')
-  const [retryResources, setRetryResources] = useState(0)
-  useEffect(() => { setResources(null); setResourceError('') }, [job?.id])
-  useEffect(() => {
-    if (!job) return
-    let disposed = false
-    api(`/conversation-reply-jobs/${job.id}/resources`).then(value => {
-      if (!disposed) { setResources(value); setResourceError('') }
-    }).catch(e => { if (!disposed) setResourceError(readableError(e)) })
-    return () => { disposed = true }
-  }, [job?.id, job?.status, retryResources])
   const user = message.role === 'USER'
   const assistant = reply || (!user ? message : null)
   const status = job?.status || message.status
@@ -53,9 +41,6 @@ export function ConversationTurn({ message, reply, job, onRetry, canRetry, conne
     {failed && <div className="turnFailure" role="status"><span>本轮{status === 'FAILED' ? '失败' : '已停止'}，未完成回答。</span>
       {canRetry && <button className="link" onClick={() => onRetry(message)}>重试本轮</button>}
       {job?.failureMessage && <p className="error">{job.failureMessage}</p>}</div>}
-    {resources?.artifacts?.length > 0 && <div className="messageAttachments">{resources.artifacts.map(a =>
-      a.status === 'EXPIRED' ? <span key={a.id}>{a.name} · 已过期</span> : <a key={a.id} href={`/api/v1/artifacts/${a.id}/download`} download>{a.name}{failed ? ' · 未完成任务产物' : ''} · 到期 {new Date(a.expiresAt).toLocaleDateString()}</a>)}</div>}
-    {resourceError && <p className="error messageResourceError">附件与 Skill 信息暂不可用：{resourceError}<button className="link" onClick={() => setRetryResources(v => v + 1)}>重试加载</button></p>}
     <MessageTime value={assistant?.createdAt || job?.finishedAt} />
     </article>}
   </>
