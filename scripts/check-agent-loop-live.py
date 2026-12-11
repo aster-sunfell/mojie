@@ -67,10 +67,10 @@ class Audit:
         temporary.write_text(json.dumps(self.report, ensure_ascii=False, indent=2) + "\n")
         temporary.replace(self.output)
 
-    def api(self, path, method="GET", body=None):
+    def api(self, path, method="GET", body=None, headers=None):
         request = urllib.request.Request(self.base + path, method=method,
                   data=None if body is None else json.dumps(body, ensure_ascii=False).encode(),
-                  headers={**self.headers, "Content-Type": "application/json"})
+                  headers={**self.headers, "Content-Type": "application/json", **(headers or {})})
         try:
             with urllib.request.urlopen(request, timeout=15) as response:
                 return json.load(response)["data"]
@@ -122,20 +122,25 @@ class Audit:
         entry.update(elapsedSeconds=round(time.monotonic() - started, 1), job=job)
         self.save()
         current = self.api("/chapters/" + target["id"])
+        trace = self.api("/conversation-reply-jobs/" + reply_job_id + "/trace",
+                         headers={"X-Mojie-Diagnostic-Token": os.environ["MOJIE_DEV_TRACE_TOKEN"]})
+        provided_seqs = {seq for call in trace["modelCalls"] if call["status"] == "SUCCEEDED"
+                         for seq in call["inputMessageSeqs"]}
+        provided_tools = {message["toolExecutionId"] for message in trace["messages"]
+                          if message["messageSeq"] in provided_seqs and message.get("toolExecutionId")}
         checks = dict(succeeded=job["status"] == "SUCCEEDED",
                       chapterUnchangedBeforeAdoption=current["content"] == fixture["target"] and current["version"] == target["version"],
                       targetFullReadProvided=any(s["kind"] == "FULL_CHAPTER" and s.get("chapterId") == target["id"]
-                                                and s["providedToModel"] for s in job["sources"]),
-                      expectedProposalPresence=bool(job.get("proposalId")) == ("expected" in fixture))
-        trace = self.api("/conversation-reply-jobs/" + reply_job_id + "/trace")
+                                                and s["toolExecutionId"] in provided_tools for s in trace["sources"]),
+                      expectedProposalPresence=bool(job["proposals"]) == ("expected" in fixture))
         entry["modelId"] = trace.get("modelId")
         entry["modelConfig"] = trace.get("modelConfig")
         checks["expectedPersistedModel"] = trace.get("modelId") == self.report["expectedModel"]
         entry["modelCalls"] = [{k: call.get(k) for k in
                                ["callIndex", "status", "finishReason", "rawFinishReason", "usage", "errorCode", "errorDetail"]}
                               for call in trace["modelCalls"]]
-        if job.get("proposalId"):
-            proposal = self.api("/edit-proposals/" + job["proposalId"])
+        if job["proposals"]:
+            proposal = self.api("/edit-proposals/" + job["proposals"][0]["proposalId"])
             entry["proposal"] = proposal
             entry["proposalCodePoints"] = len(proposal["proposedContent"])
             checks["proposalPending"] = proposal["status"] == "PENDING"
@@ -154,14 +159,14 @@ class Audit:
                                      headers={**self.headers, "Last-Event-ID": "2"}), timeout=15) as response:
             events = [json.loads(line[5:]) for line in response.read().decode().splitlines() if line.startswith("data:")]
         entry["sseReplay"] = dict(count=len(events), lastType=events[-1]["type"] if events else None)
-        checks["sseContinuousToTerminal"] = bool(events) and all(e["seq"] == 3 + i for i, e in enumerate(events)) \
-            and events[-1]["type"] == "reply_job." + job["status"].lower()
+        checks["sseContinuousToTerminal"] = bool(events) and all(e["seq"] > (events[i-1]["seq"] if i else 2) for i, e in enumerate(events)) \
+            and events[-1]["type"] == "reply.finished"
         entry["checks"] = checks
         entry["passed"] = all(checks.values())
         self.save()
         print(json.dumps(dict(caseId=fixture["id"], replyJobId=reply_job_id, status=job["status"], passed=entry["passed"],
-                              elapsedSeconds=entry["elapsedSeconds"], modelCalls=job["modelCallCount"],
-                              toolCalls=job["toolCallCount"], errorCode=job.get("errorCode"), checks=checks), ensure_ascii=False), flush=True)
+                              elapsedSeconds=entry["elapsedSeconds"], modelCalls=trace["modelCallCount"],
+                              toolCalls=trace["toolCallCount"], errorCode=trace.get("errorCode"), checks=checks), ensure_ascii=False), flush=True)
 
 
 def main():

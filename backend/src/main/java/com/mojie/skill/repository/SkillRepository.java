@@ -22,6 +22,8 @@ public interface SkillRepository {
 
   List<Skill> enabled();
 
+  List<Reference> references();
+
   Version version(String skill, String version);
 
   List<Version> versions(String skill, String afterTime, String afterId, int size);

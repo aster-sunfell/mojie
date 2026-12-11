@@ -104,6 +104,15 @@ public final class SkillService {
         .toList();
   }
 
+  public List<Reference> references() {
+    return repo.references();
+  }
+
+  public List<String> loadedSkillNames(String id) {
+    return repo.replyJobSkills(id).stream().filter(ReplyJobSkill::loaded)
+        .map(s -> s.metadata().path("name").asText(s.name())).distinct().toList();
+  }
+
   public List<Artifact> replyJobArtifacts(String replyJobId) {
     return repo.artifacts(replyJobId);
   }

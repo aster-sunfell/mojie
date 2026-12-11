@@ -8,7 +8,7 @@ export function skillTokens(text) {
 }
 
 export function mentionsFromText(text, skills, remembered = []) {
-  const known = new Map(skills.filter(item => item.skill.enabled).map(item => [item.skill.name, item.skill.id]))
+  const known = new Map(skills.map(item => [item.name, item.id]))
   // A chosen reference retains its identity even when its Skill is renamed or disabled.
   for (const mention of remembered) known.set(mention.name, mention.skillId)
   const mentions = new Map()

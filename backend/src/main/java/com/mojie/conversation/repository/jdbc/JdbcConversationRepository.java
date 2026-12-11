@@ -9,7 +9,7 @@ import javax.sql.DataSource;
 public final class JdbcConversationRepository implements ConversationRepository {
   private static final String SELECT_WITH_PROPOSALS = """
       SELECT c.id,c.project_id,c.title,c.title_source,j.status AS title_job_status,c.last_seq,c.version,
-             c.active_reply_job_id,c.model_id,c.model_config,c.created_at,c.updated_at,
+             c.active_reply_job_id,c.created_at,c.updated_at,
              counts.pending_proposal_count,counts.conflicted_proposal_count
         FROM tb_conversation c LEFT JOIN tb_conversation_title_job j ON j.conversation_id=c.id
         LEFT JOIN LATERAL (

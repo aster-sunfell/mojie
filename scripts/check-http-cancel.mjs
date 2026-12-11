@@ -156,12 +156,12 @@ try {
   }, 'cancelled job while the upstream is still blocked', 10000)
   releaseModelReplies()
   const chapter = await api(`/chapters/${running.chapterId}`)
-  if (finished.proposalId || finished.steps.length || finished.sources.length
+  if (finished.proposals.length || finished.activities.length
       || chapter.content !== '原文保持不变。' || chapter.version !== running.version || modelRequests !== 1)
     throw new Error('Cancellation changed chapter content, published output or continued the model loop')
   const events = await fetch(apiBase + `/conversation-reply-jobs/${running.replyJobId}/events?afterSeq=0`,
     { headers: { Cookie: cookie }, signal: AbortSignal.timeout(10000) })
-  if (!events.ok || !/event:\s*reply_job\.cancelled/.test(await events.text()))
+  if (!events.ok || !/event:\s*reply\.finished/.test(await events.text()))
     throw new Error('Cancelled event was not replayed through SSE')
   await removeProject(running.projectId)
 
@@ -178,7 +178,7 @@ try {
     throw new Error('Queued cancellation did not finish without calling the model')
   const queuedEvents = await fetch(apiBase + `/conversation-reply-jobs/${queued.replyJobId}/events?afterSeq=0`,
     { headers: { Cookie: cookie }, signal: AbortSignal.timeout(10000) })
-  if (!queuedEvents.ok || !/event:\s*reply_job\.cancelled/.test(await queuedEvents.text()))
+  if (!queuedEvents.ok || !/event:\s*reply\.finished/.test(await queuedEvents.text()))
     throw new Error('Queued cancellation event was not replayed through SSE')
   for (const active of [second, third]) await api(`/conversation-reply-jobs/${active.replyJobId}/cancel`, 'POST')
   releaseModelReplies()
@@ -187,7 +187,7 @@ try {
   for (const item of [second, third, queued]) await removeProject(item.projectId)
 
   console.log(JSON.stringify({ runningStatus: finished.status, queuedStatus: queuedCancellation.status,
-    chapterVersion: chapter.version, modelRequests, proposalId: finished.proposalId,
+    chapterVersion: chapter.version, modelRequests, publishedProposals: finished.proposals.length,
     runningCancelReceipt: cancellation.status }, null, 2))
 } finally {
   releaseModelReplies()

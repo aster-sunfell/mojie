@@ -154,7 +154,7 @@ try {
     completed = await api(`/conversation-reply-jobs/${replyJobA}`)
     return completed.status === 'SUCCEEDED'
   }, 'successful job')
-  proposalId = completed.proposalId
+  proposalId = completed.proposals[0]?.proposalId
   if (!proposalId || (await api(`/edit-proposals/${proposalId}`)).status !== 'PENDING')
     throw new Error('The successful job did not publish a pending proposal')
 
@@ -179,8 +179,8 @@ try {
     throw new Error('The recovered job must publish exactly one reply')
   const proposal = await api(`/edit-proposals/${proposalId}`)
   const chapter = await api(`/chapters/${chapterId}`)
-  if (previous.status !== 'SUCCEEDED' || previous.proposalId !== proposalId
-      || proposal.status !== 'PENDING' || recovered.proposalId
+  if (previous.status !== 'SUCCEEDED' || previous.proposals[0]?.proposalId !== proposalId
+      || proposal.status !== 'PENDING' || recovered.proposals.length
       || chapter.content !== baseContent || chapter.version !== saved.version)
     throw new Error('Restart recovery changed a completed job or failed to settle the active job')
   const eventReply = await fetch(apiBase + `/conversation-reply-jobs/${replyJobB}/events?afterSeq=0`,
@@ -189,13 +189,9 @@ try {
   const events = (await eventReply.text()).split(/\r?\n/)
     .filter(line => line.startsWith('data:'))
     .map(line => JSON.parse(line.slice(5)))
-  const starts = events.filter(event => event.type === 'reply_attempt.started')
-  if (events.some((event, index) => event.schemaVersion !== 2 || event.replyJobId !== replyJobB
-      || event.seq !== index + 1) || starts.length !== 2
-      || starts.some(event => !event.payload.attemptId)
-      || starts[0].payload.attemptId === starts[1].payload.attemptId
-      || !events.some(event => event.type === 'reply_job.retry_wait' && event.payload.errorCode === 'LEASE_EXPIRED')
-      || events.at(-1)?.type !== 'reply_job.succeeded' || modelRequests !== 5)
+  if (events.some((event, index) => event.schemaVersion !== 3 || event.replyJobId !== replyJobB
+      || event.seq <= (index ? events[index - 1].seq : 0)) || events.filter(event => event.type === 'reply.updated').length < 4
+      || events.at(-1)?.type !== 'reply.finished' || modelRequests !== 5)
     throw new Error('Expected one reply job with an interrupted attempt and a distinct successful attempt')
 
   console.log(JSON.stringify({

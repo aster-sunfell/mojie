@@ -17,7 +17,7 @@ function renderApp(replyJobIds = []) {
     if (url.startsWith('/api/v1/projects/p/conversations?')) return Promise.resolve(reply({ items: replyJobIds.length ? [conversation] : [], nextCursor: null }))
     if (url === '/api/v1/conversations/dialog') return Promise.resolve(reply(conversation))
     if (url.startsWith('/api/v1/conversations/dialog/messages?')) return Promise.resolve(reply({ items: replyJobIds.map((replyJobId, index) => ({ id: `m${index}`, replyJobId, role: 'ASSISTANT', content: `建议 ${replyJobId}`, seq: index * 2 + 2 })), nextCursor: null }))
-    if (url === '/api/v1/skills?limit=50') return Promise.resolve(reply({ items: [], nextCursor: null }))
+    if (url === '/api/v1/skills/references') return Promise.resolve(reply({ items: [], nextCursor: null }))
     if (url === '/api/v1/conversation-reply-jobs?projectId=p&limit=20') return Promise.resolve(reply({ items: [], nextCursor: null }))
     if (url.endsWith('/resources')) return Promise.resolve(reply({ skills: [], artifacts: [] }))
     return previous(url, options)
@@ -95,7 +95,7 @@ test('late proposal detail from a previously selected task cannot appear under a
   window.history.replaceState({}, '', '/projects/p/chapters/c')
   let finishOldProposal
   const oldProposal = new Promise(resolve => { finishOldProposal = resolve })
-  const job = id => ({ id, projectId: 'p', targetChapterId: 'c', status: 'SUCCEEDED', proposalId: `q-${id}`, proposalStatus: 'PENDING',
+  const job = id => ({ id, projectId: 'p', targetChapterId: 'c', status: 'SUCCEEDED', proposals: [{ proposalId: `q-${id}`, targetChapterId: 'c', targetTitle: chapter.title, proposalStatus: 'PENDING' }],
     lastEventSeq: 1, queuedAt: id === 'r1' ? '2026-09-29T00:00:00Z' : '2026-09-29T01:00:00Z', steps: [], sources: [] })
   globalThis.fetch = vi.fn(url => {
     if (url === '/api/v1/projects/p') return Promise.resolve(reply(project))
@@ -115,6 +115,7 @@ test('late proposal detail from a previously selected task cannot appear under a
   fireEvent.click(screen.getByRole('button', { name: '写作助手' }))
   fireEvent.click(await screen.findByRole('button', { name: '打开对话：章节讨论' }))
   fireEvent.click(await screen.findByRole('button', { name: '待审阅修改 · 2 项' }))
+  expect(fetch.mock.calls.filter(([url]) => url.includes('/edit-proposals/q-'))).toHaveLength(0)
   fireEvent.click(screen.getByRole('button', { name: /第 1 轮.*章节修改/ }))
   await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/v1/edit-proposals/q-r1', expect.any(Object)))
   fireEvent.click(screen.getByRole('tab', { name: '章节讨论' }))
@@ -239,7 +240,7 @@ test('applying suggestions saves immediately and preserves newer typing without 
   window.history.replaceState({}, '', '/projects/p/chapters/c')
   let finishSave
   const saved = new Promise(resolve => { finishSave = resolve })
-  const job = { id: 'r', projectId: 'p', targetChapterId: 'c', status: 'SUCCEEDED', proposalId: 'q',
+  const job = { id: 'r', projectId: 'p', targetChapterId: 'c', status: 'SUCCEEDED', proposals: [{ proposalId: 'q', targetChapterId: 'c', proposalStatus: 'PENDING' }],
     queuedAt: '2026-09-29T00:00:00Z', baseVersion: 1, lastEventSeq: 7, steps: [], sources: [] }
   const proposal = { id: 'q', status: 'PENDING', baseVersion: 1, baseContent: '原文',
     proposedContent: '采纳后的正文', reason: '修正设定冲突', items: [{ id: 0, start: 0, end: 2,

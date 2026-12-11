@@ -130,7 +130,7 @@ class ConversationHistoryMigrationIT {
           next = (String) page.get("nextCursor");
         } while (next != null);
         assertEquals(List.of(legacy, recent, archived), ids);
-        assertEquals("old-model", service.get(legacy).modelId());
+        assertEquals("old-model", db.first("SELECT model_id FROM tb_conversation WHERE id=?::uuid", legacy).get("modelId"));
         var receipt = service.send(archived, new Send("继续旧讨论", UUID.randomUUID().toString(),
             2L, List.of()));
         long end = System.nanoTime() + 10_000_000_000L;

@@ -10,7 +10,7 @@ class FakeEventSource extends EventTarget {
   close() { this.closed = true }
   emit(type, payload) {
     const event = new Event(type)
-    Object.defineProperty(event, 'data', { value: JSON.stringify({ schemaVersion: 2, ...payload }) })
+    Object.defineProperty(event, 'data', { value: JSON.stringify({ schemaVersion: 3, ...payload }) })
     this.dispatchEvent(event)
   }
 }
@@ -28,11 +28,11 @@ test('replay ignores duplicate events and stale detail snapshots', async () => {
   const { result, unmount } = renderHook(() => useReplyJob('job-1', onChange))
   await waitFor(() => expect(result.current.job?.lastEventSeq).toBe(2))
   expect(FakeEventSource.current.url).toContain('afterSeq=2')
-  await act(async () => { FakeEventSource.current.emit('tool.finished', { replyJobId: 'job-1', seq: 3 }) })
+  await act(async () => { FakeEventSource.current.emit('activity.updated', { replyJobId: 'job-1', seq: 3 }) })
   await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
   expect(result.current.job.lastEventSeq).toBe(2)
   expect(onChange).toHaveBeenCalledTimes(1)
-  act(() => FakeEventSource.current.emit('tool.finished', { replyJobId: 'job-1', seq: 3 }))
+  act(() => FakeEventSource.current.emit('activity.updated', { replyJobId: 'job-1', seq: 3 }))
   expect(fetch).toHaveBeenCalledTimes(2)
   await act(async () => { await result.current.refresh() })
   expect(result.current.job.status).toBe('SUCCEEDED')
@@ -98,32 +98,32 @@ test('late detail refresh for a previously selected task cannot replace the curr
 test('text deltas extend a recovered draft without querying details or duplicating replayed text', async () => {
   globalThis.EventSource = FakeEventSource
   const initial = { id: 'stream', status: 'RUNNING', lastEventSeq: 4,
-    output: { modelCallIndex: 1, text: '已经生成', status: 'STARTED', lastEventSeq: 4 } }
+    output: { id: 'block-1', text: '已经生成', status: 'STARTED', lastEventSeq: 4 } }
   let snapshot = initial
   globalThis.fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ data: snapshot }) }))
   const onChange = vi.fn()
   const { result, unmount } = renderHook(() => useReplyJob('stream', onChange))
   await waitFor(() => expect(result.current.job?.output.text).toBe('已经生成'))
   expect(FakeEventSource.current.url).toContain('afterSeq=4')
-  act(() => FakeEventSource.current.emit('model.text.delta', { schemaVersion: 1, replyJobId: 'stream', seq: 6, payload: { callIndex: 1, text: '旧协议' } }))
+  act(() => FakeEventSource.current.emit('text.delta', { schemaVersion: 1, replyJobId: 'stream', seq: 6, payload: { id: 'block-1', text: '旧协议' } }))
   expect(result.current.job.output.text).toBe('已经生成')
-  const delta = { replyJobId: 'stream', seq: 5, payload: { callIndex: 1, text: '的正文😀' } }
-  act(() => FakeEventSource.current.emit('model.text.delta', delta))
+  const delta = { replyJobId: 'stream', seq: 5, payload: { id: 'block-1', text: '的正文😀' } }
+  act(() => FakeEventSource.current.emit('text.delta', delta))
   expect(result.current.job.output.text).toBe('已经生成的正文😀')
   expect(fetch).toHaveBeenCalledTimes(1)
   act(() => {
-    FakeEventSource.current.emit('model.text.delta', delta)
-    FakeEventSource.current.emit('model.text.delta', { ...delta, replyJobId: 'other', seq: 6 })
+    FakeEventSource.current.emit('text.delta', delta)
+    FakeEventSource.current.emit('text.delta', { ...delta, replyJobId: 'other', seq: 6 })
   })
   expect(result.current.job.output.text).toBe('已经生成的正文😀')
   await act(async () => { await result.current.refresh() })
   expect(result.current.job.output.text).toBe('已经生成的正文😀') // Old snapshot cannot erase new text.
-  snapshot = { ...initial, lastEventSeq: 7, output: { modelCallIndex: 2, text: '最终', status: 'STARTED' } }
+  snapshot = { ...initial, lastEventSeq: 7, output: { id: 'block-2', text: '最终', status: 'STARTED' } }
   await act(async () => { await result.current.refresh() })
-  act(() => FakeEventSource.current.emit('model.text.delta', { replyJobId: 'stream', seq: 8, payload: { callIndex: 2, text: '回答' } }))
+  act(() => FakeEventSource.current.emit('text.delta', { replyJobId: 'stream', seq: 8, payload: { id: 'block-2', text: '回答' } }))
   expect(result.current.job.output.text).toBe('最终回答')
   snapshot = { ...snapshot, status: 'SUCCEEDED', lastEventSeq: 9, analysis: '最终回答' }
-  await act(async () => { FakeEventSource.current.emit('reply_job.succeeded', { replyJobId: 'stream', seq: 9 }) })
+  await act(async () => { FakeEventSource.current.emit('reply.finished', { replyJobId: 'stream', seq: 9 }) })
   await waitFor(() => expect(result.current.job.status).toBe('SUCCEEDED'))
   expect(FakeEventSource.current.closed).toBe(true)
   unmount()
@@ -132,13 +132,32 @@ test('text deltas extend a recovered draft without querying details or duplicati
 test('a new model call uses a separate draft and stale fragments cannot replace it', async () => {
   globalThis.EventSource = FakeEventSource
   globalThis.fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ data:
-    { id: 'stream-2', status: 'RUNNING', lastEventSeq: 2, output: { modelCallIndex: 1, text: '先查阅', status: 'STARTED' } } }) }))
+    { id: 'stream-2', status: 'RUNNING', lastEventSeq: 2, output: { id: 'block-1', text: '先查阅', status: 'STARTED' } } }) }))
   const { result, unmount } = renderHook(() => useReplyJob('stream-2'))
   await waitFor(() => expect(result.current.job?.id).toBe('stream-2'))
-  act(() => FakeEventSource.current.emit('model.text.delta', { replyJobId: 'stream-2', seq: 5, payload: { callIndex: 2, text: '根据查阅结果' } }))
+  act(() => FakeEventSource.current.emit('text.delta', { replyJobId: 'stream-2', seq: 5, payload: { id: 'block-2', text: '根据查阅结果' } }))
   expect(result.current.job.output.text).toBe('根据查阅结果')
-  act(() => FakeEventSource.current.emit('model.text.delta', { replyJobId: 'stream-2', seq: 6, payload: { callIndex: 1, text: '旧调用' } }))
+  act(() => FakeEventSource.current.emit('text.delta', { replyJobId: 'stream-2', seq: 6, payload: { id: 'block-1', text: '旧调用' } }))
   expect(result.current.job.output.text).toBe('根据查阅结果')
   expect(fetch).toHaveBeenCalledTimes(1)
+  unmount()
+})
+
+test('an in-flight activity snapshot arrives after a newer text fragment', async () => {
+  globalThis.EventSource = FakeEventSource
+  const initial = { id: 'job', status: 'RUNNING', lastEventSeq: 1, activities: [] }
+  let finish
+  const pending = new Promise(resolve => { finish = resolve })
+  const response = data => ({ ok: true, status: 200, json: async () => ({ data }) })
+  globalThis.fetch = vi.fn().mockResolvedValueOnce(response(initial)).mockReturnValueOnce(pending)
+  const { result, unmount } = renderHook(() => useReplyJob('job'))
+  await waitFor(() => expect(result.current.job?.id).toBe('job'))
+  act(() => {
+    FakeEventSource.current.emit('activity.updated', { replyJobId: 'job', seq: 2 })
+    FakeEventSource.current.emit('text.delta', { replyJobId: 'job', seq: 3, payload: { id: 'answer', text: '结果' } })
+  })
+  const activities = [{ id: 'read', kind: 'readChapter', text: '已阅读《深水》', status: 'SUCCEEDED' }]
+  await act(async () => finish(response({ ...initial, lastEventSeq: 2, activities })))
+  expect(result.current.job).toMatchObject({ lastEventSeq: 3, activities, output: { id: 'answer', text: '结果' } })
   unmount()
 })

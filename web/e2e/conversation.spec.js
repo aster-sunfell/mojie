@@ -43,6 +43,9 @@ test('persistent conversations isolate history and manage complete Skills', asyn
   await expect(card).toContainText('已停用')
   await settings.getByRole('button', { name: '启用', exact: true }).click()
   await expect(card).toContainText('已启用')
+  const catalog = (await (await request.get('/api/v1/skills/references')).json()).data.items
+  const reference = catalog.find(skill => skill.name === unique)
+  expect(Object.keys(reference).sort()).toEqual(['description', 'id', 'name'])
   await page.goto(writing)
   await page.getByRole('textbox', { name: '对话消息' }).fill('检查人物')
   await page.getByRole('button', { name: '引用 Skill', exact: true }).click()
@@ -54,7 +57,7 @@ test('persistent conversations isolate history and manage complete Skills', asyn
   const mentioned = messages.find(message => message.content.includes(`$${unique}`))
   expect(mentioned.skillMentions).toHaveLength(1)
   const resources = (await (await request.get(`http://127.0.0.1:18080/api/v1/conversation-reply-jobs/${mentioned.replyJobId}/resources`)).json()).data
-  expect(resources.skills.find(skill => skill.source === 'EXPLICIT').providedToModel).toBe(true)
+  expect(resources.skills).toContain(unique)
   await page.getByRole('textbox', { name: '对话消息' }).fill('继续讨论')
   await page.getByRole('button', { name: '发送', exact: true }).click()
   await expect(page.locator('.workTabPanel:visible .assistantAnswer')).toHaveCount(4)
@@ -92,9 +95,9 @@ test('context-only Skill guidance works with project reads and preserves unsuppo
   const replyJobs = (await (await request.get(`${api}/conversation-reply-jobs?projectId=${project.id}`)).json()).data.items
   expect(replyJobs[0].status).toBe('SUCCEEDED')
   const job = (await (await request.get(`${api}/conversation-reply-jobs/${replyJobs[0].id}`)).json()).data
-  expect(job.steps.map(step => step.toolName)).toEqual(['read_skill', 'read_skill_file', 'read_settings', 'read_chapter'])
+  expect(job.activities.filter(item => item.kind !== 'commentary').map(item => item.kind)).toEqual(['skill', 'readSettings', 'readChapter'])
   const resources = (await (await request.get(`${api}/conversation-reply-jobs/${job.id}/resources`)).json()).data
-  expect(resources.skills.find(skill => skill.skillId === imported.skillId).providedToModel).toBe(true)
+  expect(resources.skills).toContain(name)
   expect(resources.artifacts).toEqual([])
   expect((await (await request.get(`${api}/chapters/${chapter.id}`)).json()).data.content).toBe(content)
   expect((await request.delete(`${api}/projects/${project.id}`)).status()).toBe(204)

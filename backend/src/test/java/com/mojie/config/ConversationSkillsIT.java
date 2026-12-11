@@ -261,8 +261,7 @@ class ConversationSkillsIT {
                 ? ((DisplayMessage) rows.get(rows.size() - 2))
                     .skillMentions()
                     .get(0)
-                    .path("skillId")
-                    .asText()
+                    .skillId()
                 : "");
         var before = service.get(a.id());
         service.patch(a.id(), before.version(), "人物讨论");

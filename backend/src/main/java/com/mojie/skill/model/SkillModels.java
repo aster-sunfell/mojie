@@ -6,6 +6,8 @@ import java.util.*;
 public final class SkillModels {
   private SkillModels() {}
 
+  public record Reference(String id, String name, String description) {}
+
   public record Skill(
       String id,
       String name,

@@ -31,7 +31,7 @@ class ConversationStreamingIT {
       var source = (PGSimpleDataSource) database.source();
       String jdbc = source.getURL() + (source.getURL().contains("?") ? "&" : "?") + "currentSchema=" + source.getCurrentSchema();
       try (var context = (ServletWebServerApplicationContext) new SpringApplication(MojieApplication.class).run(
-          "--server.port=0", "--mojie.provider.key-file="+com.mojie.support.TestAccount.keys(temp), "--server.address=127.0.0.1",
+          "--server.port=0", "--MOJIE_DEV_TRACE=true", "--MOJIE_DEV_TRACE_TOKEN=integration-diagnostic", "--mojie.provider.key-file="+com.mojie.support.TestAccount.keys(temp), "--server.address=127.0.0.1",
           "--spring.datasource.url=" + jdbc, "--spring.datasource.username=" + source.getUser(),
           "--spring.datasource.password=" + source.getPassword(), "--spring.main.banner-mode=off", "--logging.level.root=ERROR",
           "--mojie.provider.allowed-origins=http://127.0.0.1:" + provider.server.getAddress().getPort(),
@@ -54,8 +54,10 @@ class ConversationStreamingIT {
             JsonNode draft = awaitDraft(base, job);
             assertEquals("RUNNING", draft.path("status").asText());
             assertEquals("第一段😀", draft.path("output").path("text").asText());
-            assertEquals("STARTED", draft.path("output").path("status").asText());
-            assertTrue(draft.path("output").path("lastEventSeq").asLong() <= draft.path("lastEventSeq").asLong());
+            assertEquals(Set.of("id", "text"), draft.path("output").properties().stream()
+                .map(Map.Entry::getKey).collect(java.util.stream.Collectors.toSet()));
+            assertFalse(draft.has("steps"));
+            assertFalse(draft.has("modelCallCount"));
             assertEquals("第一段😀", request(base, "GET", "/conversation-reply-jobs/" + job, null).path("output").path("text").asText());
             try (InputStream replay = http.send(HttpRequest.newBuilder(URI.create(base + "/conversation-reply-jobs/" + job + "/events?afterSeq=0"))
                 .header("Cookie",cookie).timeout(Duration.ofSeconds(3)).build(), HttpResponse.BodyHandlers.ofInputStream()).body();
@@ -65,18 +67,30 @@ class ConversationStreamingIT {
                 String line;
                 while ((line = reader.readLine()) != null) if (line.startsWith("data:")) {
                   JsonNode value = JSON.readTree(line.substring(5));
-                  if (value.path("type").asText().equals("model.text.delta")) return value;
+                  if (value.path("type").asText().equals("text.delta")) return value;
                 }
                 throw new AssertionError("No model text event received");
               });
-              assertEquals("第一段😀", event.get(3, TimeUnit.SECONDS).path("payload").path("text").asText());
+              JsonNode delta = event.get(3, TimeUnit.SECONDS);
+              assertEquals(3, delta.path("schemaVersion").asInt());
+              assertEquals(draft.path("output"), delta.path("payload"));
             }
             if (attempt == 1) {
-              for (String suffix : List.of("", "/events", "/resources")) {
+              for (String suffix : List.of("", "/events", "/resources", "/trace")) {
                 var stranger=http.send(HttpRequest.newBuilder(URI.create(base+"/conversation-reply-jobs/"+job+suffix))
                     .header("Cookie",other).build(),HttpResponse.BodyHandlers.ofString());
                 assertEquals(404,stranger.statusCode());
               }
+              var traceUrl = URI.create(base + "/conversation-reply-jobs/" + job + "/trace");
+              for (String credential : List.of("", "incorrect", "integration-diagnostic")) {
+                var owner = HttpRequest.newBuilder(traceUrl).header("Cookie",cookie);
+                if (!credential.isEmpty()) owner.header("X-Mojie-Diagnostic-Token", credential);
+                var response = http.send(owner.build(), HttpResponse.BodyHandlers.ofString());
+                assertEquals(credential.equals("integration-diagnostic") ? 200 : 404, response.statusCode());
+              }
+              assertEquals(404, http.send(HttpRequest.newBuilder(traceUrl).header("Cookie",other)
+                  .header("X-Mojie-Diagnostic-Token","integration-diagnostic").build(),
+                  HttpResponse.BodyHandlers.discarding()).statusCode());
               request(base,"PUT","/providers/"+providerId,Map.of("revision",1,"name","新版本","modelId","new-model",
                   "apiPath","/v1/chat/completions","contextTokens",1000000,
                   "baseUrl","http://127.0.0.1:"+provider.server.getAddress().getPort(),"apiKey","replacement"));
@@ -85,7 +99,10 @@ class ConversationStreamingIT {
             else provider.release.countDown();
             JsonNode terminal = awaitTerminal(base, job);
             assertEquals(attempt == 1 ? "SUCCEEDED" : attempt == 2 ? "CANCELLED" : "FAILED", terminal.path("status").asText());
-            assertEquals(attempt == 1 ? "第一段😀第二段" : "第一段😀", terminal.path("output").path("text").asText());
+            if (attempt == 1) {
+              assertTrue(terminal.path("output").isNull());
+              assertEquals("第一段😀第二段", terminal.path("analysis").asText());
+            } else assertEquals("第一段😀", terminal.path("output").path("text").asText());
             JsonNode messages = request(base, "GET", "/conversations/" + conversation + "/messages", null).path("items");
             int replies = 0;
             for (JsonNode message : messages) if (job.equals(message.path("replyJobId").asText()) && "ASSISTANT".equals(message.path("role").asText())) {
@@ -93,7 +110,7 @@ class ConversationStreamingIT {
               assertEquals("第一段😀第二段", message.path("content").asText());
             }
             assertEquals(attempt == 1 ? 1 : 0, replies);
-            if (attempt == 3) assertEquals("INVALID_MODEL_RESPONSE", terminal.path("errorCode").asText());
+            if (attempt == 3) assertEquals("这次处理未能完成。", terminal.path("failureMessage").asText());
           } finally { provider.release.countDown(); }
         }
         assertEquals(3, provider.calls.get(), "Each task must use one provider attempt");

@@ -12,12 +12,12 @@ for (const mobile of [false, true]) {
     const assistant = page.locator('.conversationMessage.assistant')
     await expect(assistant).toBeVisible()
     const job = state.replyJobs[0], conversation = state.conversations[0]
-    job.startedAt = '2026-10-12T03:00:00Z'
-    job.activities = [{ id: 'reading', modelCallIndex: 1, text: '我先阅读本章，再核对人物设定，重点检查林舟的动机是否一致。' },
-      { id: 'checking', modelCallIndex: 2, text: '已读完本章，接下来查阅人物设定。' }]
-    job.steps = [{ toolExecutionId: 'read-chapter', modelCallIndex: 1, toolName: 'read_chapter', args: { chapterId: 'c' },
-      status: 'SUCCEEDED', result: { success: true, data: { title: '第一章 · 雨夜', content: '雨沿着屋檐落下。'.repeat(500) } } },
-    { toolExecutionId: 'read-settings', modelCallIndex: 2, toolName: 'read_settings', args: { settingIds: ['character'] }, status: 'STARTED' }]
+    job.activities = [
+      { id: 'reading', kind: 'commentary', text: '我先阅读本章，再核对人物设定，重点检查林舟的动机是否一致。' },
+      { id: 'chapter', kind: 'readChapter', status: 'SUCCEEDED', text: '已阅读《第一章 · 雨夜》' },
+      { id: 'checking', kind: 'commentary', text: '已读完本章，接下来查阅人物设定。' },
+      { id: 'settings', kind: 'readSettings', status: 'STARTED', text: '正在查阅设定' },
+    ]
     job.lastEventSeq = 2
     const progressText = assistant.getByText(job.activities[0].text, { exact: true })
     await expect(progressText).toBeVisible()
@@ -29,17 +29,10 @@ for (const mobile of [false, true]) {
     await expect(assistant).toContainText('正在查阅设定')
     await assistant.evaluate(element => { element.dataset.testIdentity = 'original-assistant' })
     const firstTool = assistant.locator('.conversationToolActivity').first()
-    const toolRow = firstTool.locator(':scope > summary')
-    const rowBox = await toolRow.boundingBox()
-    await toolRow.click({ position: { x: rowBox.width - 32, y: rowBox.height / 2 } })
-    await expect(firstTool).toHaveAttribute('open', '')
-    const detail = firstTool.getByRole('region', { name: /阅读.*详情/ })
-    await expect(detail.getByText('返回结果')).toBeVisible()
-    await expect(detail.getByText(/"chapterId"/)).toHaveCount(0)
-    expect(await detail.evaluate(el => el.scrollHeight > el.clientHeight && el.scrollWidth === el.clientWidth)).toBe(true)
-    await page.screenshot({ path: `test-results/conversation-process-${mobile ? 'mobile' : 'desktop'}.png` })
-    job.steps[1].status = 'SUCCEEDED'
-    job.finalAnswerStartedAt = '2026-10-12T03:00:47Z'
+    await expect(firstTool).toHaveText('已阅读《第一章 · 雨夜》')
+    await expect(firstTool.locator('summary')).toHaveCount(0)
+    Object.assign(job.activities[3], { status: 'SUCCEEDED', text: '已查阅 2 条设定', details: ['林舟', '河岸'] })
+    job.processDurationMs = 47000
     job.finishedAt = '2026-10-12T03:01:20Z'
     job.status = 'SUCCEEDED'; job.analysis = '林舟的动机与设定一致，可以补充一处行动前的犹豫，使转折更自然。'; job.lastEventSeq = 3
     conversation.activeReplyJobId = null
@@ -49,7 +42,6 @@ for (const mobile of [false, true]) {
     await expect(answer).toBeVisible()
     await expect(assistant).toHaveCount(1)
     await expect(assistant).toHaveAttribute('data-test-identity', 'original-assistant')
-    await expect(firstTool).toHaveAttribute('open', '')
     await expect(page.getByText(job.analysis, { exact: true })).toHaveCount(1)
     await expect(progressText).toBeHidden()
     await expect(firstTool).toBeHidden()
@@ -58,7 +50,10 @@ for (const mobile of [false, true]) {
     await expect(processToggle).toHaveText('用时 47秒')
     await processToggle.click()
     await expect(progressText).toBeVisible()
-    await expect(firstTool.locator('.activityToolDetail')).toBeVisible()
+    const settings = assistant.locator('summary').filter({ hasText: '已查阅 2 条设定' })
+    const row = await settings.boundingBox()
+    await settings.click({ position: { x: row.width - 32, y: row.height / 2 } })
+    await expect(assistant.getByText('河岸', { exact: true })).toBeVisible()
     await processToggle.click()
     await expect(progressText).toBeHidden()
     await expect(answer).toBeVisible()
@@ -75,9 +70,9 @@ for (const mobile of [false, true]) {
 
 test('compact composer references a Skill in its message', async ({ page }) => {
   await mockWorkspace(page, { history: false })
-  await page.route('**/api/v1/skills**', route => route.fulfill({ json: { data: new URL(route.request().url()).pathname.endsWith('/versions')
-    ? { items: [{ id: 'v1' }], nextCursor: null }
-    : { items: [{ skill: { id: 's1', name: '人物检查', enabled: true, currentVersionId: 'v1' } }], nextCursor: null } } }))
+  await page.route('**/api/v1/skills/references', route => route.fulfill({ json: {
+    data: { items: [{ id: 's1', name: '人物检查', description: '核对人物设定' }] },
+  } }))
   await page.goto('/projects/p/chapters/c')
   await openChat(page, null)
   const skill = page.getByRole('button', { name: '引用 Skill', exact: true })

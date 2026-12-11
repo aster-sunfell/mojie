@@ -21,6 +21,13 @@ public final class ProposalReviewService {
     this.revisions = revisions;
   }
 
+  public static Long remaining(String type, String operation, String status, String base,
+      String proposed, JsonNode decisions) {
+    if (!"CHAPTER".equals(type) || !"UPDATE".equals(operation)) return null;
+    return items(base, proposed, status, null, decisions).stream()
+        .filter(item -> "PENDING".equals(item.get("status"))).count();
+  }
+
   public static List<Map<String, Object>> items(
       String base, String proposed, String status, Integer appliedVersion, JsonNode decisions) {
     List<Map<String, Object>> items = new ArrayList<>();

@@ -28,7 +28,7 @@ function setup({ initial = [], initialMessages = {}, result = 'SUCCEEDED', befor
     if (path === '/projects/p/chapters') return reply({ items: chapters, nextCursor: null })
     if (path === '/projects/p/settings') return reply({ items: [], nextCursor: null })
     if (path === '/system/capabilities') return reply({ agentConfigured: true, ...capabilities?.() })
-    if (path === '/skills') return reply({ items: skillItems, nextCursor: null })
+    if (path === '/skills/references') return reply({ items: skillItems, nextCursor: null })
     if (path === '/skills/capabilities') return reply({ maxRawUploadBytes: 10485760, maxFiles: 500, executor: { configured: false } })
     const chapter = chapters.find(c => path === `/chapters/${c.id}` || path === `/chapters/${c.id}/content`)
     if (chapter) {
@@ -76,6 +76,8 @@ function setup({ initial = [], initialMessages = {}, result = 'SUCCEEDED', befor
         if (provideProposal && body.content.includes('修改')) {
           const job = replyJobs[receipt.replyJobId], target = chapters.find(c => c.id === (proposalTarget || body.contextChapterId || 'c'))
           job.proposalId = `q-${receipt.replyJobId}`; job.targetChapterId = target.id; job.baseVersion = target.version
+          job.proposals = [{ proposalId: job.proposalId, targetChapterId: target.id, targetTitle: target.title,
+            targetType: 'CHAPTER', operation: 'UPDATE', proposalStatus: 'PENDING', remainingItemCount: 1 }]
         }
         return afterPost ? afterPost(body, writes.length, receipt) : reply(receipt)
       }
@@ -283,7 +285,7 @@ test('active turns allow drafting the next message and stop waits for the server
   expect(screen.getByRole('button', { name: '正在停止', exact: true }).disabled).toBe(true)
   const job = state.replyJobs.r1; job.status = 'CANCELLED'; job.lastEventSeq = 3
   state.conversations.d1.activeReplyJobId = null; state.records.d1[0].status = 'CANCELLED'
-  await act(async () => { FakeEventSource.instances.get('r1').dispatchEvent(new MessageEvent('reply_job.cancelled', { data: JSON.stringify({ schemaVersion: 2, replyJobId: 'r1', seq: 3 }) })) })
+  await act(async () => { FakeEventSource.instances.get('r1').dispatchEvent(new MessageEvent('reply.finished', { data: JSON.stringify({ schemaVersion: 3, replyJobId: 'r1', seq: 3 }) })) })
   await waitFor(() => expect(send().disabled).toBe(false))
   expect(input().value).toBe('下一轮的输入')
 })
@@ -295,13 +297,12 @@ test('assistant commentary and tools stay in one assistant region as the final r
   const user = document.querySelector('.conversationMessage.user')
   expect(assistant).not.toBeNull()
   const job = state.replyJobs.r1
-  job.activities = [{ id: 'comment-1', modelCallIndex: 1, text: '我先阅读本章，再核对人物设定。' },
-    { id: 'comment-2', modelCallIndex: 2, text: '已读完本章，接下来核对人物动机。' }]
-  job.steps = [{ toolExecutionId: 'read-1', modelCallIndex: 1, toolName: 'read_chapter', args: { chapterId: 'c' },
-    result: { success: true, data: { title: '第一章' } }, status: 'SUCCEEDED' }]
+  job.activities = [{ id: 'comment-1', kind: 'commentary', text: '我先阅读本章，再核对人物设定。' },
+    { id: 'read-1', kind: 'readChapter', status: 'SUCCEEDED', text: '已阅读《第一章》' },
+    { id: 'comment-2', kind: 'commentary', text: '已读完本章，接下来核对人物动机。' }]
   job.lastEventSeq = 2
   await waitFor(() => expect(FakeEventSource.instances.has('r1')).toBe(true))
-  await act(async () => { FakeEventSource.instances.get('r1').dispatchEvent(new MessageEvent('model.finished', { data: JSON.stringify({ schemaVersion: 2, replyJobId: 'r1', seq: 2 }) })) })
+  await act(async () => { FakeEventSource.instances.get('r1').dispatchEvent(new MessageEvent('activity.updated', { data: JSON.stringify({ schemaVersion: 3, replyJobId: 'r1', seq: 2 }) })) })
   await within(assistant).findByText('我先阅读本章，再核对人物设定。')
   expect(user.textContent).not.toMatch(/先阅读|已完成|执行详情/)
   expect(within(assistant).getByText('已阅读《第一章》')).toBeTruthy()
@@ -310,16 +311,15 @@ test('assistant commentary and tools stay in one assistant region as the final r
     '我先阅读本章，再核对人物设定。', expect.stringContaining('已阅读《第一章》'), '已读完本章，接下来核对人物动机。', expect.any(String),
   ])
   const tool = assistant.querySelector('.conversationToolActivity')
-  tool.open = true
+  expect(tool.querySelector('summary')).toBeNull()
   job.status = 'SUCCEEDED'; job.analysis = '人物动机有一处需要补充。'; job.lastEventSeq = 3
   state.conversations.d1.activeReplyJobId = null; state.conversations.d1.lastSeq = 2
   state.records.d1[0].status = 'SUCCEEDED'
   state.records.d1.push({ id: 'a-r1', seq: 2, role: 'ASSISTANT', content: job.analysis, replyJobId: 'r1', status: 'SUCCEEDED' })
-  await act(async () => { FakeEventSource.instances.get('r1').dispatchEvent(new MessageEvent('reply_job.succeeded', { data: JSON.stringify({ schemaVersion: 2, replyJobId: 'r1', seq: 3 }) })) })
+  await act(async () => { FakeEventSource.instances.get('r1').dispatchEvent(new MessageEvent('reply.finished', { data: JSON.stringify({ schemaVersion: 3, replyJobId: 'r1', seq: 3 }) })) })
   await screen.findByText(job.analysis)
   expect(document.querySelector('.conversationMessage.assistant')).toBe(assistant)
   expect(assistant.querySelector('.conversationToolActivity')).toBe(tool)
-  expect(tool.open).toBe(true)
   expect(screen.getAllByText(job.analysis)).toHaveLength(1)
   expect(assistant.querySelector('.assistantProgress')).toBeNull()
   expect(screen.queryByText('执行详情')).toBeNull()
@@ -346,12 +346,12 @@ for (const status of ['FAILED', 'CANCELLED']) {
     await screen.findByRole('button', { name: '停止', exact: true })
     const assistant = document.querySelector('.conversationMessage.assistant')
     const job = state.replyJobs.r1
-    job.activities = [{ id: 'comment-1', modelCallIndex: 1, text: '我先查阅前文。' }]
-    job.steps = [{ toolExecutionId: 'search-1', modelCallIndex: 1, toolName: 'search_chapters', args: { keyword: '林舟' }, status: 'ABORTED' }]
+    job.activities = [{ id: 'comment-1', kind: 'commentary', text: '我先查阅前文。' },
+      { id: 'search-1', kind: 'searchChapters', status: 'ABORTED', text: '已停止：搜索章节：“林舟”' }]
     job.status = status; job.lastEventSeq = 3
     state.conversations.d1.activeReplyJobId = null; state.records.d1[0].status = status
     await waitFor(() => expect(FakeEventSource.instances.has('r1')).toBe(true))
-    await act(async () => { FakeEventSource.instances.get('r1').dispatchEvent(new MessageEvent(status === 'FAILED' ? 'reply_job.failed' : 'reply_job.cancelled', { data: JSON.stringify({ schemaVersion: 2, replyJobId: 'r1', seq: 3 }) })) })
+    await act(async () => { FakeEventSource.instances.get('r1').dispatchEvent(new MessageEvent('reply.finished', { data: JSON.stringify({ schemaVersion: 3, replyJobId: 'r1', seq: 3 }) })) })
     await within(assistant).findByRole('button', { name: '重试本轮' })
     expect(within(assistant).getByText('我先查阅前文。')).toBeTruthy()
     expect(within(assistant).getByText('已停止：搜索章节：“林舟”')).toBeTruthy()
@@ -375,7 +375,7 @@ test('a background reply stays connected in the chapter tab and can be read with
   state.conversations.d1.activeReplyJobId = null; state.conversations.d1.lastSeq = 2
   state.records.d1.push({ id: 'background-answer', seq: 2, role: 'ASSISTANT', content: '后台完成的回复', replyJobId: 'r1', status: 'SUCCEEDED' })
   await waitFor(() => expect(FakeEventSource.instances.has('r1')).toBe(true))
-  await act(async () => { FakeEventSource.instances.get('r1').dispatchEvent(new MessageEvent('reply_job.succeeded', { data: JSON.stringify({ schemaVersion: 2, replyJobId: 'r1', seq: 3 }) })) })
+  await act(async () => { FakeEventSource.instances.get('r1').dispatchEvent(new MessageEvent('reply.finished', { data: JSON.stringify({ schemaVersion: 3, replyJobId: 'r1', seq: 3 }) })) })
   await waitFor(() => expect(within(row).queryByRole('img', { name: '正在回复' })).toBeNull())
   expect(within(row).queryByRole('img', { name: '正在回复' })).toBeNull()
   expect(screen.queryByRole('textbox', { name: '对话消息' })).toBeNull()
@@ -545,7 +545,7 @@ test('running history rows block management and history closes with Escape', asy
   expect(screen.queryByRole('complementary', { name: '对话导航' })).toBeNull()
 })
 
-const characterSkill = { skill: { id: 's1', name: '人物检查', enabled: true, currentVersionId: 'v1' }, currentVersion: { status: 'READY', metadata: { description: '检查人物行为与设定的一致性' } } }
+const characterSkill = { id: 's1', name: '人物检查', description: '检查人物行为与设定的一致性' }
 
 test('the picker inserts a message reference without pins, version selection, or a discovery switch', async () => {
   const state = setup({ skillItems: [characterSkill] })

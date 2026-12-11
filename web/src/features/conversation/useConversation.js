@@ -88,8 +88,8 @@ export function useConversation({ projectId, capabilities, initialId, draftKey, 
       all.push(...page.items); after = page.nextCursor
     } while (after)
     const ids = [...new Set(all.map(m => m.replyJobId).filter(Boolean))]
-    // Refresh failures as well as the active job; immutable completed turns are reused.
-    const snapshots = await Promise.allSettled(ids.filter(key => !replyJobCache.current[key] || active(replyJobCache.current[key].status))
+    // Published proposals can change after the reply has finished.
+    const snapshots = await Promise.allSettled(ids.filter(key => !replyJobCache.current[key] || active(replyJobCache.current[key].status) || replyJobCache.current[key].proposals?.length)
       .map(key => api(`/conversation-reply-jobs/${key}`)))
     if (!mounted.current || scope.current !== currentId || counter.current !== token) return
     const pending = draftRef.current.pending

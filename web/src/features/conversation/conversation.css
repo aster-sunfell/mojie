@@ -32,28 +32,22 @@
 .assistantDraftLabel{display:block;color:#718379;font-size:12px;margin-bottom:5px}
 .conversationProcessToggle+.conversationProcessPanel+.assistantAnswer{margin-top:12px}
 .conversationToolActivity{font-size:13px;color:#627369;min-width:0}
-.conversationToolActivity>summary{display:flex;align-items:center;gap:8px;padding:6px 8px;min-height:32px;border-radius:6px;cursor:pointer;list-style:none;line-height:1.5;transition:background-color 140ms,box-shadow 140ms}
+.activityRow{display:flex;align-items:center;gap:8px;padding:6px 8px;min-height:32px;border-radius:6px;list-style:none;line-height:1.5;transition:background-color 140ms,box-shadow 140ms}
+.conversationToolActivity>summary{cursor:pointer}
 .conversationToolActivity>summary::-webkit-details-marker{display:none}
 @media(hover:hover){.conversationToolActivity>summary:hover{background:#eef2ed;box-shadow:inset 0 0 0 1px #526f6319}}
 .conversationToolActivity summary:focus-visible,.activityToolDetail:focus-visible{outline:2px solid var(--color-primary);outline-offset:-2px}
-.conversationToolActivity>summary>svg,.activityToggle{flex:none}
-.conversationToolActivity>summary>span:first-of-type{min-width:0;overflow-wrap:anywhere}
+.activityRow>svg,.activityToggle{flex:none}
+.activityRow>span:first-of-type{min-width:0;overflow-wrap:anywhere}
 .activityToggle{display:inline-flex;margin-inline-start:auto;opacity:.75;transition:transform 180ms ease}
 .conversationToolActivity[open]>summary .activityToggle{transform:rotate(180deg)}
-.conversationToolActivity.interrupted>summary{color:#946b52}
+.conversationToolActivity.interrupted>.activityRow{color:#946b52}
 @supports(interpolate-size:allow-keywords){
   .conversationToolActivity::details-content{interpolate-size:allow-keywords;block-size:0;overflow:clip;transition:block-size 180ms ease,content-visibility 180ms allow-discrete}
   .conversationToolActivity[open]::details-content{block-size:auto}
 }
 @media(pointer:coarse){.conversationToolActivity>summary{min-height:44px}}
-.activityToolDetail{margin:2px 0 6px 8px;padding:10px 12px;max-height:min(320px,48dvh);border-radius:6px;background:#f3f5f2;color:#43564b;line-height:1.6}
-.activityToolDetail p,.activityToolDetail pre{margin:0}
-.activityToolDetail>:not(:first-child){margin-top:8px}
-.activityToolDetail strong{display:block;font-size:12px;font-weight:600}
-.activityToolDetail pre,.activityProse{white-space:pre-wrap;overflow-wrap:anywhere}
-.activityToolDetail pre{font:12px/1.6 ui-monospace,SFMono-Regular,Consolas,monospace}
-.activityDisclosure>summary{width:fit-content;max-width:100%;cursor:pointer;color:#52675a}
-.activityDisclosure[open]>summary{margin-bottom:4px}
+.activityToolDetail{margin:2px 0 6px 8px;padding:10px 12px;max-height:min(320px,48dvh);border-radius:6px;background:#f3f5f2;color:#43564b;line-height:1.6;list-style:none;overflow-y:auto;overflow-wrap:anywhere}
 .messageResourceError{font-size:12px}
 .messageAttachments{display:flex;flex-direction:column;gap:6px;margin-top:10px;font-size:13px}
 .assistantEmptyMessage{color:#718379;font-size:14px;margin:4px 0 12px}

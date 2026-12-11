@@ -57,7 +57,7 @@ ArchUnit's `LayerRulesTest` and `ModuleRulesTest` have no legacy exclusions. Pos
 
 ## HTTP service
 
-For local development, run `sh scripts/start-local-backend.sh` from the repository root. The script builds the JAR and exports `deploy/.env` to Java. The API listens on port 8080. Configure `MOJIE_DB_URL`, `MOJIE_DB_USER`, `MOJIE_DB_PASSWORD`, `MOJIE_PORT`, `MOJIE_MODEL_ID` and `MOJIE_CURSOR_SIGNING_KEY` as needed. Sign in and configure a default model under Settings → Model providers. `MOJIE_DEV_TRACE=true` enables the controlled trace endpoint. `MOJIE_DB_CONNECTION_TIMEOUT_MS` defaults to 5000 so database outages return a bounded error. Spring's Flyway auto initialization is disabled because `StartupLifecycle.start()` applies migrations before starting consumers.
+For local development, run `sh scripts/start-local-backend.sh` from the repository root. The script builds the JAR and exports `deploy/.env` to Java. The API listens on port 8080. Configure `MOJIE_DB_URL`, `MOJIE_DB_USER`, `MOJIE_DB_PASSWORD`, `MOJIE_PORT`, `MOJIE_MODEL_ID` and `MOJIE_CURSOR_SIGNING_KEY` as needed. Sign in and configure a default model under Settings → Model providers. The trace endpoint requires `MOJIE_DEV_TRACE=true`, a configured `MOJIE_DEV_TRACE_TOKEN`, and the matching `X-Mojie-Diagnostic-Token` header in a session that can access the job. `MOJIE_DB_CONNECTION_TIMEOUT_MS` defaults to 5000 so database outages return a bounded error. Spring's Flyway auto initialization is disabled because `StartupLifecycle.start()` applies migrations before starting consumers.
 
 `/api/v1` exposes project/chapter/setting CRUD, immutable chapter revisions, conversation message submission, reply job list/detail/cancellation, committed SSE event replay, proposal detail/accept/reject, health and capabilities. The web frontend lives in `../web`. Vite proxies `/api` to port 8080 by default; use `MOJIE_API_URL` to target another local port. Search database statements use a local PostgreSQL timeout bounded by five seconds and the reply job's remaining time.
 
@@ -74,7 +74,7 @@ The previous successful live report used DeepSeek V4 Flash. For SiliconFlow V3.2
 
 After billing recovered, three rounds of the five fixed materials used standard V3.2 only. The [latest review](../docs/verification/agent-loop-deepseek-v3.2-review-2026-10-01.json) records 3/5 technical passes after adding budget feedback: short proposal/adoption, synonymous evidence, and insufficient evidence. The latest readonly run hit the run deadline and the 5,900-code-point case hit a request timeout; neither had a published proposal. Output quality also remains incomplete: one successful analysis exposed an internal budget field and a process preface. Earlier successes, all failures, source inspections and unchanged limits are preserved in the [acceptance audit](../docs/verification/agent-loop-al-ac-audit-2026-09-30.md). This establishes real V3.2 tool-loop capability on short cases, not stable completion or release acceptance.
 
-Start the Java API against a dedicated test database, with a real model configured and `MOJIE_DEV_TRACE=true`. Do not point the verification at an author's working database. From the repository root:
+Start the Java API against a dedicated test database, with a real model configured and `MOJIE_DEV_TRACE=true`. Set the same `MOJIE_DEV_TRACE_TOKEN` for the API and audit process. Do not point the verification at an author's working database. From the repository root:
 
 ```bash
 python3 scripts/check-agent-loop-live.py \

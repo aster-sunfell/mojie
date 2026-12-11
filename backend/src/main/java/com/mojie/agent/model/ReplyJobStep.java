@@ -15,7 +15,8 @@ public record ReplyJobStep(
     String errorCode,
     String startedAt,
     String finishedAt,
-    int modelCallIndex)
+    int modelCallIndex,
+    String displayTitle)
     implements QueryResult {
   public Map<String, Object> fields() {
     Map<String, Object> fields = new LinkedHashMap<>();

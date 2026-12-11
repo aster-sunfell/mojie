@@ -1,9 +1,8 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { readableError } from '../../shared/api/client.js'
+import { api, readableError } from '../../shared/api/client.js'
 import { ScrollArea } from '../../shared/ui/ScrollArea.jsx'
 import { Icon } from '../../shared/ui/Icon.jsx'
 import { Tooltip } from '../../shared/ui/Tooltip.jsx'
-import { loadSkillList } from '../skills/skills.api.js'
 import { activeSkillQuery, mentionsFromText, removeSkillMention, skillToken } from '../skills/mentions.js'
 import { draftContent, useConversation } from './useConversation.js'
 import { cp } from '../../shared/utils/text.js'
@@ -36,16 +35,15 @@ export function ConversationPanel({ projectId, capabilities, chapters, title, in
   const loadSkills = useCallback(async () => {
     const request = ++skillRequest.current
     try {
-      const all = await loadSkillList()
-      if (request === skillRequest.current) { setSkills(all); setSkillError('') }
+      const { items } = await api('/skills/references')
+      if (request === skillRequest.current) { setSkills(items); setSkillError('') }
     } catch (e) { if (request === skillRequest.current) setSkillError(readableError(e)) }
   }, [])
   useEffect(() => { loadSkills(); return () => { skillRequest.current++ } }, [loadSkills, skillRevision])
   const [skillQuery, setSkillQuery] = useState(null), [suggestionIndex, setSuggestionIndex] = useState(0)
   useEffect(() => { setSkillQuery(null); setSkillPicker(false) }, [chat.id])
   const mentions = mentionsFromText(chat.draft.input, skills, chat.draft.mentions)
-  const suggestions = skills.filter(item => item.skill.enabled && item.currentVersion?.status !== 'UNAVAILABLE'
-    && `${item.skill.name} ${item.currentVersion?.metadata.description || ''}`.toLocaleLowerCase().includes((skillQuery?.query || '').toLocaleLowerCase()))
+  const suggestions = skills.filter(item => `${item.name} ${item.description || ''}`.toLocaleLowerCase().includes((skillQuery?.query || '').toLocaleLowerCase()))
   function updateInput(value, cursor) {
     chat.updateDraft({ input: value, mentions: mentionsFromText(value, skills, chat.draft.mentions) })
     setSkillQuery(activeSkillQuery(value, cursor)); setSuggestionIndex(0)
@@ -54,11 +52,11 @@ export function ConversationPanel({ projectId, capabilities, chapters, title, in
     const input = textarea.current, value = chat.draft.input
     const query = skillQuery || activeSkillQuery(value, input.selectionStart)
     const start = query?.start ?? input.selectionStart, end = query?.end ?? input.selectionEnd
-    const token = skillToken(item.skill.name)
+    const token = skillToken(item.name)
     const prefix = start > 0 && !/\s$/.test(value.slice(0, start)) ? ' ' : ''
     const inserted = `${prefix}${token} `
     const next = value.slice(0, start) + inserted + value.slice(end)
-    chat.updateDraft({ input: next, mentions: mentionsFromText(next, skills, [...mentions, { skillId: item.skill.id, name: item.skill.name }]) })
+    chat.updateDraft({ input: next, mentions: mentionsFromText(next, skills, [...mentions, { skillId: item.id, name: item.name }]) })
     setSkillPicker(false); setSkillQuery(null)
     requestAnimationFrame(() => { input.focus(); input.setSelectionRange(start + inserted.length, start + inserted.length) })
   }
@@ -111,7 +109,7 @@ export function ConversationPanel({ projectId, capabilities, chapters, title, in
   const userReplyJobs = new Set(chat.messages.filter(m => m.role === 'USER' && m.replyJobId).map(m => m.replyJobId))
   const turns = chat.messages.filter(m => m.role === 'USER' || !userReplyJobs.has(m.replyJobId))
   const proposals = turns.flatMap((turn, index) => proposalsForReplyJob(chat.replyJobs[turn.replyJobId]).map(proposal => ({
-    ...proposal, turnNumber: index + 1,
+    ...proposal, createdAt: turn.createdAt, turnNumber: index + 1,
   })))
   const status = chat.taskActive ? chat.cancelRequested ? '正在停止…' : chat.connection === 'reconnecting' ? '连接中断，正在重连并查询状态…' : '正在处理…'
     : ''
@@ -132,7 +130,7 @@ export function ConversationPanel({ projectId, capabilities, chapters, title, in
       }}>
       <div className="assistantInner messageList">
         {chat.loading && <p className="muted">正在恢复对话…</p>}
-        {turns.map(m => <ConversationTurn key={m.id} message={m} reply={m.role === 'USER' ? replies.get(m.replyJobId) : null} job={chat.replyJobs[m.replyJobId]} chapterNames={chapterNames}
+        {turns.map(m => <ConversationTurn key={m.id} message={m} reply={m.role === 'USER' ? replies.get(m.replyJobId) : null} job={chat.replyJobs[m.replyJobId]}
           connection={chat.connection}
           cancelRequested={chat.cancelRequested && chat.conversation?.activeReplyJobId === m.replyJobId}
           onRetry={chat.retry} canRetry={lastUser?.id === m.id && !chat.taskActive && !chat.busy && !projectBusy} />)}
@@ -182,8 +180,8 @@ export function ConversationPanel({ projectId, capabilities, chapters, title, in
           }} />
         {skillQuery && !composing.current && <div id={suggestionId} className="skillSuggestions" role="listbox" aria-label="Skill 引用建议">
           {suggestions.map((item, index) => <button type="button" role="option" aria-selected={index === Math.min(suggestionIndex, suggestions.length - 1)}
-            id={`${suggestionId}-${index}`} key={item.skill.id} disabled={chat.busy} onMouseDown={event => event.preventDefault()} onClick={() => referenceSkill(item)}>
-            <strong>{item.skill.name}</strong><span>{item.currentVersion?.metadata.description}</span>
+            id={`${suggestionId}-${index}`} key={item.id} disabled={chat.busy} onMouseDown={event => event.preventDefault()} onClick={() => referenceSkill(item)}>
+            <strong>{item.name}</strong><span>{item.description}</span>
           </button>)}
           {suggestions.length === 0 && <p>{skillError || '暂无匹配的 Skill，请在设置中添加并启用。'}</p>}
         </div>}

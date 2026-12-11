@@ -64,7 +64,7 @@ public final class ConversationService {
           + " fresh evidence for new edits. In the final answer, lead with the conclusion or"
           + " requested work in the author's language. Follow with relevant evidence, uncertainties"
           + " or decisions for the author. Skip completion announcements and tool recaps; progress"
-          + " updates are shown separately. Before starting tool work, and when changing direction or reaching a"
+          + " updates are shown separately. In all user-facing text, use work titles and plain language; omit tool protocol names, internal IDs, versions, budgets, paths and diagnostics. Before starting tool work, and when changing direction or reaching a"
           + " meaningful milestone, include a brief user-facing text update in the same response as"
           + " your tool calls: explain what you will do and why, or what the evidence establishes."
           + " Use the author's language. Do not repeat an update for every tool, expose private"
@@ -227,13 +227,8 @@ public final class ConversationService {
   private record SkillVersion(String skillId, String versionId) {}
 
   private List<SkillMention> retryMentions(DisplayMessage message) {
-    if (message.skillMentions() != null && !message.skillMentions().isEmpty()) {
-      var mentions = new ArrayList<SkillMention>();
-      for (var mention : message.skillMentions())
-        mentions.add(
-            new SkillMention(mention.path("skillId").asText(), mention.path("name").asText()));
-      return mentions;
-    }
+    if (message.skillMentions() != null && !message.skillMentions().isEmpty())
+      return message.skillMentions();
     return skills.repository().replyJobSkills(message.replyJobId()).stream()
         .filter(s -> s.source().equals("EXPLICIT"))
         .map(s -> new SkillMention(s.skillId(), s.metadata().path("name").asText()))

@@ -43,7 +43,7 @@ SELECT r.id, r.project_id, m.content AS instruction,
         """
         SELECT p.id AS proposal_id,target_type,operation,target_chapter_id,target_setting_id,
                base_version,COALESCE(base_title,proposed_title,c.title) AS target_title,
-               p.status AS proposal_status,created_chapter_id,created_setting_id
+               p.status AS proposal_status,created_chapter_id,created_setting_id,p.base_content,p.proposed_content,p.review_decisions
           FROM tb_edit_proposal p LEFT JOIN tb_chapter c ON c.id=p.target_chapter_id
          WHERE reply_job_id=?::uuid ORDER BY p.proposal_index
         """,
@@ -75,8 +75,14 @@ SELECT r.id, r.project_id, m.content AS instruction,
         """
         SELECT s.tool_execution_id, s.tool_call_id, s.tool_name, s.args, s.result,
                s.summary, s.status, s.error_code, s.started_at, s.finished_at,
-               mc.call_index AS model_call_index
+               mc.call_index AS model_call_index,
+               CASE WHEN s.tool_name IN ('read_skill','read_skill_file') THEN v.metadata->>'name'
+                    WHEN s.status='STARTED' THEN c.title END AS display_title
           FROM tb_agent_step s JOIN tb_agent_model_call mc ON mc.id = s.model_call_id
+          JOIN tb_conversation_reply_job j ON j.id=s.reply_job_id
+          LEFT JOIN tb_chapter c ON c.project_id=j.project_id AND c.id::text=s.args->>'chapterId'
+          LEFT JOIN tb_reply_job_skill rs ON rs.reply_job_id=j.id AND rs.skill_id::text=s.args->>'skillId'
+          LEFT JOIN tb_skill_version v ON v.id=rs.version_id
          WHERE s.reply_job_id = ?::uuid ORDER BY mc.call_index, s.started_at, s.tool_execution_id
         """,
         replyJobId);

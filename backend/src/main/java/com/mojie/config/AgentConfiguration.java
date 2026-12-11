@@ -20,6 +20,7 @@ import java.time.Clock;
 import java.util.*;
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.*;
 
@@ -96,7 +97,8 @@ public class AgentConfiguration {
       PageCursor cursors,
       ModelGateway model,
       Clock clock,
-      UUID processId) {
+      UUID processId,
+      @Value("${MOJIE_DEV_TRACE:false}") boolean traceEnabled) {
     String secret =
         System.getenv()
             .getOrDefault("MOJIE_CURSOR_SIGNING_KEY", "mojie-local-dev-cursor-key-change-me");
@@ -108,7 +110,7 @@ public class AgentConfiguration {
         clock,
         processId,
         secret.getBytes(StandardCharsets.UTF_8),
-        "true".equalsIgnoreCase(System.getenv("MOJIE_DEV_TRACE")));
+        traceEnabled);
   }
 
   @Bean
