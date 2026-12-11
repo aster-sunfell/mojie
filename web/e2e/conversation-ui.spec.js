@@ -12,40 +12,64 @@ for (const mobile of [false, true]) {
     const assistant = page.locator('.conversationMessage.assistant')
     await expect(assistant).toBeVisible()
     const job = state.replyJobs[0], conversation = state.conversations[0]
+    job.startedAt = '2026-10-12T03:00:00Z'
     job.activities = [{ id: 'reading', modelCallIndex: 1, text: '我先阅读本章，再核对人物设定，重点检查林舟的动机是否一致。' },
       { id: 'checking', modelCallIndex: 2, text: '已读完本章，接下来查阅人物设定。' }]
     job.steps = [{ toolExecutionId: 'read-chapter', modelCallIndex: 1, toolName: 'read_chapter', args: { chapterId: 'c' },
-      status: 'SUCCEEDED', result: { success: true, data: { title: '第一章 · 雨夜' } } },
+      status: 'SUCCEEDED', result: { success: true, data: { title: '第一章 · 雨夜', content: '雨沿着屋檐落下。'.repeat(500) } } },
     { toolExecutionId: 'read-settings', modelCallIndex: 2, toolName: 'read_settings', args: { settingIds: ['character'] }, status: 'STARTED' }]
     job.lastEventSeq = 2
-    await expect(assistant).toContainText(job.activities[0].text)
+    const progressText = assistant.getByText(job.activities[0].text, { exact: true })
+    await expect(progressText).toBeVisible()
     await expect(assistant).toContainText('正在查阅设定')
     await expect(page.locator('.conversationMessage.user')).not.toContainText('查阅设定')
     await expect(page.getByText('执行详情', { exact: true })).toHaveCount(0)
     await page.reload()
-    await expect(assistant).toContainText(job.activities[0].text)
+    await expect(progressText).toBeVisible()
     await expect(assistant).toContainText('正在查阅设定')
     await assistant.evaluate(element => { element.dataset.testIdentity = 'original-assistant' })
     const firstTool = assistant.locator('.conversationToolActivity').first()
-    await firstTool.locator('summary').click()
+    const toolRow = firstTool.locator(':scope > summary')
+    const rowBox = await toolRow.boundingBox()
+    await toolRow.click({ position: { x: rowBox.width - 32, y: rowBox.height / 2 } })
     await expect(firstTool).toHaveAttribute('open', '')
+    const detail = firstTool.getByRole('region', { name: /阅读.*详情/ })
+    await expect(detail.getByText('返回结果')).toBeVisible()
+    await expect(detail.getByText(/"chapterId"/)).toHaveCount(0)
+    expect(await detail.evaluate(el => el.scrollHeight > el.clientHeight && el.scrollWidth === el.clientWidth)).toBe(true)
     await page.screenshot({ path: `test-results/conversation-process-${mobile ? 'mobile' : 'desktop'}.png` })
     job.steps[1].status = 'SUCCEEDED'
+    job.finalAnswerStartedAt = '2026-10-12T03:00:47Z'
+    job.finishedAt = '2026-10-12T03:01:20Z'
     job.status = 'SUCCEEDED'; job.analysis = '林舟的动机与设定一致，可以补充一处行动前的犹豫，使转折更自然。'; job.lastEventSeq = 3
     conversation.activeReplyJobId = null
     state.messages[conversation.id][0].status = 'SUCCEEDED'
     state.messages[conversation.id].push({ id: 'answer', role: 'ASSISTANT', content: job.analysis, replyJobId: job.id, status: 'SUCCEEDED', seq: ++conversation.lastSeq })
-    await expect(assistant).toContainText(job.analysis)
+    const answer = assistant.getByText(job.analysis, { exact: true })
+    await expect(answer).toBeVisible()
     await expect(assistant).toHaveCount(1)
     await expect(assistant).toHaveAttribute('data-test-identity', 'original-assistant')
     await expect(firstTool).toHaveAttribute('open', '')
     await expect(page.getByText(job.analysis, { exact: true })).toHaveCount(1)
-    await expect(assistant).toContainText(job.activities[0].text)
+    await expect(progressText).toBeHidden()
+    await expect(firstTool).toBeHidden()
     await expect(assistant.locator('.assistantProgress')).toHaveCount(0)
-    await firstTool.locator('summary').click()
+    const processToggle = assistant.getByRole('button', { name: '用时 47秒，处理过程' })
+    await expect(processToggle).toHaveText('用时 47秒')
+    await processToggle.click()
+    await expect(progressText).toBeVisible()
+    await expect(firstTool.locator('.activityToolDetail')).toBeVisible()
+    await processToggle.click()
+    await expect(progressText).toBeHidden()
+    await expect(answer).toBeVisible()
     await page.locator('.conversationMessages').evaluate(element => { element.scrollTop = 0 })
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(mobile ? 390 : 1280)
     await page.screenshot({ path: `test-results/conversation-completed-${mobile ? 'mobile' : 'desktop'}.png` })
+    await processToggle.click()
+    await page.reload()
+    await expect(answer).toBeVisible()
+    await expect(processToggle).toHaveAttribute('aria-expanded', 'false')
+    await expect(progressText).toBeHidden()
   })
 }
 

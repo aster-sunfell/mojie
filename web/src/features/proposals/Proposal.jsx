@@ -5,7 +5,6 @@ import { ReviewToolbar } from './ReviewToolbar.jsx'
 import { ProposalChange } from './ProposalChange.jsx'
 import { ProposalHistory } from './ProposalHistory.jsx'
 import { preserveReadingPosition } from './reviewMotion.js'
-import { useMediaQuery } from '../../shared/useMediaQuery.js'
 
 function ContextBlock({ segment, firstLine, lastLine, children }) {
   const [fold] = useState(() => segment.text.trim().split('\n').length > 4 || segment.text.length > 320)
@@ -24,7 +23,6 @@ export function Proposal({ review, draft, busy, onDraftChange }) {
   const root = useRef(null)
   const changes = useRef({})
   const editingText = useRef(null)
-  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
   const saved = items.filter(item => item.status !== 'PENDING' && !item.unsaved)
   const savedKey = saved.map(item => `${item.id}:${item.status}`).join('|')
   const previousSaved = useRef({ proposalId: proposal?.id, keys: new Set() })
@@ -43,8 +41,8 @@ export function Proposal({ review, draft, busy, onDraftChange }) {
     const newlySaved = previousSaved.current.proposalId === proposal?.id
       && [...keys].some(key => !previousSaved.current.keys.has(key))
     previousSaved.current = { proposalId: proposal?.id, keys }
-    if (newlySaved && !reducedMotion) return preserveReadingPosition(root.current)
-  }, [proposal?.id, savedKey, reducedMotion])
+    if (newlySaved) return preserveReadingPosition(root.current)
+  }, [proposal?.id, savedKey])
   if (!proposal) return null
   const document = inlineDocument(proposal.baseContent, draft, items,
     { editingText: editingText.current?.proposalId === proposal.id ? editingText.current : null })

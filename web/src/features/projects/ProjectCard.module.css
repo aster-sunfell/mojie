@@ -150,8 +150,3 @@
   .cover { padding-top: 52px; }
   .cover strong { margin-top: 18px; }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .cover, .actions { transition: none; }
-  .card:hover .cover { transform: none; }
-}

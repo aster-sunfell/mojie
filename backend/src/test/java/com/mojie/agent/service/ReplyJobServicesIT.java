@@ -1009,6 +1009,8 @@ class ReplyJobServicesIT {
                     List<?> calls = (List<?>) trace.get("modelCalls");
                     assertEquals(List.of("shared-provider-request", "shared-provider-final"), calls.stream()
                             .map(item -> ((Map<?,?>) item).get("providerRequestId")).toList());
+                    assertEquals(((Map<?,?>) calls.getLast()).get("startedAt"),
+                            query.detail(replyJobId).get("finalAnswerStartedAt"));
                     List<?> steps = (List<?>) trace.get("steps");
                     assertEquals(1, steps.size());
                     Map<?,?> step = (Map<?,?>) steps.getFirst();

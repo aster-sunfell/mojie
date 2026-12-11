@@ -200,8 +200,3 @@
     column-gap: 16px;
   }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .createButton { transition: none; }
-  .createButton:hover:not(:disabled) { transform: none; }
-}

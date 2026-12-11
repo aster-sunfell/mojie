@@ -20,6 +20,10 @@ public final class JdbcReplyJobReadRepository implements ReplyJobReadRepository 
 """
 SELECT r.id, r.project_id, m.content AS instruction,
        r.status, r.cancel_requested, r.queued_at, r.started_at, r.finished_at,
+       (SELECT mc.started_at FROM tb_agent_model_call mc
+         WHERE r.status='SUCCEEDED' AND mc.reply_job_id=r.id AND mc.phase='TASK'
+           AND mc.status='SUCCEEDED' AND mc.finish_reason='FINAL'
+         ORDER BY mc.call_index DESC LIMIT 1) AS final_answer_started_at,
        a.content AS analysis, r.error_code, r.error_detail, r.model_call_count,
        r.tool_call_count, r.tool_text_codepoints, r.last_event_seq,
        p.id AS proposal_id,r.conversation_id,r.config_snapshot

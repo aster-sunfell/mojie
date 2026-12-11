@@ -48,7 +48,7 @@ export function ConversationTurn({ message, reply, job, chapterNames, onRetry, c
       <MessageTime value={message.createdAt} />
     </article>}
     {(job || assistant || user && message.replyJobId) && <article className="conversationMessage assistant" aria-label="助手回复" tabIndex={0} data-reply-job-id={job?.id || message.replyJobId}>
-    <ConversationActivity job={job} chapterNames={chapterNames} resources={resources} connection={connection} cancelRequested={cancelRequested} />
+    <ConversationActivity key={job?.id} job={job} chapterNames={chapterNames} resources={resources} connection={connection} cancelRequested={cancelRequested} />
     {!job && !assistant && <p className="muted">正在恢复助手回复…</p>}
     {answer && <Markdown className="conversationMarkdown assistantAnswer" content={answer} />}
     {failed && <div className="turnFailure" role="status"><span>本轮{status === 'FAILED' ? '失败' : '已停止'}，未完成回答。</span>

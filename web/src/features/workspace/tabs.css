@@ -153,7 +153,6 @@
 }
 .toolRunning { flex: none; margin-left: auto; color: #627368; font-size: 11px; }
 .toolRunning { display: grid; animation: assistant-spin 1.1s linear infinite; }
-@media (prefers-reduced-motion: reduce) { .toolRunning { animation: none; } }
 .toolRow .rowMore { width: 24px; height: 26px; opacity: 0; }
 .toolRow:hover .rowMore, .toolRow:focus-within .rowMore { opacity: 1; }
 @media (hover: none), (pointer: coarse) { .toolRow .rowMore { opacity: 1; width: 36px; height: 36px; } }
@@ -203,9 +202,4 @@
     grid-template-columns: minmax(0, 1fr) var(--rail-width);
   }
   .workTab button[role='tab'] { max-width: 148px; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .workspace.tabWorkspace, .workToolSlot, .railButton svg, .workRail .railButton::before { transition: none; }
-  .workToolPanel { animation: none; }
 }

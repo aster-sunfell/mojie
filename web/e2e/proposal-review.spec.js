@@ -102,8 +102,7 @@ for (const width of [1280, 390]) {
   })
 }
 
-test('reduced motion skips the transition and ignored comparisons remain available in records', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' })
+test('ignored comparisons remain available in records', async ({ page }) => {
   const state = await mockReview(page, { changes: [['游过河', '走过桥']] })
   await page.goto('/projects/p/chapters/c')
   await openChat(page, '章节修改')
