@@ -1,29 +1,36 @@
 #!/usr/bin/env python3
-"""Verify a live-test backup in a separate PostgreSQL database and separate file root."""
+"""Restore a contract-4 backup into an isolated production Compose project."""
 import argparse
-import hashlib
 import json
-import pathlib
-import shutil
+from pathlib import Path
 import subprocess
 import tempfile
-p=argparse.ArgumentParser()
-p.add_argument('--postgres-container', required=True)
-p.add_argument('--database', required=True)
-p.add_argument('--data-dir', required=True)
-p.add_argument('--output', required=True)
-a=p.parse_args()
-restore='mojie_cs_restore'
-work=pathlib.Path(tempfile.mkdtemp(prefix='mojie-cs-restore-'))
-query="SELECT json_build_object('versions',COALESCE((SELECT json_agg(v) FROM (SELECT id,skill_id,status,storage_key FROM tb_skill_version) v),'[]'),'files',COALESCE((SELECT json_agg(f) FROM (SELECT version_id,relative_path,hash,size_bytes,mime FROM tb_skill_file) f),'[]'))"
-manifest=subprocess.check_output(['docker','exec',a.postgres_container,'psql','-U','mojie','-d',a.database,'-At','-c',query],text=True)
-(work/'manifest.json').write_text(manifest)
-with (work/'database.dump').open('wb') as output:subprocess.run(['docker','exec',a.postgres_container,'pg_dump','-U','mojie','-d',a.database,'-Fc'],stdout=output,check=True)
-shutil.copytree(pathlib.Path(a.data_dir)/'skills/packages',work/'data/skills/packages')
-subprocess.run(['docker','exec',a.postgres_container,'psql','-U','mojie','-d','postgres','-c','CREATE DATABASE '+restore+' OWNER mojie'],check=True,stdout=subprocess.DEVNULL)
-with (work/'database.dump').open('rb') as source:subprocess.run(['docker','exec','-i',a.postgres_container,'pg_restore','-U','mojie','-d',restore,'--exit-on-error'],stdin=source,check=True)
-verification=subprocess.check_output(['python3','scripts/verify-skill-files.py','--manifest',str(work/'manifest.json'),'--data-dir',str(work/'data')],text=True)
-counts=subprocess.check_output(['docker','exec',a.postgres_container,'psql','-U','mojie','-d',restore,'-At','-c',"SELECT json_build_object('conversations',(SELECT count(*) FROM tb_conversation),'messages',(SELECT count(*) FROM tb_conversation_message),'snapshots',(SELECT count(*) FROM tb_agent_input_snapshot),'skillVersions',(SELECT count(*) FROM tb_skill_version))"],text=True)
-report={'status':'PASS','fileVerification':json.loads(verification),'restoredCounts':json.loads(counts),'restoreDatabase':restore,'restoreDataDir':str(work/'data'),'scope':'Separate database and file root restored from stopped isolated test services; API continuation and package export must be checked against a separately started restored backend.'}
-pathlib.Path(a.output).write_text(json.dumps(report,ensure_ascii=False,indent=2)+'\n')
-print(json.dumps(report,ensure_ascii=False))
+import uuid
+
+from mojie_deploy import DockerDriver, validate_initial_storage, write_json
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument('--backup', required=True, type=Path)
+    p.add_argument('--env-file', default='deploy/.env.prod')
+    p.add_argument('--compose-file', default='deploy/compose.prod.yaml')
+    args = p.parse_args()
+    project = 'mojie-restore-' + uuid.uuid4().hex[:12]
+    with tempfile.TemporaryDirectory() as work:
+        spec = json.loads(subprocess.check_output(['docker', 'compose', '--env-file', args.env_file,
+                          '-f', args.compose_file, '-p', project, 'config', '--format', 'json']))
+        validate_initial_storage(spec, project)
+        path = Path(work) / 'compose.json'
+        write_json(path, spec)
+        record = {'project': project, 'compose': str(path)}
+        driver = DockerDriver({'root': work})
+        try:
+            driver.restore(record, args.backup)
+            print('Verified database restore and all object hashes in ' + project)
+        finally:
+            driver.command(record, 'down', '-v')
+
+
+if __name__ == '__main__':
+    main()

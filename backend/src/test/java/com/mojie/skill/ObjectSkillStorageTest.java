@@ -3,20 +3,19 @@ package com.mojie.skill;
 import static com.mojie.common.model.JsonSupport.*;
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.mojie.support.TestObjects;
 import com.mojie.common.error.BusinessException;
-import com.mojie.infrastructure.skill.FileSkillStorage;
+import com.mojie.infrastructure.skill.ObjectSkillStorage;
 import com.mojie.skill.model.SkillModels.*;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.*;
 import java.util.*;
 import org.apache.commons.compress.archivers.zip.ZipArchiveEntry;
 import org.apache.commons.compress.archivers.zip.ZipArchiveOutputStream;
 import org.junit.jupiter.api.*;
-import org.junit.jupiter.api.io.TempDir;
 
-class FileSkillStorageTest {
-  @TempDir Path data;
+class ObjectSkillStorageTest {
+  private final TestObjects objects = new TestObjects();
 
   private byte[] body() {
     return "---\nname: 包测试\ndescription: 完整包验证\nmetadata:\n  unknown: 保留\n---\n正文\n"
@@ -25,7 +24,7 @@ class FileSkillStorageTest {
 
   @Test
   void binaryExportRoundTripAndCorruptionDetection() {
-    var store = new FileSkillStorage(data);
+    var store = new ObjectSkillStorage(objects);
     String id = UUID.randomUUID().toString();
     var published =
         store.publish(
@@ -68,11 +67,7 @@ class FileSkillStorageTest {
     assertEquals(
         "保留",
         published.metadata().get("metadata") instanceof Map<?, ?> m ? m.get("unknown") : null);
-    try {
-      Files.write(data.resolve("skills/packages/" + id + "/assets/b.bin"), new byte[] {3});
-    } catch (Exception e) {
-      fail(e);
-    }
+    objects.put("skills/packages/" + id + "/" + hash(new byte[] {0, 1, (byte) 255}), new byte[] {3});
     assertEquals(
         "SKILL_PACKAGE_UNAVAILABLE",
         assertThrows(BusinessException.class, () -> store.verify(v, files)).code());
@@ -80,7 +75,7 @@ class FileSkillStorageTest {
 
   @Test
   void zipRejectsLinksDuplicateEntriesAndDecompressionOverflow() throws Exception {
-    var store = new FileSkillStorage(data);
+    var store = new ObjectSkillStorage(objects);
     var link = new ZipArchiveEntry("scripts/link.py");
     link.setUnixMode(0120777);
     assertEquals(
@@ -113,13 +108,13 @@ class FileSkillStorageTest {
                     store.unpack(
                         zip(
                             List.of(new ZipArchiveEntry("assets/bomb.bin")),
-                            List.of(new byte[FileSkillStorage.FILE_LIMIT + 1]))))
+                            List.of(new byte[ObjectSkillStorage.FILE_LIMIT + 1]))))
             .code());
   }
 
   @Test
   void rejectsFileDirectoryCollisionsBeforePublishing() {
-    var store = new FileSkillStorage(data);
+    var store = new ObjectSkillStorage(objects);
     for (var files :
         List.of(
             Map.of("SKILL.md", body(), "assets", new byte[] {1}, "assets/file.bin", new byte[] {2}),
@@ -131,7 +126,7 @@ class FileSkillStorageTest {
                   BusinessException.class,
                   () -> store.publish(UUID.randomUUID().toString(), version, files))
               .code());
-      assertFalse(Files.exists(data.resolve("skills/packages/" + version)));
+      assertTrue(objects.bytes.isEmpty());
     }
   }
 
@@ -149,7 +144,7 @@ class FileSkillStorageTest {
 
   @Test
   void rejectsUnsafeRootsEncodingAndDuplicatePaths() {
-    var store = new FileSkillStorage(data);
+    var store = new ObjectSkillStorage(objects);
     for (String path :
         List.of(
             "../SKILL.md",

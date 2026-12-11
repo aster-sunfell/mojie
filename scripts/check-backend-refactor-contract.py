@@ -93,7 +93,7 @@ def scenario(name, port, jar):
     key.chmod(0o600)
     provider_origin = 'http://127.0.0.1:' + str(provider.server_port)
     jdbc = url + ('&' if '?' in url else '?') + 'currentSchema=' + schema
-    env = dict(os.environ, MOJIE_DATA_DIR=str(work / 'data'), MOJIE_DB_URL=jdbc,
+    env = dict(os.environ, MOJIE_DB_URL=jdbc,
                MOJIE_DB_USER=os.environ['MOJIE_TEST_DB_USER'], MOJIE_DB_PASSWORD=os.environ['MOJIE_TEST_DB_PASSWORD'],
                MOJIE_PORT=str(port), MOJIE_PROVIDER_KEY_FILE=str(key), MOJIE_PROVIDER_ALLOWED_ORIGINS=provider_origin,
                MOJIE_SESSION_SECURE='false', MOJIE_DEV_TRACE='true', MOJIE_DEV_TRACE_TOKEN=uuid.uuid4().hex)

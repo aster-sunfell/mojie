@@ -6,13 +6,13 @@
 
 ## 本地与生产
 
-两个环境均以 Compose 启动 PostgreSQL、后端、文件卷初始化任务和 Nginx。数据库使用项目独立的 `mojie_pgdata` 卷，后端以 UID 10001 在 `mojie_files:/data` 写入 Skill 包和上传暂存。后端启动时执行 Flyway 迁移。版本文件和数据库的协调备份见[存储运维说明](conversation-skills-operations.md)。
+本地以 Compose 运行 PostgreSQL、SeaweedFS 和 Nginx 三个基础服务。Java 后端与 Vite 前端独立运行在容器中，前台启动时可分别停止。Nginx 通过回环端口 8080 和 5173 转发 API 与前端请求；浏览器入口为 `http://127.0.0.1:8088`，支持 HMR 和 SSE。启停命令见[项目 README](../../README.md)。
 
-本地项目沿用 `deploy`，从 `backend/Dockerfile` 构建镜像。开发 API 和数据库端口仅绑定宿主机回环地址，Nginx 在 Linux 主机网络通过 `127.0.0.1:8080` 访问后端，通过 `127.0.0.1:5173` 访问宿主机 Vite。浏览器入口为 `http://127.0.0.1:8088`，支持 HMR 和 SSE。日常启停命令见[项目 README](../../README.md)。
+开发和生产各有数据库卷和 SeaweedFS 数据卷。后端通过 S3 API 写入私有桶，备份和首次切换见[存储运维说明](conversation-skills-operations.md)。
 
 生产拉取 CI 发布的 backend/web 镜像，通过 Compose 内部网络连接 `postgres:5432` 和 `backend:8080`。生产 Nginx 提供静态页面，SSE 路由关闭代理缓冲。对外使用 HTTPS 入口及 Secure Cookie，数据库和后端仅在容器网络开放。开发和生产各自提供供应商主密钥，后端通过只读挂载读取。
 
-生产环境通过 `deploy/.env.prod` 设置数据库密码、稳定的 `MOJIE_CURSOR_SIGNING_KEY` 和镜像提交 SHA。模型供应商通过设置页配置。已有 PostgreSQL 卷的密码轮换需要修改数据库用户密码。构建环境和生产密钥独立管理。
+生产环境通过 `deploy/.env.prod` 设置对象存储凭据、数据库密码、稳定的 `MOJIE_CURSOR_SIGNING_KEY` 和镜像提交 SHA。模型供应商通过设置页配置。已有 PostgreSQL 卷的密码轮换需要修改数据库用户密码。构建环境和生产密钥独立管理。
 
 模型配置由账号在「设置 → 模型供应商」中保存。上下文窗口优先读取供应商元数据，缺少该字段时查询 models.dev 中与供应商和完整模型 ID 对应的条目；结果存入 PostgreSQL 缓存，默认每 24 小时刷新，获取失败时可继续使用 7 天内的缓存。无可用元数据时仍提供内容编辑和健康检查，暂停受理新的模型任务。自定义服务可在供应商设置中填写上下文窗口，目录请求不携带模型密钥。
 
@@ -22,7 +22,7 @@ V8 数据库迁移移除作者身份，保留历史内容并改为实例范围�
 
 ## CI 构建与 GHCR 发布
 
-[工作流](../../.github/workflows/images.yml) 在 `main` 的 push、面向 `main` 的 PR 和手动触发时运行。后端测试 job 启动独立 PostgreSQL 18，执行 `mvn verify`，覆盖单元测试、数据库集成和本地模拟模型 HTTP 测试；不会调用真实模型。前端 job 执行 `npm ci`、`npm test` 和 `npm run build`。浏览器端到端测试仍按 README 单独运行，不包含在本工作流中。
+[工作流](../../.github/workflows/images.yml) 在 `main` 的 push、面向 `main` 的 PR 和手动触发时运行。后端测试 job 启动独立 PostgreSQL 18 和 SeaweedFS，执行 `mvn verify`，覆盖单元测试、数据库集成和本地模拟模型 HTTP 测试；不会调用真实模型。前端 job 执行 `npm ci`、`npm test` 和 `npm run build`。浏览器端到端测试仍按 README 单独运行，不包含在本工作流中。
 
 两个测试 job 全部通过后，只对 `main` 发布镜像。构建 job 使用现有 Dockerfile 并行发布 `backend` 和 `web`，平台为 `linux/amd64`，使用 GitHub Actions 缓存。ARM 服务器需先调整构建平台。CI 使用自带的 `GITHUB_TOKEN`；镜像发布增加 `packages: write`，清单证明 job 使用 `id-token: write` 和 `attestations: write`，无需服务器 SSH 密钥。
 
@@ -73,7 +73,7 @@ docker compose --env-file deploy/.env.prod -f deploy/compose.prod.yaml -p mojie-
 curl --fail http://127.0.0.1:8088/api/v1/health
 ```
 
-生产 Compose 没有 `build`，`--no-build` 明确阻止在服务器编译。`--wait` 等待三个容器健康；失败时查看 `docker compose --env-file deploy/.env.prod -f deploy/compose.prod.yaml -p mojie-prod logs --tail 100`，检查后端配置和数据库连接。如果设置了自定义 HTTP 端口，相应修改 curl 地址。健康接口在 `DEGRADED` 时也返回 HTTP 200，必须确认响应体的 `status` 为 `UP`；还需实际检查前端页面、API 编辑和 SSE。
+生产 Compose 没有 `build`，`--no-build` 明确阻止在服务器编译。`--wait` 等待应用及其存储依赖就绪；失败时查看 `docker compose --env-file deploy/.env.prod -f deploy/compose.prod.yaml -p mojie-prod logs --tail 100`，检查后端配置和数据库连接。如果设置了自定义 HTTP 端口，相应修改 curl 地址。健康接口在 `DEGRADED` 时也返回 HTTP 200，必须确认响应体的 `status` 为 `UP`；还需实际检查前端页面、API 编辑和 SSE。
 
 `main` 是发布分支；如将来改用其他分支，应同步修改工作流和 fetch 命令。`deploy/.env.prod` 保留在服务器，不随 Git 更新；生产 Compose 会把其中的数据库密码传给相应服务，并向后端只读挂载供应商加密主密钥。更新不需要在服务器安装源码构建工具。
 
@@ -100,7 +100,7 @@ curl --fail http://127.0.0.1:8088/api/v1/health
 
 ## 验收与边界
 
-1. 本地 PostgreSQL 与 Nginx 均可单独按需启动、停止；手动停止后，重启 Docker 或宿主机不会自动启动它们，数据库卷仍在。后端由 Compose 启动，Vite 在宿主机运行。
+1. 本地 PostgreSQL 与 Nginx 均可单独按需启动、停止；手动停止后，重启 Docker 或宿主机不会自动启动它们，数据库卷仍在。后端和 Vite 均在各自的 Compose 容器中独立启停。
 2. 本地浏览器通过 `127.0.0.1:8088` 访问工作台；普通 API、SSE 与 Vite 热更新都经过容器中的 Nginx。
 3. Actions 全部成功后发布同一完整 SHA 的前后端镜像；远程主机仅用 Docker / Compose 拉取并启动服务，无需 Maven、Java 或 Node；浏览器同源访问前端、普通 API 和 SSE。
 4. 单个生产容器意外退出及宿主机重启后，三个常驻服务恢复；数据库未向主机发布端口。验证服务健康状态，而不只验证容器进程存在。

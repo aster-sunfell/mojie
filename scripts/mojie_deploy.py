@@ -13,7 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
-import tarfile
+import object_backup
 import tempfile
 import time
 import urllib.request
@@ -62,7 +62,7 @@ def validate_release(value, repository):
         if type(value.get(name)) is not int or value[name] <= 0:
             raise ValueError('Invalid release sequence')
     contract = value.get('deploymentContract')
-    if value.get('sourceRef') != 'refs/heads/main' or contract != 3:
+    if value.get('sourceRef') != 'refs/heads/main' or contract != 4:
         raise ValueError('Unsupported deployment contract or source branch')
     images = value.get('images', {})
     if set(images) != set(SERVICES):
@@ -79,7 +79,7 @@ def release_id(release):
 
 def validate_initial_storage(resolved, project):
     volumes = resolved.get('volumes', {})
-    if set(volumes) != {'mojie_pgdata', 'mojie_files'}:
+    if set(volumes) != {'mojie_pgdata', 'mojie_objects'}:
         raise RuntimeError('Initial environment must use the two default data volumes')
     for name, volume in volumes.items():
         if (volume.get('external') or volume.get('driver_opts') or
@@ -87,8 +87,7 @@ def validate_initial_storage(resolved, project):
                 volume.get('name', project + '_' + name) != project + '_' + name):
             raise RuntimeError('Initial environment must use independent default local volumes')
     for service, destination, volume in (('postgres', '/var/lib/postgresql', 'mojie_pgdata'),
-                                         ('backend', '/data', 'mojie_files'),
-                                         ('files-init', '/data', 'mojie_files')):
+                                         ('seaweedfs', '/data', 'mojie_objects')):
         mounts = [v for v in resolved['services'][service].get('volumes', []) if v['target'] == destination]
         if len(mounts) != 1 or mounts[0].get('type') != 'volume' or mounts[0].get('source') != volume:
             raise RuntimeError('Initial environment has an unsupported data mount')
@@ -150,20 +149,20 @@ class DockerDriver:
         execute(['docker', 'exec', self.gateway, 'nginx', '-s', 'reload'])
 
     def prepare(self, release, current):
-        if 'skill-executor' in read_json(current['compose'])['services']:
-            raise RuntimeError('Unsupported source deployment with a Skill executor')
+        if 'seaweedfs' not in read_json(current['compose'])['services']:
+            raise RuntimeError('Register an object-storage deployment before enabling automatic upgrades')
         for image in release['images'].values():
             execute(['docker', 'pull', image])
         # Installed Compose is trusted local configuration, never taken from an artifact.
         env = dict(os.environ, MOJIE_CONTROL_DIR=str(self.control))
         resolved = json.loads(execute(['docker', 'compose', '--env-file', self.config['envFile'],
                                       '-f', self.config['composeFile'], 'config', '--format', 'json'], env=env).stdout)
-        for service in ('postgres', 'files-init'):
+        for service in ('postgres', 'seaweedfs'):
             execute(['docker', 'pull', resolved['services'][service]['image']])
         execute(['docker', 'pull', 'alpine:3.22'])
         volumes = self.volumes(current)
         sizes = execute(['docker', 'run', '--rm', '--network', 'none', '-v', volumes['postgres'] + ':/pg:ro',
-                         '-v', volumes['files'] + ':/files:ro', 'alpine:3.22', 'du', '-sk', '/pg', '/files']).stdout.decode()
+                         '-v', volumes['objects'] + ':/files:ro', 'alpine:3.22', 'du', '-sk', '/pg', '/files']).stdout.decode()
         required = sum(int(line.split()[0]) for line in sizes.splitlines()) * 1024 * 4
         minimum = self.config.get('minFreeBytes', 1024 ** 3)
         if shutil.disk_usage(self.root).free < required + minimum:
@@ -176,14 +175,14 @@ class DockerDriver:
         return self.make_record(resolved, 'mojie-r' + token, port, release['images'], token)
 
     def make_record(self, resolved, project, port, images, token):
-        if 'skill-executor' in resolved['services']:
+        if 'seaweedfs' not in resolved['services']:
             raise RuntimeError('Install the current production Compose configuration')
         resolved = copy.deepcopy(resolved)
         directory = self.root / 'releases' / token
         directory.mkdir(parents=True, exist_ok=False, mode=0o700)
         resolved.pop('name', None)
         # Always use per-project data volumes. External/shared data is disallowed.
-        resolved['volumes'] = {'mojie_pgdata': {}, 'mojie_files': {}}
+        resolved['volumes'] = {'mojie_pgdata': {}, 'mojie_objects': {}}
         for network in resolved.get('networks', {}).values():
             if network.get('external'):
                 raise RuntimeError('Managed deployment disallows shared external networks')
@@ -206,7 +205,7 @@ class DockerDriver:
 
     def volumes(self, record):
         result = {}
-        for service, key, destination in (('postgres', 'postgres', '/var/lib/postgresql'), ('backend', 'files', '/data')):
+        for service, key, destination in (('postgres', 'postgres', '/var/lib/postgresql'), ('seaweedfs', 'objects', '/data')):
             data = json.loads(execute(['docker', 'inspect', self.container(record, service)]).stdout)[0]
             result[key] = next(m['Name'] for m in data['Mounts'] if m['Destination'] == destination and m['Type'] == 'volume')
         return result
@@ -282,9 +281,9 @@ class DockerDriver:
     def restore(self, candidate, backup):
         backup = Path(backup)
         completed = read_json(backup / 'complete.json')
-        if completed.get('schemaVersion') != 2:
-            raise RuntimeError('Expected a package-only backup (schemaVersion 2)')
-        for name in ('manifest.json', 'postgres.dump', 'files.tar'):
+        if completed.get('schemaVersion') != 3:
+            raise RuntimeError('Expected an object storage backup (schemaVersion 3)')
+        for name in ('manifest.json', 'postgres.dump', 'objects.zip'):
             path = backup / name
             digest = hashlib.sha256()
             with path.open('rb') as source:
@@ -292,16 +291,7 @@ class DockerDriver:
                     digest.update(chunk)
             if completed['files'][name] != {'size': path.stat().st_size, 'sha256': digest.hexdigest()}:
                 raise RuntimeError('Incomplete or corrupt backup')
-        with tarfile.open(backup / 'files.tar') as archive:
-            for entry in archive:
-                path = Path(entry.name)
-                if (path.parts[:2] != ('skills', 'packages') or '..' in path.parts
-                        or not (entry.isfile() or entry.isdir())):
-                    raise RuntimeError('Unsafe backup archive')
-        self.command(candidate, 'up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '180', 'postgres')
-        # A completed one-shot job is not a continuously running --wait target.
-        self.command(candidate, 'run', '--rm', '--no-deps', 'files-init')
-        self.command(candidate, 'create', '--no-build', '--pull', 'never', 'backend')
+        self.command(candidate, 'up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '180', 'postgres', 'seaweedfs')
         postgres = self.container(candidate, 'postgres')
         if self.sql(candidate, "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'") != '0':
             raise RuntimeError('Restore target must be an empty database')
@@ -309,28 +299,18 @@ class DockerDriver:
         self.sql(candidate, "DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='mojie_tenant') THEN CREATE ROLE mojie_tenant NOLOGIN NOBYPASSRLS; END IF; END $$")
         with (backup / 'postgres.dump').open('rb') as source:
             execute(['docker', 'exec', '-i', postgres, 'pg_restore', '-U', 'mojie', '-d', 'mojie', '--exit-on-error', '--single-transaction'], stdin=source)
-        volume = self.volumes(candidate)['files']
-        with (backup / 'files.tar').open('rb') as source:
-            execute(['docker', 'run', '--rm', '-i', '--network', 'none', '-v', volume + ':/data', 'alpine:3.22', 'tar', '-C', '/data', '-xf', '-'], stdin=source)
+        object_backup.restore(self.compose(candidate), backup)
         self.verify_files(candidate, backup)
 
     def verify_files(self, candidate, backup):
-        backup = Path(backup)
-        # The host already runs Python. Verify a temporary copy without requiring a
-        # Python runtime image, Docker socket in the application, or running uploaded code.
-        with tempfile.TemporaryDirectory(prefix='verify-files-', dir=self.root) as temporary:
-            data = Path(temporary) / 'data'
-            data.mkdir()
-            execute(['docker', 'cp', self.container(candidate, 'backend') + ':/data/.', str(data)])
-            execute([sys.executable, str(BASE / 'scripts/verify-skill-files.py'),
-                     '--manifest', str(backup / 'manifest.json'), '--data-dir', str(data)])
+        object_backup.verify(self.compose(candidate), Path(backup))
 
     def start(self, record):
         self.command(record, 'up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '180')
 
     def resume(self, record):
         # Start existing old containers; do not recreate them on a drain timeout.
-        self.command(record, 'start', 'postgres', 'backend', 'nginx')
+        self.command(record, 'start', 'postgres', 'seaweedfs', 'backend', 'nginx')
         deadline = time.monotonic() + 180
         while True:
             try:
@@ -545,21 +525,21 @@ def register(config, driver, project, port):
         image = json.loads(execute(['docker', 'image', 'inspect', info['Image']]).stdout)[0]
         images[name] = next(ref for ref in image.get('RepoDigests', []) if re.fullmatch(re.escape(prefix + '-' + name + '@') + DIGEST, ref))
         if service == 'backend':
-            if not any(m['Destination'] == '/data' and m['Type'] == 'volume' and
-                       m.get('Name') == project + '_mojie_files' for m in info['Mounts']):
-                raise RuntimeError('Running backend does not use the expected independent file volume')
             source = next(m['Source'] for m in info['Mounts'] if m['Destination'] == '/run/mojie-control')
             if Path(source).resolve() != driver.control.resolve():
                 raise RuntimeError('Backend must mount the managed control directory before registration')
     status = http_json(port, '/api/v1/system/maintenance')['data']
     if type(status.get('activeWrites')) is not int:
         raise RuntimeError('First deploy an application version with maintenance support')
-    postgres = execute(['docker', 'compose', '--env-file', config['envFile'], '-f', config['composeFile'], '-p', project, 'ps', '-q', 'postgres'], env=env).stdout.decode().strip()
-    mounts = json.loads(execute(['docker', 'inspect', postgres]).stdout)[0]['Mounts']
-    if not any(m['Destination'] == '/var/lib/postgresql' and m['Type'] == 'volume' and
-               m.get('Name') == project + '_mojie_pgdata' for m in mounts):
-        raise RuntimeError('Running database does not use the expected independent data volume')
-    containers.append(postgres)
+    for service, path, volume in [('postgres', '/var/lib/postgresql', 'mojie_pgdata'),
+                                  ('seaweedfs', '/data', 'mojie_objects')]:
+        container = execute(['docker', 'compose', '--env-file', config['envFile'], '-f', config['composeFile'],
+                             '-p', project, 'ps', '-q', service], env=env).stdout.decode().strip()
+        mounts = json.loads(execute(['docker', 'inspect', container]).stdout)[0]['Mounts']
+        if not any(m['Destination'] == path and m['Type'] == 'volume' and
+                   m.get('Name') == project + '_' + volume for m in mounts):
+            raise RuntimeError('Running service has an unexpected data volume: ' + service)
+        containers.append(container)
     record = driver.make_record(resolved, project, port, images, 'initial-' + uuid.uuid4().hex[:8])
     for container in containers:
         execute(['docker', 'update', '--restart', 'no', container])

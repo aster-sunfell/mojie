@@ -20,7 +20,7 @@ Skill 内容和 allowed-tools 等元数据不能授予权限；不执行代码�
 
 ## 运行、存储与升级
 
-后端将 Skill 完整包保存在 Docker 文件卷，按固定版本提供读取和导出。V22 删除旧脚本执行表、产物表与附件下载接口。运行、升级和备份见[文件卷运维说明](conversation-skills-operations.md)。
+后端将 Skill 完整包的文件保存在 SeaweedFS 私有桶，按固定版本提供读取和导出。V22 删除旧脚本执行表、产物表与附件下载接口。运行、升级和备份见[文件卷运维说明](conversation-skills-operations.md)。
 
 ## 验收
 

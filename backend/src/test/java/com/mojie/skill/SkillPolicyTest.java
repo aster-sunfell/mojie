@@ -3,16 +3,16 @@ package com.mojie.skill;
 import static com.mojie.common.model.JsonSupport.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-import com.mojie.infrastructure.skill.FileSkillStorage;
+import com.mojie.support.TestObjects;
+import com.mojie.infrastructure.skill.ObjectSkillStorage;
 import com.mojie.skill.service.SkillPolicy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.util.*;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 class SkillPolicyTest {
-  @TempDir Path data;
+  private final TestObjects objects = new TestObjects();
 
   @Test
   void reportsUnsupportedRequirementsWithoutTreatingDeclarationsAsPermissions() {
@@ -40,7 +40,7 @@ class SkillPolicyTest {
     String guide = Files.readString(Path.of("../docs/user-guide/skills.md"));
     String template = guide.split("```markdown\\n", 2)[1].split("\\n```", 2)[0];
     var published =
-        new FileSkillStorage(data)
+        new ObjectSkillStorage(objects)
             .publish(
                 UUID.randomUUID().toString(),
                 UUID.randomUUID().toString(),

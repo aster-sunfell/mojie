@@ -14,7 +14,7 @@ public interface SkillStorage {
 
   void discardVersion(String id);
 
-  void cleanup(Set<String> versions, Set<String> uploads);
+  void cleanup(Set<String> versions);
 
   void verify(Version version, List<FileEntry> files);
 }

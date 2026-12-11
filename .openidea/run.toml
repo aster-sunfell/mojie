@@ -1,6 +1,6 @@
 [[configurations]]
 id = "user:mojie-start-local-services"
-name = "启动本地服务"
+name = "启动基础服务"
 kind = "shell"
 command = "sh"
 args = ["scripts/start-local-services.sh"]
@@ -16,16 +16,24 @@ cwd = "."
 
 [[configurations]]
 id = "user:mojie-stop-local-services"
-name = "停止本地服务"
+name = "停止基础服务"
 kind = "shell"
 command = "docker"
-args = ["compose","-f","deploy/compose.yaml","-p","deploy","stop"]
+args = ["compose", "-f", "deploy/compose.yaml", "-p", "deploy", "stop", "nginx", "postgres", "seaweedfs"]
+cwd = "."
+
+[[configurations]]
+id = "user:mojie-start-backend"
+name = "启动后端"
+kind = "shell"
+command = "docker"
+args = ["compose", "-f", "deploy/compose.yaml", "-p", "deploy", "up", "--no-deps", "--build", "backend"]
 cwd = "."
 
 [[configurations]]
 id = "user:mojie-start-frontend"
 name = "启动前端"
 kind = "shell"
-command = "npm"
-args = ["run","dev"]
-cwd = "web"
+command = "docker"
+args = ["compose", "-f", "deploy/compose.yaml", "-p", "deploy", "up", "--no-deps", "--build", "frontend"]
+cwd = "."

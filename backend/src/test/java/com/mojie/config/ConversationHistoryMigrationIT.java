@@ -20,10 +20,9 @@ import java.time.Clock;
 import java.util.*;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 class ConversationHistoryMigrationIT {
-  @TempDir Path data;
+  private final TestObjects objects = new TestObjects();
 
   @Test
   void archivedHistoryIsPreservedListedAndCanContinueWithCompatibleModel() throws Exception {
@@ -43,7 +42,7 @@ class ConversationHistoryMigrationIT {
           Clock.systemUTC(), process,
           "test-cursor-key-123456".getBytes(), true);
       try {
-        var skills = new SkillService(new JdbcSkillRepository(source), new FileSkillStorage(data),
+        var skills = new SkillService(new JdbcSkillRepository(source), new ObjectSkillStorage(objects),
             tx, cursor);
         String project = new JdbcAccess(source).first("INSERT INTO tb_project(name) VALUES('迁移测试') RETURNING id").get("id").toString();
         String recent = UUID.randomUUID().toString();

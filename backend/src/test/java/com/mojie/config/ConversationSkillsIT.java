@@ -20,10 +20,9 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.util.*;
 import org.junit.jupiter.api.*;
-import org.junit.jupiter.api.io.TempDir;
 
 class ConversationSkillsIT {
-  @TempDir Path data;
+  private final TestObjects objects = new TestObjects();
 
   @Test
   void continuousHistoryIsolationDiscoveryAndExplicitMentions() throws Exception {
@@ -78,7 +77,7 @@ class ConversationSkillsIT {
         var skills =
             new SkillService(
                 new JdbcSkillRepository(source),
-                new FileSkillStorage(data),
+                new ObjectSkillStorage(objects),
                 tx,
                 PageCursor.configured());
         var metadata =
@@ -442,7 +441,7 @@ class ConversationSkillsIT {
         var skills =
             new SkillService(
                 new JdbcSkillRepository(source),
-                new FileSkillStorage(data),
+                new ObjectSkillStorage(objects),
                 tx,
                 PageCursor.configured());
         var service =
