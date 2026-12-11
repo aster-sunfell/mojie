@@ -22,7 +22,11 @@ server:
   address: "${MOJIE_BIND_HOST:127.0.0.1}"
 
 mojie:
-  data-dir: "${MOJIE_DATA_DIR:/data}"
+  s3:
+    endpoint: "${MOJIE_S3_ENDPOINT}"
+    bucket: "${MOJIE_S3_BUCKET}"
+    access-key: "${MOJIE_S3_ACCESS_KEY}"
+    secret-key: "${MOJIE_S3_SECRET_KEY}"
   session:
     secure: "${MOJIE_SESSION_SECURE:true}"
   provider:

@@ -34,6 +34,7 @@ public final class SkillService {
       try {
         storage.verify(version, repo.files(version.id()));
       } catch (BusinessException unavailable) {
+        if (!"SKILL_PACKAGE_UNAVAILABLE".equals(unavailable.code())) throw unavailable;
         tx.required(
             () -> {
               repo.unavailable(version.id());
@@ -45,9 +46,6 @@ public final class SkillService {
   public void maintain() {
     storage.cleanup(
         repo.retainedVersions().stream()
-            .map(com.mojie.skill.model.RecoveryModels.Retained::id)
-            .collect(java.util.stream.Collectors.toSet()),
-        repo.retainedUploads().stream()
             .map(com.mojie.skill.model.RecoveryModels.Retained::id)
             .collect(java.util.stream.Collectors.toSet()));
   }
@@ -139,7 +137,6 @@ public final class SkillService {
     } catch (RuntimeException e) {
       Upload state = repo.upload(upload);
       if (state != null && !state.status().equals("READY")) {
-        if (!repo.hasVersion(version)) storage.discardVersion(version);
         tx.required(
             () -> {
               repo.fail(
@@ -148,6 +145,14 @@ public final class SkillService {
                   e instanceof BusinessException ? e.getMessage() : "Package publication failed");
               return null;
             });
+        if (!repo.hasVersion(version)) {
+          try {
+            storage.discardVersion(version);
+          } catch (BusinessException cleanupError) {
+            if (!"SERVICE_UNAVAILABLE".equals(cleanupError.code())) throw cleanupError;
+            // Maintenance retries orphan cleanup after the object store recovers.
+          }
+        }
       }
     }
     return upload(upload);

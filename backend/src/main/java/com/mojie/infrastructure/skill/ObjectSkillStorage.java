@@ -7,7 +7,7 @@ import com.mojie.skill.model.SkillModels.*;
 import com.mojie.skill.service.port.SkillStorage;
 import java.io.*;
 import java.nio.*;
-import java.nio.channels.FileChannel;
+import java.time.Instant;
 import java.nio.charset.*;
 import java.nio.file.*;
 import java.text.Normalizer;
@@ -18,20 +18,15 @@ import org.apache.commons.compress.archivers.zip.ZipFile;
 import org.yaml.snakeyaml.*;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
 
-public final class FileSkillStorage implements SkillStorage {
+public final class ObjectSkillStorage implements SkillStorage {
   public static final int RAW_LIMIT = 20 * 1024 * 1024,
       FILE_LIMIT = 20 * 1024 * 1024,
       TOTAL_LIMIT = 100 * 1024 * 1024;
-  private final Path root;
+  private static final String PREFIX = "skills/packages/";
+  private final SkillObjects objects;
 
-  public FileSkillStorage(Path root) {
-    this.root = root.toAbsolutePath().normalize();
-    try {
-      Files.createDirectories(this.root.resolve("skills/staging"));
-      Files.createDirectories(this.root.resolve("skills/packages"));
-    } catch (IOException e) {
-      throw new IllegalStateException("File storage unavailable", e);
-    }
+  public ObjectSkillStorage(SkillObjects objects) {
+    this.objects = objects;
   }
 
   public static String safePath(String value) {
@@ -54,7 +49,7 @@ public final class FileSkillStorage implements SkillStorage {
     if (bytes.length > RAW_LIMIT) throw limit();
     Path temp = null;
     try {
-      temp = Files.createTempFile(root.resolve("skills/staging"), "zip-", ".zip");
+      temp = Files.createTempFile("mojie-skill-", ".zip");
       Files.write(temp, bytes);
       Map<String, byte[]> files = new LinkedHashMap<>();
       Set<String> seen = new HashSet<>();
@@ -155,47 +150,20 @@ public final class FileSkillStorage implements SkillStorage {
     if (skill.length > 65536) throw limit();
     String text = utf8(skill);
     Map<String, Object> metadata = parse(text);
-    Path stage = root.resolve("skills/staging/" + upload),
-        destination = root.resolve("skills/packages/" + version);
     List<PackageFile> manifest = new ArrayList<>();
-    try {
-      Files.createDirectory(stage);
-      for (var e : normalized.entrySet()) {
-        Path path = stage.resolve(e.getKey());
-        if (e.getKey().endsWith("/")) {
-          Files.createDirectories(path);
-          manifest.add(
-              new PackageFile(e.getKey(), new byte[0], hash(new byte[0]), "inode/directory"));
-          continue;
-        }
-        Files.createDirectories(path.getParent());
-        try (FileChannel ch =
-            FileChannel.open(path, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)) {
-          ByteBuffer b = ByteBuffer.wrap(e.getValue());
-          while (b.hasRemaining()) ch.write(b);
-          ch.force(true);
-        }
-        manifest.add(
-            new PackageFile(e.getKey(), e.getValue(), hash(e.getValue()), mime(e.getKey())));
-      }
-      try (var paths = Files.walk(stage)) {
-        for (Path p : paths.filter(Files::isDirectory).sorted(Comparator.reverseOrder()).toList())
-          sync(p);
-      }
-      Files.move(stage, destination, StandardCopyOption.ATOMIC_MOVE);
-      sync(destination.getParent());
-      sync(stage.getParent());
-      String digest =
-          hash(
-              encode(
-                  manifest.stream()
-                      .map(
-                          f -> Map.of("path", f.path(), "hash", f.hash(), "size", f.bytes().length))
-                      .toList()));
-      return new Published(version, digest, total, metadata, List.copyOf(manifest));
-    } catch (IOException e) {
-      throw new BusinessException("SKILL_PACKAGE_UNAVAILABLE", "Package could not be persisted");
+    Set<String> written = new HashSet<>();
+    for (var entry : normalized.entrySet()) {
+      String path = entry.getKey();
+      byte[] bytes = entry.getValue();
+      String digest = hash(bytes);
+      boolean directory = path.endsWith("/");
+      if (!directory && written.add(digest)) objects.put(PREFIX + version + "/" + digest, bytes);
+      manifest.add(new PackageFile(path, bytes, digest, directory ? "inode/directory" : mime(path)));
     }
+    String digest = hash(encode(manifest.stream()
+        .map(f -> Map.of("path", f.path(), "hash", f.hash(), "size", f.bytes().length))
+        .toList()));
+    return new Published(version, digest, total, metadata, List.copyOf(manifest));
   }
 
   public static String utf8(byte[] bytes) {
@@ -247,65 +215,27 @@ public final class FileSkillStorage implements SkillStorage {
   }
 
   public byte[] read(Version version, FileEntry file) {
-    try {
-      if (!file.versionId().equals(version.id()) || !"READY".equals(version.status()))
-        throw unavailable();
-      Path packageRoot = root.resolve("skills/packages/" + UUID.fromString(version.id()));
-      String relative = file.relativePath();
-      boolean directory = file.mime().equals("inode/directory");
-      Path path =
-          packageRoot.resolve(
-              safePath(directory ? relative.substring(0, relative.length() - 1) : relative));
-      if (directory) {
-        if (!Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS)
-            || Files.isSymbolicLink(path)
-            || !path.toRealPath().startsWith(packageRoot.toRealPath())) throw unavailable();
-        return new byte[0];
-      }
-      if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)
-          || Files.isSymbolicLink(path)
-          || !path.toRealPath().startsWith(packageRoot.toRealPath())) throw unavailable();
-      if (Files.size(path) != file.sizeBytes() || file.sizeBytes() > FILE_LIMIT)
-        throw unavailable();
-      byte[] b = Files.readAllBytes(path);
-      if (!hash(b).equals(file.hash().trim())) throw unavailable();
-      return b;
-    } catch (IOException e) {
-      throw unavailable();
-    }
+    if (!file.versionId().equals(version.id()) || !"READY".equals(version.status())) throw unavailable();
+    if ("inode/directory".equals(file.mime())) return new byte[0];
+    if (file.sizeBytes() < 0 || file.sizeBytes() > FILE_LIMIT) throw unavailable();
+    String digest = file.hash().trim();
+    if (!digest.matches("[a-f0-9]{64}")) throw unavailable();
+    byte[] bytes = objects.get(PREFIX + UUID.fromString(version.id()) + "/" + digest, (int) file.sizeBytes());
+    if (bytes == null || bytes.length != file.sizeBytes() || !hash(bytes).equals(digest)) throw unavailable();
+    return bytes;
   }
 
   public void discardVersion(String id) {
-    UUID.fromString(id);
-    removeTree(root.resolve("skills/packages/" + id));
+    objects.list(PREFIX + UUID.fromString(id) + "/", (key, modified) -> objects.delete(key));
   }
 
-  public void cleanup(Set<String> versions, Set<String> uploads) {
-    cleanupDirectory(root.resolve("skills/staging"), uploads);
-    cleanupDirectory(root.resolve("skills/packages"), versions);
-  }
-
-  private void cleanupDirectory(Path dir, Set<String> retained) {
-    try (var paths = Files.list(dir)) {
-      long cutoff = System.currentTimeMillis() - 86400000L;
-      for (Path path : paths.toList())
-        if (!retained.contains(path.getFileName().toString())
-            && Files.getLastModifiedTime(path, LinkOption.NOFOLLOW_LINKS).toMillis() < cutoff)
-          removeTree(path);
-    } catch (IOException e) {
-      throw unavailable();
-    }
-  }
-
-  private static void removeTree(Path dir) {
-    try {
-      if (!Files.exists(dir, LinkOption.NOFOLLOW_LINKS)) return;
-      try (var paths = Files.walk(dir)) {
-        for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) Files.delete(path);
-      }
-    } catch (IOException e) {
-      throw unavailable();
-    }
+  public void cleanup(Set<String> versions) {
+    Instant cutoff = Instant.now().minus(java.time.Duration.ofDays(1));
+    objects.list(PREFIX, (key, modified) -> {
+      int slash = key.indexOf('/', PREFIX.length());
+      if (slash > PREFIX.length() && modified.isBefore(cutoff)
+          && !versions.contains(key.substring(PREFIX.length(), slash))) objects.delete(key);
+    });
   }
 
   public void verify(Version v, List<FileEntry> files) {
@@ -340,12 +270,6 @@ public final class FileSkillStorage implements SkillStorage {
     if (lower.endsWith(".png")) return "image/png";
     if (lower.endsWith(".pdf")) return "application/pdf";
     return "application/octet-stream";
-  }
-
-  private static void sync(Path directory) throws IOException {
-    try (FileChannel ch = FileChannel.open(directory, StandardOpenOption.READ)) {
-      ch.force(true);
-    }
   }
 
   private static BusinessException invalid(String m) {

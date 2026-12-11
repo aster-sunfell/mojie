@@ -20,10 +20,9 @@ import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 class CreateProposalsIT {
-  @TempDir Path data;
+  private final TestObjects objects = new TestObjects();
 
   @Test
   void emptyWorkCreatesMultipleDraftsAndAuthorSavesFullFirstVersionsIdempotently()
@@ -110,7 +109,7 @@ class CreateProposalsIT {
         var skills =
             new SkillService(
                 new JdbcSkillRepository(source),
-                new FileSkillStorage(data),
+                new ObjectSkillStorage(objects),
                 tx,
                 PageCursor.configured());
         var conversations =

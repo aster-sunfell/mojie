@@ -132,12 +132,6 @@ public final class JdbcSkillRepository implements SkillRepository {
             + " status IN ('UPLOADING','VALIDATING') AND version_id IS NOT NULL");
   }
 
-  public List<com.mojie.skill.model.RecoveryModels.Retained> retainedUploads() {
-    return db.records(
-        com.mojie.skill.model.RecoveryModels.Retained.class,
-        "SELECT id FROM tb_skill_upload WHERE status IN ('UPLOADING','VALIDATING')");
-  }
-
   public void validating(String upload) {
     db.update(
         "UPDATE tb_skill_upload SET status='VALIDATING' WHERE id=?::uuid AND status='UPLOADING'",

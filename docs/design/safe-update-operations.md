@@ -2,9 +2,9 @@
 
 **状态：2026-10-10 已完成生产接入，真实发布验签、完整更新和提交后恢复验证通过；自动更新定时器已启用。** 设计边界见 [安全更新与回退方案](safe-update-and-rollback.md)，实际结果见 [生产验收记录](../verification/safe-update-and-maintenance-2026-10-10.md#生产接入验收)。本文件适用于 Linux、Docker Engine、Compose v2 和 systemd。
 
-## 上下文 Skill 版本的首次升级
+## 对象存储版本的首次升级
 
-新发布清单使用 `deploymentContract: 3`，包含 backend/web 两个 digest。先用原脚本完整备份，再更新宿主机部署程序和生产 Compose，按 [V22 切换步骤](conversation-skills-operations.md)切换到独立候选卷。
+新发布清单使用 `deploymentContract: 4`，包含 backend/web 两个 digest。首次切换需更新宿主机部署程序和生产 Compose，配置对象存储凭据，按[文件导入与新环境登记步骤](conversation-skills-operations.md)完成切换。后续更新使用契约 4 的隔离数据库卷和对象存储卷。
 
 ## 用户在维护期间看到什么
 

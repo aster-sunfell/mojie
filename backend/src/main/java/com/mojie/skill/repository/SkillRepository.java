@@ -34,8 +34,6 @@ public interface SkillRepository {
 
   List<com.mojie.skill.model.RecoveryModels.Retained> retainedVersions();
 
-  List<com.mojie.skill.model.RecoveryModels.Retained> retainedUploads();
-
   void validating(String upload);
 
   Skill publish(String skill, String upload, Published pack, String compatibility);

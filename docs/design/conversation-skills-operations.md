@@ -1,30 +1,30 @@
-# Skill 文件卷、升级与恢复
+# Skill 对象存储、切换与恢复
 
-本地和生产均将 PostgreSQL 挂到 `mojie_pgdata`，将 `mojie_files` 挂到后端的 `/data`。每个 Compose 项目拥有独立的卷。PG 保存账号、作品、对话、版本清单、引用及请求快照。文件卷的 `skills/packages/<版本 ID>/` 保存完整不可变包，`skills/staging/` 暂存上传。发布在同一卷内原子移动目录。后端启动时检查 READY 包，缺失或损坏的版本会被标记为 UNAVAILABLE。失败上传和孤立目录由定时维护清理。
+开发和生产各有私有的 SeaweedFS 桶。PostgreSQL 使用项目的 `mojie_pgdata` 卷，SeaweedFS 使用 `mojie_objects` 卷，后端通过 Compose 内网的 `http://seaweedfs:8333` 访问桶。开发密钥只用于本地。生产在受保护的 env 文件中设置独立的 `MOJIE_S3_ACCESS_KEY` 和 `MOJIE_S3_SECRET_KEY`，并单独保存供应商密钥文件。
 
-## 从宿主机 Java 切换开发环境
+每个 Skill 版本使用不可变对象键 `skills/packages/<版本 UUID>/<文件 SHA-256>`。目录和原文件名由数据库清单保存，同一版本内相同内容只写一份。版本在所有对象写入成功后通过数据库事务发布。恢复时核对大小和哈希；对象服务暂时不可用会中断启动，可以在依赖恢复后重试。
 
-停止原 Java 后端，沿用 Compose 项目名 `deploy`。检查原 `MOJIE_DATA_DIR`；如果 `skills/packages/` 中有内容，在新后端首次启动前执行以下命令。将 `old_data` 设置为实际旧路径。只复制版本包，复制后设置所有者为 UID 10001。
+## 首次从文件存储切换
+
+新发布契约为 4。全新部署直接使用新版 Compose。有已发布 Skill 的环境先在维护窗口中停止旧后端，使用旧版本工具备份活动数据库和文件，再导入对象。保留原数据库和账号密钥。
+
+1. 在相同 Compose 项目中，用新配置单独启动 `postgres seaweedfs`。已启用自动部署的实例需要先冻结更新并确认活动项目名和活动配置。若新建独立项目，先在空数据库恢复旧 PG dump，包含 `mojie_tenant` 角色的授权需要预先创建该角色。
+2. 从旧备份解出含 `skills/packages/` 的目录，或从已停止的旧后端执行 `docker cp <旧后端容器>:/data/. <私有临时目录>`。使用宿主机旧目录的环境直接指定旧目录即可。
+3. 在新后端首次启动前运行导入。脚本以目标数据库清单校验源文件，按内容键上传并读回校验，允许重复执行。已确认没有 Skill 版本的空实例可跳过此步。
 
 ```sh
-old_data="$PWD/.mojie-data"
-docker compose -f deploy/compose.yaml -p deploy run --rm --no-deps files-init
-docker compose -f deploy/compose.yaml -p deploy run --rm --no-deps \
-  -v "$old_data/skills/packages:/old-packages:ro" files-init \
-  sh -ec 'mkdir -p /data/skills/packages && cp -R /old-packages/. /data/skills/packages/ && chown -R 10001:10001 /data/skills/packages'
+python3 scripts/migrate-skill-objects.py --source <旧数据根目录> \
+  --compose-file deploy/compose.prod.yaml --env-file deploy/.env.prod --project <目标项目>
 ```
 
-旧目录中的自存文件和凭据由其持有人单独管理。若原包目录为空，可直接运行开发启动脚本。
+4. 启动新应用，验证原有账号、作品和 Skill 导出。自动部署的首次跨契约切换须归档原部署状态、保留原环境，并按[登记流程](safe-update-operations.md)登记通过验证的新环境。其后的契约 4 更新使用隔离候选卷自动恢复。
 
-## 生产首次切换到 V22
+## 备份和恢复
 
-1. 使用**升级前**的备份脚本对当前活动项目做完整备份，保留原数据库、文件卷归档及对应版本的软件。对已由自动更新管理的实例，使用活动记录中的 Compose 文件、项目名和实际生产 env 文件。
-2. 更新宿主机的 `scripts/` 和 `deploy/compose.prod.yaml`，再部署新镜像。当前发布合同为 `deploymentContract: 3`，支持从已有的双镜像部署切换。完成进行中的旧部署事务后再更换宿主机程序。
-3. 更新程序冻结写入，在独立的候选数据库卷和文件卷恢复数据库与 Skill 包。候选后端启动时执行 Flyway V22，删除旧 Skill 执行记录、附件和对应事件，按作者的版本包大小重算已用配额。账号、作品、对话、上传的版本包和引用继续保留。
-4. 确认候选数据、包清单及入口健康后切换流量。提交前失败可恢复原环境。首次切换的旧备份和原卷保留在原处，旧附件不会进入候选文件卷。
+```sh
+python3 scripts/backup-conversation-skills.py --compose-file deploy/compose.prod.yaml \
+  --env-file deploy/.env.prod --project <活动项目> --output <新的私有备份目录>
+python3 scripts/check-skill-restore.py --backup <备份目录> --env-file deploy/.env.prod
+```
 
-## 日常备份与恢复
-
-运行 `python3 scripts/backup-conversation-skills.py --compose-file <活动配置> --env-file <环境文件> --project <活动项目名> --output <新的备份目录>`。脚本停止正在运行的后端，生成 PG custom dump、版本清单、仅含 `skills/packages/` 的文件归档和带 SHA-256 的 `complete.json`（schemaVersion 2），随后恢复后端。密钥另行备份。
-
-恢复使用独立 Compose 项目与空数据卷。更新程序先核对归档摘要，再恢复 PG（含租户角色和 ACL）与文件卷，在启动前后分别校验 READY 包的文件大小和哈希。人工验收可读取原作品、打开已有对话、按指定版本读参考文件并导出整包。已发布的历史版本继续占用配额；逻辑删除和停用保留历史引用。
+备份会暂停后端写入，记录 `postgres.dump`、桶对象 `objects.zip` 及带大小和 SHA-256 的 `manifest.json`，校验可用 Skill 的所有引用后写入 `complete.json`（版本 3）。恢复演练使用随机项目名和空卷，逐个对象读回校验后清理演练环境。自动更新对候选环境执行相同校验。生产备份应复制到另一台机器，单节点磁盘和本机备份具有同一故障域。

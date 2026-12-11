@@ -152,7 +152,6 @@ class ModelMetadataApplicationIT {
     return (ServletWebServerApplicationContext)
         new SpringApplication(MojieApplication.class)
             .run(
-                "--mojie.data-dir=" + temp.resolve("data"),
                 "--server.port=0",
                 "--mojie.provider.key-file="+(java.nio.file.Files.exists(temp.resolve("provider.keys")) ? temp.resolve("provider.keys") : com.mojie.support.TestAccount.keys(temp)),
                 "--server.address=127.0.0.1",

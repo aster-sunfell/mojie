@@ -7,10 +7,12 @@ cd backend
 mvn test
 ```
 
-Run the PostgreSQL integration test against an isolated PostgreSQL 18 database:
+Run the integration tests with an isolated PostgreSQL 18 database and a dedicated SeaweedFS bucket. Set the four S3 variables for JVM and browser integration tests. The CI workflow starts both services.
 
 ```bash
-MOJIE_TEST_JDBC_URL=jdbc:postgresql://localhost:5432/postgres \
+export MOJIE_S3_ENDPOINT=http://127.0.0.1:18333 MOJIE_S3_BUCKET=mojie-ci
+export MOJIE_S3_ACCESS_KEY=mojie_ci MOJIE_S3_SECRET_KEY=ci_test_only
+MOJIE_TEST_JDBC_URL=jdbc:postgresql://localhost:5432/mojie_ci \
 MOJIE_TEST_DB_USER=postgres MOJIE_TEST_DB_PASSWORD=your_test_password mvn verify
 ```
 
@@ -57,7 +59,7 @@ ArchUnit's `LayerRulesTest` and `ModuleRulesTest` have no legacy exclusions. Pos
 
 ## HTTP service
 
-For local development, run `sh scripts/start-local-services.sh` from the repository root. The script builds the backend image and starts the local Compose stack. The backend uses its project’s named file volume at `/data` and connects to the PostgreSQL service. The API listens on port 8080. Configure `MOJIE_DB_URL`, `MOJIE_DB_USER`, `MOJIE_DB_PASSWORD`, `MOJIE_PORT` and `MOJIE_CURSOR_SIGNING_KEY` as needed. Sign in and configure a default model under Settings → Model providers. The trace endpoint requires `MOJIE_DEV_TRACE=true`, a configured `MOJIE_DEV_TRACE_TOKEN`, and the matching `X-Mojie-Diagnostic-Token` header in a session that can access the job. `MOJIE_DB_CONNECTION_TIMEOUT_MS` defaults to 5000 so database outages return a bounded error. Spring's Flyway auto initialization is disabled because `StartupLifecycle.start()` applies migrations before starting consumers.
+For local development, run `sh scripts/start-local-services.sh` from the repository root. The script starts PostgreSQL, Nginx and SeaweedFS. Start the backend independently with `docker compose -f deploy/compose.yaml -p deploy up --no-deps --build backend`. It accesses the private bucket over the Compose network. The API listens on port 8080. Configure `MOJIE_DB_URL`, `MOJIE_DB_USER`, `MOJIE_DB_PASSWORD`, `MOJIE_PORT` and `MOJIE_CURSOR_SIGNING_KEY` as needed. Sign in and configure a default model under Settings → Model providers. The trace endpoint requires `MOJIE_DEV_TRACE=true`, a configured `MOJIE_DEV_TRACE_TOKEN`, and the matching `X-Mojie-Diagnostic-Token` header in a session that can access the job. `MOJIE_DB_CONNECTION_TIMEOUT_MS` defaults to 5000 so database outages return a bounded error. Spring's Flyway auto initialization is disabled because `StartupLifecycle.start()` applies migrations before starting consumers.
 
 `/api/v1` exposes project/chapter/setting CRUD, immutable chapter revisions, conversation message submission, reply job list/detail/cancellation, committed SSE event replay, proposal detail/accept/reject, health and capabilities. The web frontend lives in `../web`. Vite proxies `/api` to port 8080 by default; use `MOJIE_API_URL` to target another local port. Search database statements use a local PostgreSQL timeout bounded by five seconds and the reply job's remaining time.
 

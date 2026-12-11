@@ -19,10 +19,9 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.*;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 class UnifiedAssistantIT {
-  @TempDir Path data;
+  private final TestObjects objects = new TestObjects();
 
   @Test
   void emptyWorkTitleReadsAreRecordedPinnedWithinReplyJobAndRefreshedInNextTurn() throws Exception {
@@ -65,7 +64,7 @@ class UnifiedAssistantIT {
       agent.startup().start();
       try {
         var skills = new SkillService(
-            new JdbcSkillRepository(source), new FileSkillStorage(data),
+            new JdbcSkillRepository(source), new ObjectSkillStorage(objects),
             tx, PageCursor.configured());
         var service = new ConversationConfiguration().createConversationService(
             source, tx, PageCursor.configured(), content, agent, skills,
@@ -195,7 +194,7 @@ class UnifiedAssistantIT {
         var skills =
             new SkillService(
                 new JdbcSkillRepository(source),
-                new FileSkillStorage(data),
+                new ObjectSkillStorage(objects),
                 tx,
                 PageCursor.configured());
         var service =

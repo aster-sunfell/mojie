@@ -4,23 +4,24 @@
 
 ## 本地开发
 
-Linux 开发环境需要 Docker Compose v2.24+ 和 Node.js 20+。在仓库根目录执行：
+Linux 开发环境使用 Docker Compose v2.24+。首次运行先复制配置。已有 Skill 包的环境先按[存储切换说明](docs/design/conversation-skills-operations.md)导入文件，再启动后端。
 
 ```bash
 cp -n deploy/.env.example deploy/.env
-npm --prefix web ci
 sh scripts/start-local-services.sh
-npm --prefix web run dev
 ```
 
-打开 <http://127.0.0.1:8088>。启动脚本会构建后端镜像，启动 PostgreSQL、后端和 Nginx，并等待后端迁移完成和健康检查通过。Vite 在宿主机提供热更新。修改 Java 后重新运行启动脚本；查看后端日志用 `docker compose -f deploy/compose.yaml -p deploy logs -f backend`。
-
-开发和生产各自使用两个 Docker 命名卷。开发数据库沿用 `deploy_mojie_pgdata`，Skill 包和上传暂存写入 `deploy_mojie_files`，挂载在后端的 `/data`。已有开发环境首次切换时先停止宿主机 Java。如果原文件目录里有已发布的 Skill 包，在启动新后端前按[存储切换说明](docs/design/conversation-skills-operations.md)复制这些包。
-
-后端就绪后在 PostgreSQL 创建开发账号。使用写作助手时，在 `deploy/.env` 指定宿主机密钥文件 `MOJIE_PROVIDER_KEY_FILE`，重新运行启动脚本，再到「设置 → 模型供应商」配置模型。[账号创建与模型配置指南](docs/user-guide/accounts-and-providers.md)
-
-用 Ctrl+C 停止 Vite，再停止开发容器。下次启动会复用两个卷。
+「启动基础服务」运行 PostgreSQL、SeaweedFS 和 Nginx。OpenIDEA 和 VS Code 中的「启动后端」「启动前端」各自占用一个运行窗口，点停止或按 Ctrl+C 只停止对应服务。命令行可在两个终端分别执行：
 
 ```bash
-docker compose -f deploy/compose.yaml -p deploy stop
+docker compose -f deploy/compose.yaml -p deploy up --no-deps --build backend
+docker compose -f deploy/compose.yaml -p deploy up --no-deps --build frontend
 ```
+
+打开 <http://127.0.0.1:8088>。修改 Java 后重新运行「启动后端」。Vite 容器读取宿主机源码并提供热更新。检查状态用 `bash scripts/check-local-services.sh`，追加 `--image` 可查看镜像。结束开发时，先停应用，然后执行：
+
+```bash
+docker compose -f deploy/compose.yaml -p deploy stop nginx postgres seaweedfs
+```
+
+PostgreSQL 保存账号、作品、对话及 Skill 文件清单，SeaweedFS 保存文件内容。两者各用独立的 Docker 命名卷。后端通过内部 S3 接口访问文件。使用写作助手时，在 `deploy/.env` 指定宿主机密钥文件 `MOJIE_PROVIDER_KEY_FILE`，重新启动后端，再到「设置 → 模型供应商」配置模型。[账号创建与模型配置](docs/user-guide/accounts-and-providers.md)

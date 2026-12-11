@@ -16,7 +16,7 @@ from mojie_deploy import Deployment, DockerDriver, deployment_lock, read_json, v
 
 
 RELEASE = {
-    'schemaVersion': 1, 'deploymentContract': 3, 'repository': 'owner/mojie',
+    'schemaVersion': 1, 'deploymentContract': 4, 'repository': 'owner/mojie',
     'sourceRef': 'refs/heads/main', 'commit': 'a' * 40,
     'runId': 42, 'runNumber': 2, 'runAttempt': 1,
     'images': {name: f'ghcr.io/owner/mojie-{name}@sha256:' + 'b' * 64 for name in ('backend', 'web')},
@@ -163,7 +163,7 @@ class DeploymentTest(unittest.TestCase):
 
     def test_manifest_rejects_mutable_images_other_repositories_and_partial_builds(self):
         self.assertEqual(RELEASE, validate_release(copy.deepcopy(RELEASE), 'owner/mojie'))
-        for field, value in (('repository', 'attacker/mojie'), ('sourceRef', 'refs/pull/1/merge'), ('deploymentContract', 2), ('deploymentContract', 1)):
+        for field, value in (('repository', 'attacker/mojie'), ('sourceRef', 'refs/pull/1/merge'), ('deploymentContract', 3), ('deploymentContract', 1)):
             bad = dict(RELEASE, **{field: value})
             with self.assertRaises(ValueError): validate_release(bad, 'owner/mojie')
         for reference in ('ghcr.io/owner/mojie-web:latest', 'ghcr.io/attacker/mojie-web@sha256:' + 'b' * 64):
@@ -177,35 +177,34 @@ class DeploymentTest(unittest.TestCase):
     def test_candidate_does_not_share_resolved_network_names_or_mutate_host_config(self):
         config = {'root': str(self.root)}
         driver = DockerDriver(config)
-        spec = {'name': 'live', 'volumes': {'mojie_files': {'name': 'live_files'}},
+        spec = {'name': 'live', 'volumes': {'mojie_objects': {'name': 'live_files'}},
                 'networks': {'default': {'name': 'live_default'}},
-                'services': {'postgres': {}, 'files-init': {}, 'backend': {'environment': {}, 'volumes': []},
+                'services': {'postgres': {}, 'seaweedfs': {}, 'backend': {'environment': {}, 'volumes': []},
                              'nginx': {}}}
         saved = copy.deepcopy(spec)
         candidate = driver.make_record(spec, 'candidate', 18089, RELEASE['images'], 'test')
         output = read_json(candidate['compose'])
         self.assertEqual(spec, saved)
         self.assertNotIn('name', output['networks']['default'])
-        self.assertEqual({}, output['volumes']['mojie_files'])
+        self.assertEqual({}, output['volumes']['mojie_objects'])
         self.assertTrue(all(service['restart'] == 'no' for service in output['services'].values()))
         with patch.object(driver, 'command', return_value=MagicMock()) as command:
             with patch.object(driver, 'verify', return_value=None):
                 driver.resume(candidate)
-            command.assert_called_once_with(candidate, 'start', 'postgres', 'backend', 'nginx')
+            command.assert_called_once_with(candidate, 'start', 'postgres', 'seaweedfs', 'backend', 'nginx')
 
 
     def test_initial_registration_rejects_shared_or_remapped_data(self):
-        spec = {'volumes': {name: {'name': 'live_' + name} for name in ('mojie_files', 'mojie_pgdata')},
+        spec = {'volumes': {name: {'name': 'live_' + name} for name in ('mojie_objects', 'mojie_pgdata')},
                 'services': {service: {'volumes': [{'target': target, 'type': 'volume', 'source': source}]}
-                             for service, target, source in [('backend', '/data', 'mojie_files'),
-                                  ('files-init', '/data', 'mojie_files'), ('postgres', '/var/lib/postgresql', 'mojie_pgdata')]}}
+                             for service, target, source in [('seaweedfs', '/data', 'mojie_objects'), ('postgres', '/var/lib/postgresql', 'mojie_pgdata')]}}
         validate_initial_storage(spec, 'live')
         for options in ({'external': True}, {'name': 'shared_files'}, {'driver_opts': {'device': '/shared'}}, {'driver': 'nfs'}):
             candidate = copy.deepcopy(spec)
-            candidate['volumes']['mojie_files'].update(options)
+            candidate['volumes']['mojie_objects'].update(options)
             with self.assertRaises(RuntimeError): validate_initial_storage(candidate, 'live')
         candidate = copy.deepcopy(spec)
-        candidate['services']['backend']['volumes'][0]['source'] = 'other_files'
+        candidate['services']['seaweedfs']['volumes'][0]['source'] = 'other_files'
         with self.assertRaises(RuntimeError): validate_initial_storage(candidate, 'live')
 
     def test_gateway_waits_for_reload_and_requires_the_selected_healthy_upstream(self):
@@ -318,25 +317,16 @@ class BackupFailureTest(unittest.TestCase):
                 self.assertFalse(any('skill-executor' in command for command in commands))
 
     def test_file_validation_detects_startup_damage(self):
-        import hashlib
-        import sys
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            package = root / 'data/skills/packages/ready/SKILL.md'
-            package.parent.mkdir(parents=True)
-            package.write_bytes(b'preserved guidance')
-            manifest = {'versions': [{'id': 'ready', 'status': 'READY'}, {'id': 'gone', 'status': 'UNAVAILABLE'}],
-                        'files': [{'version_id': version, 'relative_path': 'SKILL.md', 'mime': 'text/markdown',
-                                   'size_bytes': 18, 'hash': hashlib.sha256(package.read_bytes()).hexdigest()}
-                                  for version in ('ready', 'gone')]}
-            write_json(root / 'manifest.json', manifest)
-            command = [sys.executable, str(Path(__file__).with_name('verify-skill-files.py')),
-                       '--manifest', str(root / 'manifest.json'), '--data-dir', str(root / 'data')]
-            self.assertEqual(0, subprocess.run(command, capture_output=True).returncode)
-            package.write_bytes(b'corrupted guidance')
-            result = subprocess.run(command, capture_output=True)
-            self.assertNotEqual(0, result.returncode)
-            self.assertIn(b'corrupt restored package file', result.stderr)
+        import object_backup
+        sha = 'd' * 64
+        key = 'skills/packages/ready/' + sha
+        manifest = {'versions': [{'id': 'ready', 'status': 'READY'}],
+                    'files': [{'version_id': 'ready', 'mime': 'text/plain', 'hash': sha, 'size_bytes': 18}],
+                    'objects': {key: {'size': 18, 'sha256': sha}}}
+        object_backup.verify_references(manifest)
+        manifest['objects'][key]['sha256'] = '0' * 64
+        with self.assertRaisesRegex(ValueError, 'corrupt Skill object'):
+            object_backup.verify_references(manifest)
 
     def test_failed_backup_has_no_complete_marker_and_keep_stopped_does_not_resume(self):
         spec = importlib.util.spec_from_file_location('backup', Path(__file__).with_name('backup-conversation-skills.py'))
@@ -350,12 +340,12 @@ class BackupFailureTest(unittest.TestCase):
                 if '--services' in command: return 'backend\n'
                 return 'container'
             def run(command, **kwargs):
-                if 'tar' in command: raise subprocess.CalledProcessError(1, command)
+                if 'seaweedfs' in command: raise subprocess.CalledProcessError(1, command)
             with patch.object(module.subprocess, 'check_output', side_effect=check_output), patch.object(module.subprocess, 'run', side_effect=run) as calls:
                 with self.assertRaises(subprocess.CalledProcessError): module.backup(['docker', 'compose'], output, keep_stopped=True)
                 self.assertFalse((output / 'complete.json').exists())
                 self.assertFalse(any('start' in call.args[0] for call in calls.call_args_list))
-                self.assertTrue(any('actual_files:/data:ro' in call.args[0] for call in calls.call_args_list))
+                self.assertTrue(any('seaweedfs' in call.args[0] for call in calls.call_args_list))
 
 
 class ReleaseManifestTest(unittest.TestCase):
@@ -375,7 +365,7 @@ class ReleaseManifestTest(unittest.TestCase):
                      'GITHUB_RUN_ID': '42', 'GITHUB_RUN_NUMBER': '2', 'GITHUB_RUN_ATTEMPT': '1'}):
                 module.main()
             result = validate_release(read_json(output), RELEASE['repository'])
-            self.assertEqual(3, result['deploymentContract'])
+            self.assertEqual(4, result['deploymentContract'])
             self.assertEqual({'backend', 'web'}, set(result['images']))
 
 

@@ -11,7 +11,7 @@ export function checkFixture(jar, java) {
   return {
     environment(port) {
       return { MOJIE_PROVIDER_KEY_FILE: key, MOJIE_PROVIDER_ALLOWED_ORIGINS: `http://127.0.0.1:${port}`,
-        MOJIE_SESSION_SECURE: 'false', MOJIE_DATA_DIR: dir }
+        MOJIE_SESSION_SECURE: 'false' }
     },
     login(base, port) {
       const state = path.join(dir, 'session.json')
