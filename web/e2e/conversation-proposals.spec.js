@@ -9,12 +9,19 @@ for (const width of [1280, 390]) {
       title: '很早的情节检查', pendingProposalCount: 2, conflictedProposalCount: 1, updatedAt: '2026-01-03T00:00:00Z',
     })
     state.conversations.push({ id: 'empty', title: '日常讨论', updatedAt: state.conversations[0].updatedAt })
+    state.conversations.push({ id: 'other', title: '设定检查', pendingProposalCount: 1 })
     const aggregateRequests = []
     page.on('request', request => {
-      if (request.url().includes('/projects/p/edit-proposals')) aggregateRequests.push(request.url())
+      if (new URL(request.url()).pathname.endsWith('/projects/p/edit-proposals')) aggregateRequests.push(request.url())
     })
     await page.goto('/projects/p?proposals=pending')
+    const rail = page.getByRole('button', { name: '写作助手', exact: true })
+    const badge = '.conversationProposalBadge'
+    await expect(rail.locator(badge)).toHaveText('4')
+    await rail.hover()
+    await expect(page.getByRole('tooltip')).toHaveText('本作品有 4 份待处理建议')
     const history = await showAssistant(page)
+    await expect(rail.locator(badge)).toHaveCount(0)
     await expect(history.getByRole('button', { name: /待处理建议/ })).toHaveCount(0)
     await expect(page.getByRole('region', { name: '待处理建议' })).toHaveCount(0)
     const archive = page.getByRole('button', { name: '打开对话：很早的情节检查' })
@@ -31,6 +38,25 @@ for (const width of [1280, 390]) {
     await archive.click()
     await expect(page).toHaveURL(/conversations\/d$/)
     await expect(page.locator('.assistantAnswer')).toContainText(state.replyJobs[0].analysis)
+    const tab = page.getByRole('tab', { name: '很早的情节检查', exact: true })
+    if (width > 960) {
+      await expect(tab.locator(badge)).toHaveCount(0)
+      await history.getByRole('searchbox').fill('日常讨论')
+      await expect(archive).toBeHidden()
+      await rail.click()
+    }
+    await expect(tab.locator(badge)).toHaveText('3')
+    await expect(rail.locator(badge)).toHaveText('4')
+    await page.mouse.move(0, 0)
+    await tab.focus()
+    await expect(page.getByRole('tooltip')).toContainText('此对话有 3 份待处理建议')
+    await showAssistant(page)
+    await history.getByRole('button', { name: '新对话', exact: true }).click()
+    await expect(tab.locator(badge)).toHaveText('3')
+    Object.assign(state.conversations[0], { pendingProposalCount: 0, conflictedProposalCount: 0 })
+    await expect(tab.locator(badge)).toHaveCount(0, { timeout: 8000 })
+    if (await rail.getAttribute('aria-expanded') === 'true') await rail.click()
+    await expect(rail.locator(badge)).toHaveText('1')
     expect(aggregateRequests).toEqual([])
   })
 }

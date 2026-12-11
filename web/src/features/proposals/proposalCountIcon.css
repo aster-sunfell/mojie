@@ -1,0 +1,21 @@
+.proposalCountIcon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+}
+
+.conversationProposalBadge {
+  align-self: flex-start;
+  margin: -4px 0 0 -7px;
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: var(--color-primary);
+  color: white;
+  font: 600 10px/1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}

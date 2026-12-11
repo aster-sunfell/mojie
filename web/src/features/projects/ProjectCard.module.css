@@ -81,6 +81,14 @@
   font: 600 21px/1.6 var(--font-heading);
 }
 
+.coverFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin-top: auto;
+}
+
 .seal {
   flex-shrink: 0;
   display: flex;
@@ -88,7 +96,6 @@
   justify-content: center;
   width: 24px;
   height: 27px;
-  margin-top: auto;
   border: 1px solid currentColor;
   border-radius: 2px;
   opacity: .45;

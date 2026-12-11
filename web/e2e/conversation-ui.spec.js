@@ -106,7 +106,7 @@ for (const mobile of [false, true]) {
     if (mobile) await page.setViewportSize({ width: 390, height: 844 })
     const state = await mockWorkspace(page)
     state.chapters[0].title = '第一章 · 雨夜与故人重逢以及许多尚未揭开的旧事'
-    const other = { id: 'other', title: '人物动机与章节细节的讨论'.repeat(5), version: 1, lastSeq: 0, updatedAt: '2026-10-12T03:00:00Z' }
+    const other = { id: 'other', title: '人物动机与章节细节的讨论'.repeat(5), pendingProposalCount: 2, version: 1, lastSeq: 0, updatedAt: '2026-10-12T03:00:00Z' }
     state.conversations.push(other)
     for (let i = 0; i < 34; i++) state.conversations.push({ id: `history-${i}`, title: `之前的讨论 ${i + 1}`, version: 1, lastSeq: 0, updatedAt: '2026-10-11T03:00:00Z' })
     const input = page.getByRole('textbox', { name: '对话消息' })
@@ -121,10 +121,44 @@ for (const mobile of [false, true]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(mobile ? 390 : 1280)
     expect(await dialog.locator('.toolRows').evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true)
     await page.screenshot({ path: `test-results/conversation-history-${mobile ? 'mobile' : 'desktop'}.png` })
+    const otherRow = dialog.getByRole('button', { name: `打开对话：${other.title}` })
+    const title = otherRow.locator('.conversationRowTitle')
+    const beforeHover = await title.boundingBox()
+    expect(await title.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true)
+    await otherRow.hover()
+    expect(await title.boundingBox()).toEqual(beforeHover)
+    const rowBox = await otherRow.locator('..').boundingBox()
+    const iconBox = await otherRow.locator('.conversationIconSlot').boundingBox()
     await dialog.getByRole('button', { name: `更多操作：${other.title}`, exact: true }).click()
     await dialog.getByRole('button', { name: '重命名', exact: true }).click()
-    await dialog.getByRole('textbox', { name: '对话标题' }).fill('人物讨论')
-    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    const field = dialog.getByRole('textbox', { name: '对话标题' })
+    const editRow = dialog.getByRole('group', { name: '重命名对话' })
+    await expect(field).toBeFocused()
+    expect(await field.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(other.title)
+    const selectedText = await field.evaluate(el => {
+      const selection = getComputedStyle(el, '::selection')
+      return { background: selection.backgroundColor, color: selection.color }
+    })
+    expect(selectedText).toEqual({ background: 'rgb(198, 223, 211)', color: 'rgb(33, 48, 44)' })
+    await expect(field).toHaveCSS('border-color', 'rgb(36, 91, 80)')
+    await expect(field).toHaveCSS('font-size', '13px')
+    await expect(editRow.locator('.conversationProposalBadge')).toHaveText('2')
+    expect(await editRow.boundingBox()).toEqual(rowBox)
+    expect(await editRow.locator('.conversationIconSlot').boundingBox()).toEqual(iconBox)
+    const textStart = await field.evaluate(el => el.getBoundingClientRect().x + el.clientLeft + parseFloat(getComputedStyle(el).paddingLeft))
+    expect(textStart).toBeCloseTo(beforeHover.x)
+    await field.fill('先取消')
+    await field.press('Escape')
+    await expect(otherRow).toBeFocused()
+    await otherRow.hover()
+    await dialog.getByRole('button', { name: `更多操作：${other.title}`, exact: true }).click()
+    await dialog.getByRole('button', { name: '重命名', exact: true }).click()
+    await field.fill('人物讨论')
+    await field.dispatchEvent('compositionstart')
+    await field.press('Enter')
+    await expect(field).toBeFocused()
+    await field.dispatchEvent('compositionend')
+    await field.press('Enter')
     await expect(dialog.getByRole('button', { name: '打开对话：人物讨论', exact: true })).toBeVisible()
     await expect(input).toHaveValue('当前对话的草稿')
     await expect(dialog.getByRole('tab')).toHaveCount(0)
@@ -206,6 +240,12 @@ for (const touch of [false, true]) {
 
 test('each message reveals only its own timestamp on hover and the title follows rename', async ({ page }) => {
   const state = await mockWorkspace(page)
+  await page.clock.setFixedTime(new Date('2026-10-19T15:00:00Z'))
+  state.conversations[0].updatedAt = '2026-10-19T14:32:00Z'
+  state.conversations.push(
+    { id: 'yesterday', title: '昨日讨论', updatedAt: '2026-10-18T15:00:00Z' },
+    { id: 'older', title: '较早讨论', updatedAt: '2026-09-30T12:00:00Z' },
+  )
   state.messages.d[0].createdAt = '2026-10-19T10:01:00Z'
   state.messages.d[1].createdAt = '2026-10-19T10:04:00Z'
   await page.goto('/projects/p/conversations/d')
@@ -224,14 +264,24 @@ test('each message reveals only its own timestamp on hover and the title follows
   await expect(assistant.locator('time')).toHaveCSS('opacity', '1')
   expect(await assistant.boundingBox()).toEqual(before)
   const history = await showAssistant(page)
-  await expect(history.locator('time')).toHaveCount(0)
+  const time = history.locator('time').first()
+  const localTime = await page.evaluate(() => new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date('2026-10-19T14:32:00Z')))
+  await expect(history.locator('time')).toHaveText([localTime, '昨天', '09/30'])
   const row = history.getByRole('button', { name: '打开对话：雨夜章节讨论' })
   const more = history.getByRole('button', { name: '更多操作：雨夜章节讨论' })
   await heading.hover()
+  await expect(time).toBeVisible()
   await expect(more).toHaveCSS('opacity', '0')
+  await history.getByRole('searchbox').press('Tab')
+  await expect(row).toBeFocused()
+  await expect(time).toBeHidden()
+  await expect(more).toHaveCSS('opacity', '1')
   await row.hover()
   await expect(more).toHaveCSS('opacity', '1')
   await more.click()
+  await heading.hover()
+  await expect(more).toHaveCSS('opacity', '1')
+  await expect(time).toBeHidden()
   await history.getByRole('button', { name: '重命名', exact: true }).click()
   await history.getByRole('textbox', { name: '对话标题' }).fill('新的讨论')
   await history.getByRole('button', { name: '保存', exact: true }).click()
@@ -244,6 +294,7 @@ test.describe('touch message timestamps', () => {
 
   test('tapping a message reveals its time and row actions are visible on touch', async ({ page }) => {
     const state = await mockWorkspace(page)
+    state.conversations[0].updatedAt = '2026-10-19T10:01:00Z'
     state.messages.d.forEach(message => { message.createdAt = '2026-10-19T10:01:00Z' })
     await page.goto('/projects/p/conversations/d')
     const user = page.getByRole('article', { name: '你的消息' })
@@ -255,6 +306,7 @@ test.describe('touch message timestamps', () => {
     await expect(user.locator('time')).toHaveCSS('opacity', '0')
     await expect(assistant.locator('time')).toHaveCSS('opacity', '1')
     const history = await showAssistant(page)
+    await expect(history.locator('time')).toBeHidden()
     const more = history.getByRole('button', { name: /更多操作/ })
     await expect(more).toHaveCSS('opacity', '1')
     await more.tap()

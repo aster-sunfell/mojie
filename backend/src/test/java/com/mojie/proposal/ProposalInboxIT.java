@@ -29,6 +29,7 @@ class ProposalInboxIT {
       f.content.proposals().reject(rejected);
       var inbox = f.content.proposalInbox();
       assertEquals(55, inbox.counts(f.project).pendingCount());
+      assertEquals(55, inbox.counts(f.project).conversationCounts().size());
       assertEquals(1, inbox.counts(f.project).targetCount());
       assertEquals(55L, f.content.projects().projectPage(null, 20).items().getFirst().get("pendingProposalCount"));
       var first = inbox.page(f.project, "all", null, 20);
@@ -80,6 +81,7 @@ class ProposalInboxIT {
       f.proposals.markConflicted(conflict);
       assertEquals(1, inbox.counts(f.project).pendingCount());
       assertEquals(1, inbox.counts(f.project).conflictedCount());
+      assertEquals(Map.of(conversation, 2L), inbox.counts(f.project).conversationCounts());
       assertEquals(1, inbox.page(f.project, "pending", null, 20).items().size());
       assertEquals(conflict, inbox.page(f.project, "conflicted", null, 20).items().getFirst().get("id"));
       assertEquals(1, conversations.get(conversation, false).conflictedProposalCount());
@@ -87,6 +89,7 @@ class ProposalInboxIT {
       f.content.proposals().reject(conflict);
       assertEquals(0, inbox.counts(f.project).pendingCount());
       assertEquals(0, inbox.counts(f.project).conflictedCount());
+      assertTrue(inbox.counts(f.project).conversationCounts().isEmpty());
       assertEquals(0, conversations.get(conversation, false).pendingProposalCount());
       assertTrue(inbox.page(f.project, "all", null, 20).items().isEmpty());
       f.content.projects().deleteProject(f.project);

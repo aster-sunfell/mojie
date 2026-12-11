@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, readableError } from '../../shared/api/client.js'
 import { Icon } from '../../shared/ui/Icon.jsx'
+import { Tooltip } from '../../shared/ui/Tooltip.jsx'
 import { BackLink } from '../../shared/ui/BackLink.jsx'
 import { Drawer } from '../../shared/ui/Drawer.jsx'
 import { useMediaQuery } from '../../shared/useMediaQuery.js'
@@ -13,6 +14,7 @@ import { active } from '../agent/status.js'
 import { Settings } from '../settings/Settings.jsx'
 import { SettingList } from '../settings/SettingList.jsx'
 import { NewChapterProposal } from '../proposals/NewChapterProposal.jsx'
+import { ProposalCountIcon } from '../proposals/ProposalCountIcon.jsx'
 import './tabs.css'
 
 const icons = { chapterReviews: 'columns', chapters: 'book', conversations: 'message', drafts: 'message', settings: 'book', settingReviews: 'edit', newSettings: 'book' }
@@ -63,6 +65,20 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
   }, [tool, renderedTool])
 
   const [replyJobBusy, setReplyJobBusy] = useState(false), [activityRevision, setActivityRevision] = useState(0)
+  const [proposalSummary, setProposalSummary] = useState(null)
+  useEffect(() => {
+    let disposed = false, timer
+    async function refresh() {
+      try {
+        const summary = await api(base + '/edit-proposals/summary')
+        if (!disposed) setProposalSummary(summary)
+      } catch { /* Keep the last confirmed counts until the next refresh. */ }
+      if (!disposed) timer = setTimeout(refresh, 5000)
+    }
+    refresh()
+    return () => { disposed = true; clearTimeout(timer) }
+  }, [base, activityRevision])
+  const projectCount = (proposalSummary?.pendingCount ?? 0) + (proposalSummary?.conflictedCount ?? 0)
   const [settingsRevision, setSettingsRevision] = useState(0), [proposalStatuses, setProposalStatuses] = useState({})
   const [reviewInfo, setReviewInfo] = useState({})
   const onReviewInfo = useCallback((id, total, remaining) => {
@@ -216,6 +232,7 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
     activate(tabFor('conversations', item.id, item.title))
   }
   function deleteConversation(id, neighbor) {
+    setActivityRevision(n => n + 1)
     const key = tabFor('conversations', id).key
     const next = neighbor ? tabFor('conversations', neighbor.id, neighbor.title) : tabFor('drafts')
     const wasCurrent = currentKey.current === key
@@ -256,17 +273,29 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
       <div className="workTabBar">
         {mobile && <><BackLink href="/" onNavigate={leave} aria-label="返回作品列表" title="返回作品列表">作品列表</BackLink><button className="railButton" aria-label="章节目录" aria-expanded={showChapters} aria-controls="chapter-drawer" onClick={() => { setTool(null); setShowChapters(true) }}><Icon name="menu" /></button></>}
         <div className="workTabs" role="tablist" aria-label="已打开的内容">
-          {tabs.map(t => <div className="workTab" key={t.mountKey} data-current={t.key === activeKey}>
-            <button role="tab" tabIndex={t.key === activeKey ? 0 : -1} aria-selected={t.key === activeKey} id={'tab-' + t.mountKey} aria-controls={'panel-' + t.mountKey}
-              title={titleOf(t)} onClick={() => activate(t)} onKeyDown={event => {
-                if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-                event.preventDefault()
-                const index = tabs.indexOf(t)
-                const next = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs.at(-1) : tabs[(index + (event.key === 'ArrowLeft' ? -1 : 1) + tabs.length) % tabs.length]
-                activate(next); document.getElementById('tab-' + next.mountKey)?.focus()
-              }}><Icon name={icons[t.type]} size={15} /><span>{titleOf(t)}</span>{(t.dirty || dirtyPages[t.key]) && <i aria-label="未保存">•</i>}</button>
-            <button className="tabClose" disabled={t.busy} aria-label={'关闭：' + titleOf(t)} onClick={() => closeTab(t)}><Icon name="close" size={12} /></button>
-          </div>)}
+          {tabs.map(t => {
+            const current = t.key === activeKey
+            const title = titleOf(t)
+            const count = t.type === 'conversations' && (!current || tool !== 'assistant')
+              ? proposalSummary?.conversationCounts?.[t.id] ?? 0 : 0
+            const description = count ? `此对话有 ${count} 份待处理建议` : undefined
+            return <div className="workTab" key={t.mountKey} data-current={current}>
+              <Tooltip className="workTabHint" label={description ? title + ' · ' + description : title}>
+                <button role="tab" tabIndex={current ? 0 : -1} aria-selected={current} id={'tab-' + t.mountKey} aria-controls={'panel-' + t.mountKey}
+                  aria-description={description} onClick={() => activate(t)} onKeyDown={event => {
+                    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+                    event.preventDefault()
+                    const index = tabs.indexOf(t)
+                    const next = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs.at(-1) : tabs[(index + (event.key === 'ArrowLeft' ? -1 : 1) + tabs.length) % tabs.length]
+                    activate(next); document.getElementById('tab-' + next.mountKey)?.focus()
+                  }}>
+                  {t.type === 'conversations' ? <ProposalCountIcon size={15} count={count} /> : <Icon name={icons[t.type]} size={15} />}
+                  <span className="workTabTitle">{title}</span>{(t.dirty || dirtyPages[t.key]) && <i aria-label="未保存">•</i>}
+                </button>
+              </Tooltip>
+              <button className="tabClose" disabled={t.busy} aria-label={'关闭：' + title} onClick={() => closeTab(t)}><Icon name="close" size={12} /></button>
+            </div>
+          })}
         </div>
       </div>
       {error && <p role="alert" className="error">{error}</p>}
@@ -302,8 +331,15 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
       </aside>}
     </div>
     <nav className="workRail" aria-label="作品工具">
-      {[['assistant', '写作助手', 'message'], ['settings', '作品设定', 'book']].map(([id, label, icon]) =>
-        <button key={id} id={'work-tool-' + id} className="railButton" title={label} aria-label={label} aria-expanded={tool === id} aria-controls="workspace-tool-panel" onClick={() => toggleTool(id)}><Icon name={icon} /></button>)}
+      {[['assistant', '写作助手', 'message'], ['settings', '作品设定', 'book']].map(([id, label, icon]) => {
+        const count = id === 'assistant' && tool !== id ? projectCount : 0
+        const description = count ? `本作品有 ${count} 份待处理建议` : undefined
+        return <Tooltip key={id} label={description || label}>
+          <button id={'work-tool-' + id} className="railButton" aria-label={label} aria-description={description} aria-expanded={tool === id} aria-controls="workspace-tool-panel" onClick={() => toggleTool(id)}>
+            {id === 'assistant' ? <ProposalCountIcon count={count} /> : <Icon name={icon} />}
+          </button>
+        </Tooltip>
+      })}
     </nav>
     {mobile && <Drawer id="chapter-drawer" open={showChapters} title="章节导航" onClose={() => setShowChapters(false)}>{directory}</Drawer>}
     {newChapterProposal && <NewChapterProposal key={newChapterProposal} proposalId={newChapterProposal} disabled={replyJobBusy}

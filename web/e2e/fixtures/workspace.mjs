@@ -17,6 +17,17 @@ export async function mockWorkspace(page, { history = true,
     if (path === '/auth/me') return data({ id: 'mock', username: '作者' })
     if (path === '/system/maintenance') return data({ active: false })
     if (path === '/projects/p') return data({ id: 'p', title: '林舟演示' })
+    if (path === '/projects/p/edit-proposals/summary') {
+      const conversationCounts = {}
+      let pendingCount = 0, conflictedCount = 0
+      for (const item of conversations) {
+        const pending = item.pendingProposalCount ?? 0, conflicted = item.conflictedProposalCount ?? 0
+        pendingCount += pending
+        conflictedCount += conflicted
+        if (pending + conflicted) conversationCounts[item.id] = pending + conflicted
+      }
+      return data({ pendingCount, conflictedCount, conversationCounts })
+    }
     if (path === '/projects/p/chapters') return data({ items: chapters, nextCursor: null })
     if (path === '/system/capabilities') return data({ agentConfigured: true, modelMetadataAvailable: true })
     if (path === '/skills/references') return data({ items: [], nextCursor: null })

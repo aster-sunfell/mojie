@@ -324,7 +324,7 @@ paths:
       - { $ref: '#/components/parameters/Id' }
     get:
       operationId: getProjectProposalSummary
-      description: Returns pendingCount (PENDING and PARTIALLY_APPLIED), conflictedCount and targetCount across all successful reply jobs in the visible project. Counts are proposal documents, not individual edit blocks. Merely viewing suggestions does not change these counts.
+      description: Returns pendingCount (PENDING and PARTIALLY_APPLIED), conflictedCount and targetCount across all successful reply jobs in the visible project. conversationCounts maps each conversation with outstanding proposals to its combined pending and conflicted document count. Merely viewing suggestions does not change these counts.
       responses:
         '200': { $ref: '#/components/responses/Data' }
         '404': { $ref: '#/components/responses/Error' }

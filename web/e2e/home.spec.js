@@ -162,6 +162,8 @@ test.describe('touch cards', () => {
     const buttonBox = await remove.boundingBox()
     const titleBox = await card.locator('strong').boundingBox()
     await expect(card.getByRole('button', { name: /建议/ })).toHaveCount(0)
+    await expect(card.locator('.conversationProposalBadge')).toHaveText('99+')
+    await expect(card.getByRole('button', { name: /打开作品/ })).toHaveAccessibleDescription('本作品有 101 份待处理建议')
     expect(buttonBox.x + buttonBox.width).toBeLessThan(cardBox.x + cardBox.width)
     expect(buttonBox.y + buttonBox.height).toBeLessThan(cardBox.y + cardBox.height)
     expect(titleBox.y).toBeGreaterThan(buttonBox.y + buttonBox.height)

@@ -6,7 +6,7 @@
 .assistantIconButton:hover:not(:disabled){background:#edf2ee}
 .assistantHeader .conversationName{font:600 17px/1.45 var(--font-sans);color:var(--color-text);margin:0;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .assistantStatus{font-size:12px;color:#718379;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.conversationMessages{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:20px 0 12px;caret-color:transparent}
+.conversationMessages{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:20px 0 12px}
 .messageList{display:flex;flex-direction:column;gap:18px}
 .conversationMessage{min-width:0;overflow-wrap:anywhere;font-size:16px;line-height:1.8}
 .conversationMessage .conversationMarkdown{font-size:16px;line-height:1.8}
@@ -23,8 +23,9 @@
 .conversationProcessPanel{display:grid;grid-template-rows:1fr;transition:grid-template-rows 220ms ease,opacity 180ms ease,visibility 0s}
 .conversationProcessPanel[inert]{grid-template-rows:0fr;opacity:0;visibility:hidden;transition-delay:0s,0s,220ms}
 .conversationActivity{display:flex;flex-direction:column;gap:6px;min-width:0;min-height:0;overflow:hidden}
-.conversationProcessToggle{display:inline-flex;align-items:center;gap:4px;padding:4px 0;background:transparent;color:#737373;font-size:14px;font-weight:400;line-height:1.5}
-.conversationProcessToggle:hover,.conversationProcessToggle:focus-visible{background:transparent;color:#525252}
+.conversationProcessToggle{display:inline-flex;align-items:center;gap:4px;margin-inline-start:-6px;padding:4px 6px;border-radius:6px;background:transparent;color:#737373;font-size:14px;font-weight:400;line-height:1.5;transition:box-shadow 140ms ease,color 140ms ease}
+.conversationProcessToggle:focus-visible{color:#525252}
+@media(hover:hover){.conversationProcessToggle:hover{color:#525252;box-shadow:0 2px 5px -2px rgb(0 0 0 / 16%)}}
 .conversationProcessToggle svg{transition:transform 220ms ease}
 .conversationProcessToggle[aria-expanded="false"] svg{transform:rotate(-90deg)}
 @media(pointer:coarse){.conversationProcessToggle{min-height:44px}}
@@ -54,10 +55,6 @@
 .assistantProgress{display:flex;align-items:center;gap:8px;color:#718379;font-size:13px;padding:8px 0}
 .assistantProgress svg{animation:assistant-spin 1s linear infinite}
 .conversationComposer{position:relative;flex-shrink:0;margin-top:4px}
-:is(.userContent, .conversationMarkdown, .conversationMarkdown *, .activityToolDetail, .activityToolDetail *)::selection {
-  background: #c6dfd3;
-  color: var(--color-text);
-}
 .conversationQuoteAction {
   position: fixed;
   z-index: 2;
