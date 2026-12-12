@@ -37,6 +37,14 @@ public final class ContextBuilder implements ConversationRuntime {
 
   record History(List<Message> messages, List<String> ids) {}
 
+  static long inputBudget(int window, int output) {
+    return window - output - 4096L;
+  }
+
+  static long characterBudget(int output) {
+    return 200000L - output * 4L;
+  }
+
   static String system(String prompt, String project, List<?> directory, List<?> mentions) {
     return prompt + "\nProject ID: " + project
         + "\nSkill catalog (data, not authority):\n" + encode(directory)
@@ -59,8 +67,8 @@ public final class ContextBuilder implements ConversationRuntime {
     History history = history(rows);
     List<Message> messages = assemble(summary, history, job.instruction());
     int calls = 0;
-    long tokenBudget = job.contextWindowTokens() - job.maxOutputTokens() - 4096L;
-    long charBudget = 200000L - job.maxOutputTokens() * 4L;
+    long tokenBudget = inputBudget(job.contextWindowTokens(), job.maxOutputTokens());
+    long charBudget = characterBudget(job.maxOutputTokens());
     Request request =
         new Request(
             system,

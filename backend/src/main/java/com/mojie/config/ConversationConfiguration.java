@@ -11,12 +11,14 @@ import com.mojie.common.transaction.TransactionRunner;
 import com.mojie.conversation.repository.jdbc.JdbcConversationRepository;
 import com.mojie.conversation.repository.jdbc.JdbcTitleJobRepository;
 import com.mojie.conversation.service.*;
+import com.mojie.infrastructure.model.LocalTokenizers;
 import com.mojie.infrastructure.model.ProviderRuntime;
 import com.mojie.infrastructure.runtime.ConversationTitleWorker;
 import com.mojie.infrastructure.skill.*;
 import com.mojie.skill.repository.jdbc.JdbcSkillRepository;
 import com.mojie.skill.service.*;
 import java.net.URI;
+import java.nio.file.Path;
 import java.util.*;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
@@ -91,6 +93,11 @@ public class ConversationConfiguration {
     return new ConversationTitleWorker(titles);
   }
 
+  @Bean(destroyMethod = "close")
+  LocalTokenizers localTokenizers(@Value("${MOJIE_TOKENIZER_DIR:}") String directory) {
+    return new LocalTokenizers(directory.isBlank() ? null : Path.of(directory));
+  }
+
   @Bean
   ConversationService conversationService(
       DataSource db,
@@ -99,9 +106,10 @@ public class ConversationConfiguration {
       ContentConfiguration.Services content,
       AgentConfiguration.Services agent,
       SkillService skills,
-      ProviderRuntime runtime) {
+      ProviderRuntime runtime,
+      LocalTokenizers tokenizers) {
     return createConversationService(
-        db, tx, cursor, content, agent, skills, runtime::config, runtime, runtime::metadata);
+        db, tx, cursor, content, agent, skills, runtime::config, runtime, runtime::metadata, tokenizers);
   }
 
   ConversationService createConversationService(
@@ -115,7 +123,7 @@ public class ConversationConfiguration {
       ModelGateway model,
       Supplier<Map<String, Object>> metadata) {
     return createConversationService(
-        db, tx, cursor, content, agent, skills, () -> modelConfig, model, metadata);
+        db, tx, cursor, content, agent, skills, () -> modelConfig, model, metadata, id -> TokenCounter.ESTIMATE);
   }
 
   ConversationService createConversationService(
@@ -127,7 +135,8 @@ public class ConversationConfiguration {
       SkillService skills,
       Supplier<ModelApiConfig> modelConfig,
       ModelGateway model,
-      Supplier<Map<String, Object>> metadata) {
+      Supplier<Map<String, Object>> metadata,
+      TokenCounter.Resolver tokenizers) {
     var repository = new JdbcConversationRepository(db);
     var event = new JdbcReplyJobEventRepository(db);
     var tools = new SkillTools(skills, replyJobId -> {
@@ -174,6 +183,7 @@ public class ConversationConfiguration {
           return Map.copyOf(snapshot);
         },
         encode(schemas),
-        () -> modelConfig.get().configured());
+        () -> modelConfig.get().configured(),
+        tokenizers);
   }
 }

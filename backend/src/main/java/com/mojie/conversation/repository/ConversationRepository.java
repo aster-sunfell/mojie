@@ -49,10 +49,7 @@ public interface ConversationRepository {
 
   List<ProtocolMessage> history(String conversation, long boundary, long after);
 
-  record Usage(Long lastInput, Long lastOutput, Long taskInput, Long taskOutput, long calls, long reported,
-               long compactions, long summarizedTurns) {}
-
-  Usage usage(String conversation, long coveredSeq);
+  String lastModel(String conversation);
 
   ConversationSummary summary(String conversation, long boundary);
 

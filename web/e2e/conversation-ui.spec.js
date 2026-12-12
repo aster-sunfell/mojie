@@ -358,20 +358,28 @@ for (const width of [1280, 390, 320]) {
     await page.route('**/api/v1/projects/p/context-usage*', route => {
       requests.push(route.request().url())
       return route.fulfill({ json: { data: {
-        windowTokens: 128000, outputReserve: 16000, safetyReserve: 4096,
+        inputLimit: 107904,
         inputBytes: 38000, inputCharacters: 27000, characterBudget: 136000,
-        groups: { system: { 基础指令: 2400 }, skills: { '目录 · 人物检查': 600 }, tools: { '定义 · read_chapter': 200 } },
+        groups: { system: 2400, skills: 600, tools: 200 },
       } } })
     })
     await page.goto('/projects/p?draft=1')
-    const meter = page.getByRole('button', { name: '上下文用量' })
-    await expect(meter).toHaveText('2.5%')
+    const meter = page.getByRole('button', { name: '上下文用量', exact: true })
+    await expect(meter).toHaveText('3%')
     await page.getByRole('textbox', { name: '对话消息' }).fill('河'.repeat(640))
+    await meter.hover()
+    const hint = page.getByRole('tooltip')
+    await expect(hint).toHaveText('3,840 / 107,904 · 3.6%')
+    await expect(hint).toHaveCSS('padding', '5px 9px')
+    await expect(meter).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     await meter.click()
     const panel = page.getByRole('dialog', { name: '上下文用量' })
-    await expect(panel).toContainText('3,840 / 128,000')
-    await panel.getByText('用户消息').click()
-    await expect(panel.getByText('当前草稿', { exact: true }).locator('..')).toContainText('640')
+    await expect(meter).toHaveText('3.6%')
+    await expect(panel).toContainText('3,840 / 107,904')
+    await expect(panel).toContainText('104,064')
+    await expect(panel.locator('dt')).toHaveText(['系统提示词', 'Skills', '工具', '作品资料', '用户消息', '助手消息', '历史摘要', '其他开销'])
+    await expect(panel.locator('dd')).toHaveText(['2,400', '600', '200', '0', '640', '0', '0', '0'])
+    await expect(panel.locator('details')).toHaveCount(0)
     expect(requests).toHaveLength(1)
     const box = await panel.boundingBox()
     expect(box.x).toBeGreaterThanOrEqual(0)
@@ -380,3 +388,35 @@ for (const width of [1280, 390, 320]) {
     await expect(panel).toBeHidden()
   })
 }
+
+test('history remains readable without a default model and follows provider changes', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 760 })
+  await mockWorkspace(page)
+  let configured = false
+  await page.route('**/api/v1/system/capabilities', route =>
+    route.fulfill({ json: { data: { agentConfigured: configured, modelId: configured ? 'gpt-4o' : null } } }))
+  await page.route('**/api/v1/projects/p/context-usage?conversationId=d', route =>
+    route.fulfill({ json: { data: {
+      inputLimit: configured ? 10000 : null, inputBytes: 5000, inputCharacters: 3000, characterBudget: 136000,
+      groups: { system: 2400, resources: 200, user: 100, assistant: configured ? 300 : 500 },
+    } } }))
+  await page.goto('/projects/p/conversations/d')
+  const meter = page.getByRole('button', { name: '上下文用量', exact: true })
+  await meter.hover()
+  await expect(page.getByRole('tooltip')).toHaveText('约 3,200 Tokens')
+  await meter.click()
+  const panel = page.getByRole('dialog', { name: '上下文用量' })
+  await expect(panel).toContainText('约 3,200 Tokens')
+  await expect(panel.locator('dt')).toHaveCount(8)
+  await expect(panel).not.toContainText(/%|默认模型|窗口|剩余|最近|调用/)
+  await expect(meter).toHaveText('')
+  await expect(panel.locator('.usageBar')).toHaveCount(0)
+  configured = true
+  await page.evaluate(() => window.dispatchEvent(new Event('mojie:providers')))
+  await expect(panel).toContainText('3,000 / 10,000')
+  await expect(panel).toContainText('30%')
+  configured = false
+  await page.evaluate(() => window.dispatchEvent(new Event('mojie:providers')))
+  await expect(panel).toContainText('约 3,200 Tokens')
+  await expect(panel).not.toContainText(/%|默认模型|窗口|剩余/)
+})

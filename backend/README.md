@@ -117,3 +117,22 @@ The merged migration sequence keeps upstream V6/V7 for conversations and Skills,
 V11 removes `tb_conversation.status` and its check constraint. Active and previously archived conversations appear together, ordered by creation time; IDs, messages, run references, timestamps and original model configurations remain intact. The list endpoint no longer filters by status, and PATCH accepts title, discoveryEnabled and expectedVersion. Conversation responses no longer contain status; message and run statuses are unchanged. Previously issued conversation-list cursors must be discarded and the list reloaded.
 
 Back up the database before release and stop the old backend before applying V11. Deploy the frontend, backend and schema together. An older backend cannot use the schema after V11; rolling back requires the matching pre-migration database backup. V17 uses the current account default for the next turn, and preserves the model selection recorded on historical runs.
+
+## Local context counts
+
+The workspace estimates the next input using eight category totals. The displayed input budget subtracts the configured maximum output and a 4,096-token reserve from the model window. The existing byte and character checks still apply when sending. Provider framing can change actual counts. Unsent drafts and quoted passages are estimated in the browser.
+
+JTokkit ships with the backend. GPT-4o and GPT-4.1 use `o200k_base`, while GPT-4 and GPT-3.5 Turbo use `cl100k_base`. An OpenAI-compatible API alone does not determine a model's vocabulary. Without a default model, the most recent task's model ID can still select a tokenizer for the conversation. The panel omits the budget whenever the current window is unavailable.
+
+To add a local Hugging Face tokenizer, set `MOJIE_TOKENIZER_DIR` to a server directory containing `registry.json` and the corresponding trusted, version-matched tokenizer files. For a container, mount that directory read-only at the configured path. Use the exact model ID from the provider settings as the key.
+
+```json
+{
+  "Qwen/Qwen3-8B": {
+    "type": "huggingface",
+    "path": "qwen3-8b/tokenizer.json"
+  }
+}
+```
+
+The backend reads the registry at startup and caches each local tokenizer on first use. Restart after changing files. DJL needs a writable native library cache, which can be set with `DJL_CACHE_DIR`. No model weights or remote token-counting requests are needed. Unknown models and unavailable files fall back to the browser's character estimate of one token per four ASCII characters or one non-ASCII code point.

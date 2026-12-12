@@ -90,6 +90,7 @@ public final class ConversationService {
   private final String schema;
   private final Supplier<Map<String, Object>> config;
   private final BooleanSupplier configured;
+  private final TokenCounter.Resolver tokenizers;
 
   public ConversationService(
       ConversationRepository repo,
@@ -104,7 +105,8 @@ public final class ConversationService {
       Supplier<String> model,
       Supplier<Map<String, Object>> config,
       String schema,
-      BooleanSupplier configured) {
+      BooleanSupplier configured,
+      TokenCounter.Resolver tokenizers) {
     this.repo = repo;
     this.replyJobs = replyJobs;
     this.trace = trace;
@@ -118,21 +120,30 @@ public final class ConversationService {
     this.config = config;
     this.schema = schema;
     this.configured = configured;
+    this.tokenizers = tokenizers;
   }
 
   public ContextUsage.Preview contextUsage(String project, String id) {
     UUID.fromString(project);
-    if (!configured.getAsBoolean()) throw new BusinessException("MODEL_ERROR", "Model unavailable");
-    var snapshot = config.get();
-    return tx.readSnapshot(() -> {
+    var source = tx.readSnapshot(() -> {
       access.requireVisible(project);
       Conversation conversation = id == null ? null : get(id);
       if (conversation != null && !project.equals(conversation.projectId())) throw missing();
-      var directory = SkillTools.previewDirectory(skills);
-      return ContextUsage.preview(project, conversation, repo, directory, schema, model.get(),
-          ((Number) snapshot.get("contextWindowTokens")).intValue(),
-          ((Number) snapshot.get("maxOutputTokens")).intValue());
+      return ContextUsage.read(project, conversation, repo, SkillTools.previewDirectory(skills));
     });
+    // Count outside the DB transaction. A previous model can inform tokenization,
+    // but its window is not a budget for a new request.
+    String selected = source.previousModel();
+    Map<String, Object> limits = Map.of();
+    try {
+      if (configured.getAsBoolean()) {
+        selected = model.get();
+        limits = config.get();
+      }
+    } catch (BusinessException e) {
+      if (!Set.of("MODEL_METADATA_UNAVAILABLE", "MODEL_ERROR", "SERVICE_UNAVAILABLE").contains(e.code())) throw e;
+    }
+    return ContextUsage.preview(source, schema, selected, limits, tokenizers.forModel(selected));
   }
 
   public Conversation create(String project) {

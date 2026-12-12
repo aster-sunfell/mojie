@@ -83,6 +83,9 @@ class ConversationSkillsIT {
         var metadata =
             new java.util.concurrent.atomic.AtomicReference<Map<String, Object>>(
                 Map.of("contextWindowTokens", 1000000, "contextWindowSource", "first"));
+        var selected = new ModelApiConfig(ModelApiConfig.MESSAGES, "http://127.0.0.1", "test", "test-model");
+        var provider = new java.util.concurrent.atomic.AtomicReference<>(selected);
+        var countedModel = new java.util.concurrent.atomic.AtomicReference<String>();
         var service =
             new ConversationConfiguration()
                 .createConversationService(
@@ -92,14 +95,17 @@ class ConversationSkillsIT {
                     content,
                     agent,
                     skills,
-                    new ModelApiConfig(
-                        ModelApiConfig.MESSAGES, "http://127.0.0.1", "test", "test-model"),
+                    provider::get,
                     gateway,
                     () -> {
                       if (metadata.get() == null)
                         throw new BusinessException(
                             "MODEL_METADATA_UNAVAILABLE", "Metadata unavailable");
                       return metadata.get();
+                    },
+                    model -> {
+                      countedModel.set(model);
+                      return TokenCounter.ESTIMATE;
                     });
         String project = (String) content.projects().createProject("测试小说").get("id");
         var a = service.create(project);
@@ -123,7 +129,20 @@ class ConversationSkillsIT {
                 "记住林舟怕火", UUID.randomUUID().toString(), 0L, List.of());
         Receipt receipt = service.send(a.id(), first);
         await(agent, receipt.replyJobId());
+        assertEquals(979904L, service.contextUsage(project, a.id()).inputLimit());
+        provider.set(new ModelApiConfig(ModelApiConfig.MESSAGES, null, null, "unconfigured"));
+        var offline = service.contextUsage(project, a.id());
+        assertEquals("test-model", countedModel.get());
+        assertNull(offline.inputLimit());
+        assertTrue(offline.groups().get("user") > 0);
+        assertNull(service.contextUsage(project, null).inputLimit());
+        assertNull(countedModel.get());
+        provider.set(selected);
         metadata.set(null);
+        var preview = service.contextUsage(project, a.id());
+        assertNull(preview.inputLimit());
+        assertTrue(preview.groups().get("user") > 0);
+        assertTrue(preview.groups().get("assistant") > 0);
         assertEquals(receipt.replyJobId(), service.send(a.id(), first).replyJobId());
         assertEquals(
             "MODEL_METADATA_UNAVAILABLE",

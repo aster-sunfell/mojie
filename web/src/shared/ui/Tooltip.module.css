@@ -15,6 +15,14 @@
   animation: appear 120ms ease-out;
 }
 
+.tooltip.compact {
+  padding: 5px 9px;
+  border-radius: 6px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 2px 6px #19352814;
+}
+
 .tooltip::after {
   position: absolute;
   top: 100%;

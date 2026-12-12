@@ -213,26 +213,14 @@ ORDER BY m.seq,p.message_seq
         after);
   }
 
-  public Usage usage(String conversation, long coveredSeq) {
-    return db.firstRecord(Usage.class, """
-        WITH latest AS (
-          SELECT reply_job_id FROM tb_conversation_message
-          WHERE conversation_id=?::uuid AND role='USER' ORDER BY seq DESC LIMIT 1
-        ), calls AS (
-          SELECT call_index, (usage->>'inputTokens')::bigint AS received,
-                 (usage->>'outputTokens')::bigint AS generated
-          FROM tb_agent_model_call JOIN latest USING (reply_job_id)
-          WHERE status='SUCCEEDED'
-        )
-        SELECT (array_agg(received ORDER BY call_index DESC))[1] AS last_input,
-               (array_agg(generated ORDER BY call_index DESC))[1] AS last_output,
-               sum(received) AS task_input, sum(generated) AS task_output,
-               count(*) AS calls, count(received) AS reported,
-               (SELECT count(*) FROM tb_conversation_compaction WHERE conversation_id=?::uuid) AS compactions,
-               (SELECT count(*) FROM tb_conversation_message
-                WHERE conversation_id=?::uuid AND role='USER' AND seq<=?) AS summarized_turns
-        FROM calls
-        """, conversation, conversation, conversation, coveredSeq);
+  public String lastModel(String conversation) {
+    var row = db.first("""
+        SELECT r.model_id FROM tb_conversation_message m
+        JOIN tb_conversation_reply_job r ON r.id=m.reply_job_id
+        WHERE m.conversation_id=?::uuid AND m.role='USER'
+        ORDER BY m.seq DESC LIMIT 1
+        """, conversation);
+    return row == null ? null : (String) row.get("modelId");
   }
 
   public ConversationSummary summary(String conversation, long boundary) {
