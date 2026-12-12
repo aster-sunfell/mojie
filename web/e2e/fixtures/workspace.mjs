@@ -6,7 +6,7 @@ export async function mockWorkspace(page, { history = true,
   ]
   const conversations = history ? [{ id: 'd', title: '雨夜章节讨论', lastSeq: 2, version: 1 }] : []
   const replyJobs = history ? [{ id: 'old', status: 'SUCCEEDED', targetChapterId: 'c', taskType: 'CHAPTER_REVIEW', baseVersion: 3,
-    instruction: '检查人物设定与前文是否矛盾。', analysis, lastEventSeq: 1, steps: [], sources: [], modelCallCount: 2, toolCallCount: 3 }] : []
+    instruction: '检查人物设定与前文是否矛盾。', analysis, lastEventSeq: 1, activities: [], proposals: [] }] : []
   const messages = history ? { d: [{ id: 'u-old', role: 'USER', content: replyJobs[0].instruction, seq: 1, replyJobId: 'old', status: 'SUCCEEDED' },
     { id: 'a-old', role: 'ASSISTANT', content: analysis, seq: 2, replyJobId: 'old', status: 'SUCCEEDED' }] } : {}
   const writes = [], saves = [], cancelled = [], creates = []
@@ -17,9 +17,20 @@ export async function mockWorkspace(page, { history = true,
     if (path === '/auth/me') return data({ id: 'mock', username: '作者' })
     if (path === '/system/maintenance') return data({ active: false })
     if (path === '/projects/p') return data({ id: 'p', title: '林舟演示' })
+    if (path === '/projects/p/edit-proposals/summary') {
+      const conversationCounts = {}
+      let pendingCount = 0, conflictedCount = 0
+      for (const item of conversations) {
+        const pending = item.pendingProposalCount ?? 0, conflicted = item.conflictedProposalCount ?? 0
+        pendingCount += pending
+        conflictedCount += conflicted
+        if (pending + conflicted) conversationCounts[item.id] = pending + conflicted
+      }
+      return data({ pendingCount, conflictedCount, conversationCounts })
+    }
     if (path === '/projects/p/chapters') return data({ items: chapters, nextCursor: null })
     if (path === '/system/capabilities') return data({ agentConfigured: true, modelMetadataAvailable: true })
-    if (path === '/skills') return data({ items: [], nextCursor: null })
+    if (path === '/skills/references') return data({ items: [], nextCursor: null })
     const chapter = chapters.find(item => path === `/chapters/${item.id}` || path === `/chapters/${item.id}/content`)
     if (chapter) {
       if (request.method() === 'PUT') {
@@ -46,7 +57,7 @@ export async function mockWorkspace(page, { history = true,
         if (request.method() === 'POST') {
           const body = request.postDataJSON(); writes.push(body)
           const job = { id: `active-${writes.length}`, status: 'RUNNING',
-            instruction: body.content, lastEventSeq: 1, steps: [], sources: [], modelCallCount: 1, toolCallCount: 0 }
+            instruction: body.content, lastEventSeq: 1, activities: [], proposals: [] }
           replyJobs.push(job); c.activeReplyJobId = job.id
           messages[c.id].push({ id: `u-${job.id}`, role: 'USER', content: body.content, seq: ++c.lastSeq, replyJobId: job.id, status: 'RUNNING' })
           return data({ messageId: `u-${job.id}`, replyJobId: job.id, conversationSeq: c.lastSeq })
@@ -56,7 +67,7 @@ export async function mockWorkspace(page, { history = true,
     }
     if (path === '/conversation-reply-jobs') return data({ items: replyJobs, nextCursor: null })
     if (path.endsWith('/events')) return route.abort()
-    if (path.endsWith('/resources')) return data({ skills: [], artifacts: [] })
+    if (path.endsWith('/resources')) return data({ skills: [] })
     const job = replyJobs.find(item => path === `/conversation-reply-jobs/${item.id}` || path === `/conversation-reply-jobs/${item.id}/cancel`)
     if (job) {
       if (path.endsWith('/cancel')) { cancelled.push(job.id); job.cancelRequested = true }

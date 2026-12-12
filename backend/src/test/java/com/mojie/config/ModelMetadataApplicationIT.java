@@ -5,8 +5,6 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.mojie.MojieApplication;
-import com.mojie.provider.LegacyProviderImport;
-import com.mojie.provider.ProviderVault;
 import com.mojie.agent.repository.jdbc.JdbcReplyJobReadRepository;
 import com.mojie.support.TestDatabase;
 import com.sun.net.httpserver.HttpServer;
@@ -34,10 +32,10 @@ class ModelMetadataApplicationIT {
         var provider = new Provider()) {
       var source = (PGSimpleDataSource) database.source();
       String replyJobId;
-      try (var context = start(source, provider, null)) {
+      try (var context = start(source, provider)) {
         String base = origin(context);
         cookie=com.mojie.support.TestAccount.login(source,http,base,true);
-        migrate(source, provider.origin(), context);
+        saveProvider(base, provider.origin(), null);
         assertEquals(
             "UP", request(base, "GET", "/health", null).path("data").path("status").asText());
         assertFalse(
@@ -105,7 +103,7 @@ class ModelMetadataApplicationIT {
         assertEquals(0, provider.catalogCalls.get());
       }
       int callsBeforeRestart = provider.metadataCalls.get();
-      try (var context = start(source, provider, null)) {
+      try (var context = start(source, provider)) {
         assertTrue(request(origin(context),"GET","/system/capabilities",null)
             .path("data").path("modelMetadataAvailable").asBoolean());
         assertEquals(
@@ -125,10 +123,10 @@ class ModelMetadataApplicationIT {
   void explicitOverrideStartsWithoutAnyMetadataRequest() throws Exception {
     try (var database = new TestDatabase();
         var provider = new Provider();
-        var context = start((PGSimpleDataSource) database.source(), provider, 32768)) {
+        var context = start((PGSimpleDataSource) database.source(), provider)) {
       String base=origin(context);
       cookie=com.mojie.support.TestAccount.login(database.source(),http,base,true);
-      migrate(database.source(), provider.origin(), context);
+      saveProvider(base, provider.origin(), 32768);
       assertTrue(request(base,"GET","/system/capabilities",null).path("data").path("modelMetadataAvailable").asBoolean());
       assertEquals(0, provider.metadataCalls.get());
     } finally {
@@ -136,15 +134,16 @@ class ModelMetadataApplicationIT {
     }
   }
 
-  private void migrate(javax.sql.DataSource source, String origin, ServletWebServerApplicationContext context) {
-    var vault = context.getBean(ProviderVault.class);
-    var model = context.getBean(ModelProperties.class);
-    assertTrue(LegacyProviderImport.migrate(source, vault, origin, model.apiConfig(), model.contextTokens()));
-    assertFalse(LegacyProviderImport.migrate(source, vault, origin, model.apiConfig(), model.contextTokens()));
+  private void saveProvider(String base, String origin, Integer contextTokens) throws Exception {
+    Map<String, Object> input = new HashMap<>(Map.of(
+        "name", "Metadata test", "baseUrl", origin, "apiPath", "/v1/messages",
+        "modelId", "model", "apiKey", "test-credential"));
+    if (contextTokens != null) input.put("contextTokens", contextTokens);
+    request(base, "POST", "/providers", input);
   }
 
   private ServletWebServerApplicationContext start(
-      PGSimpleDataSource source, Provider provider, Integer override) throws Exception {
+      PGSimpleDataSource source, Provider provider) throws Exception {
     String jdbc =
         source.getURL()
             + (source.getURL().contains("?") ? "&" : "?")
@@ -159,13 +158,7 @@ class ModelMetadataApplicationIT {
                 "--spring.datasource.url=" + jdbc,
                 "--spring.datasource.username=" + source.getUser(),
                 "--spring.datasource.password=" + source.getPassword(),
-                "--mojie.model.api-path=/v1/messages",
-                "--mojie.model.api-key=test-credential",
-                "--mojie.model.anthropic-api-key=",
-                "--mojie.model.base-url=" + provider.origin(),
                 "--mojie.provider.allowed-origins=" + provider.origin(),
-                "--mojie.model.id=model",
-                "--mojie.model.context-tokens=" + (override == null ? "" : override),
                 "--mojie.model.metadata.refresh-interval=100ms",
                 "--mojie.model.metadata.max-cache-age=7d",
                 "--mojie.model.metadata.request-timeout=1s",

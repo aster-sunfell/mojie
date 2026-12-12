@@ -14,13 +14,21 @@ services:
       timeout: 3s
       retries: 20
 
-  files-init:
-    image: alpine:3.22
-    user: "0:0"
-    command: ["sh", "-c", "mkdir -p /data/skills /data/artifacts && chown -R 10001:10001 /data"]
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f
+    command: ["mini", "-dir=/data"]
+    restart: always
+    environment:
+      AWS_ACCESS_KEY_ID: "${MOJIE_S3_ACCESS_KEY:?Set MOJIE_S3_ACCESS_KEY}"
+      AWS_SECRET_ACCESS_KEY: "${MOJIE_S3_SECRET_KEY:?Set MOJIE_S3_SECRET_KEY}"
+      S3_BUCKET: mojie
     volumes:
-      - mojie_files:/data
-    restart: "no"
+      - mojie_objects:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8333/healthz"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
 
   backend:
     image: "${MOJIE_BACKEND_IMAGE:-${MOJIE_IMAGE_PREFIX:-ghcr.io/aster-sunfell/mojie}-backend:${MOJIE_IMAGE_TAG:?Set MOJIE_IMAGE_TAG to a successful CI commit SHA in deploy/.env.prod}}"
@@ -28,10 +36,9 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      files-init:
-        condition: service_completed_successfully
+      seaweedfs:
+        condition: service_healthy
     volumes:
-      - mojie_files:/data
       - type: bind
         source: "${MOJIE_PROVIDER_KEY_FILE:-/etc/mojie/provider.keys}"
         target: /run/secrets/provider.keys
@@ -39,7 +46,10 @@ services:
         bind: { create_host_path: false, selinux: z }
       - "${MOJIE_CONTROL_DIR:-./control}:/run/mojie-control:ro,z"
     environment:
-      MOJIE_DATA_DIR: /data
+      MOJIE_S3_ENDPOINT: http://seaweedfs:8333
+      MOJIE_S3_BUCKET: mojie
+      MOJIE_S3_ACCESS_KEY: "${MOJIE_S3_ACCESS_KEY:?Set MOJIE_S3_ACCESS_KEY}"
+      MOJIE_S3_SECRET_KEY: "${MOJIE_S3_SECRET_KEY:?Set MOJIE_S3_SECRET_KEY}"
       MOJIE_SESSION_SECURE: "true"
       MOJIE_PROVIDER_KEY_FILE: /run/secrets/provider.keys
       MOJIE_PROVIDER_ALLOWED_ORIGINS: "${MOJIE_PROVIDER_ALLOWED_ORIGINS:-}"
@@ -72,4 +82,4 @@ services:
 
 volumes:
   mojie_pgdata:
-  mojie_files:
+  mojie_objects:

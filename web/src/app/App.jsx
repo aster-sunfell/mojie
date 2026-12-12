@@ -35,7 +35,7 @@ export default function App() {
       {projectId
         ? <Workspace key={projectId} projectId={projectId} path={originView} leaveGuard={leaveGuard} navigate={navigate}
           applicationSettingsOpen={settingsOpen} skillRevision={skillRevision} />
-        : <ProjectHome open={(id, proposals) => navigate(`/projects/${id}${proposals ? '?proposals=pending' : ''}`)} onSettings={navigate} />}
+        : <ProjectHome open={id => navigate(`/projects/${id}`)} onSettings={navigate} />}
     </div>}
     {settingsOpen && <AppSettings key={path.split(/[?#]/)[0]} path={path} previousPath={previousPath} navigate={navigate} leaveGuard={leaveGuard}
       returnPath={settingsFrom?.path} onReturn={returnFromSettings} onSkillsChange={() => setSkillRevision(value => value + 1)} />}

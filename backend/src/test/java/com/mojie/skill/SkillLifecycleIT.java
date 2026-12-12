@@ -10,27 +10,24 @@ import com.mojie.skill.repository.jdbc.JdbcSkillRepository;
 import com.mojie.skill.service.SkillService;
 import com.mojie.support.*;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.*;
-import java.nio.file.attribute.FileTime;
 import java.util.*;
 import java.util.concurrent.*;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.*;
-import org.junit.jupiter.api.io.TempDir;
 
 class SkillLifecycleIT {
-  @TempDir Path data;
+  private final TestObjects objects = new TestObjects();
 
   @Test
   void historicalPackagesUseCurrentPolicyAndPreserveUnsupportedFiles() throws Exception {
     try (TestDatabase database = new TestDatabase()) {
       var source = database.source();
-      Flyway.configure().dataSource(source).load().migrate();
+      Flyway.configure().dataSource(source).target("21").load().migrate();
       var repository = new JdbcSkillRepository(source);
       var skills =
           new SkillService(
               repository,
-              new FileSkillStorage(data),
+              new ObjectSkillStorage(objects),
               TestServices.transactions(source),
               PageCursor.configured());
       byte[] script = "raise Exception('must never run')".getBytes(StandardCharsets.UTF_8);
@@ -52,7 +49,26 @@ class SkillLifecycleIT {
               + " compatibility='{\"environment\":{\"configured\":true},\"partialExecution\":false}'"
               + " WHERE id=?::uuid",
           upload.versionId());
+      db.update("UPDATE tb_skill_quota SET used_bytes = used_bytes + 40");
+      db.update("INSERT INTO tb_user(username, enabled) VALUES ('second', false)");
+      db.update(
+          "INSERT INTO tb_skill_quota(owner_id, used_bytes, reserved_bytes)"
+              + " SELECT id, 42, 7 FROM tb_user WHERE username='second'");
+
+      Flyway.configure().dataSource(source).load().migrate();
+      assertTrue((Boolean) db.first(
+          "SELECT to_regclass('tb_artifact') IS NULL AND to_regclass('tb_skill_execution') IS NULL AS gone")
+          .get("gone"));
+      assertEquals(0L, db.first(
+          "SELECT used_bytes FROM tb_skill_quota JOIN tb_user ON id=owner_id WHERE username='second'")
+          .get("usedBytes"));
+      assertEquals(7L, db.first(
+          "SELECT reserved_bytes FROM tb_skill_quota JOIN tb_user ON id=owner_id WHERE username='second'")
+          .get("reservedBytes"));
       var version = skills.requireVersion(upload.skillId(), upload.versionId());
+      assertEquals(version.sizeBytes(), db.first(
+          "SELECT used_bytes FROM tb_skill_quota JOIN tb_user ON id=owner_id WHERE username='legacy-owner'")
+          .get("usedBytes"));
       assertEquals("CONTEXT_ONLY", version.compatibility().path("mode").asText());
       assertFalse(version.compatibility().path("scriptExecution").asBoolean(true));
       assertEquals(2, version.compatibility().path("warnings").size());
@@ -69,9 +85,6 @@ class SkillLifecycleIT {
               .storage()
               .unpack(skills.export(upload.skillId(), version.id()))
               .get("scripts/check.py"));
-      assertEquals(
-          0,
-          ((Number) db.first("SELECT count(*) AS n FROM tb_skill_execution").get("n")).intValue());
     }
   }
 
@@ -148,7 +161,7 @@ class SkillLifecycleIT {
       var tx = TestServices.transactions(source);
       var repository = new JdbcSkillRepository(source);
       var skills =
-          new SkillService(repository, new FileSkillStorage(data), tx, PageCursor.configured());
+          new SkillService(repository, new ObjectSkillStorage(objects), tx, PageCursor.configured());
       var db = new JdbcAccess(source);
       byte[] body =
           "---\nname: lifecycle\ndescription: 状态与配额\n---\n指导\n".getBytes(StandardCharsets.UTF_8);
@@ -165,7 +178,7 @@ class SkillLifecycleIT {
                   db.first("SELECT reserved_bytes AS n FROM tb_skill_quota WHERE singleton")
                       .get("n"))
               .longValue());
-      assertFalse(Files.exists(data.resolve("skills/packages/" + duplicate.versionId())));
+      assertTrue(objects.bytes.keySet().stream().noneMatch(k -> k.contains(duplicate.versionId())));
       String active = UUID.randomUUID().toString(),
           version = UUID.randomUUID().toString(),
           orphan = UUID.randomUUID().toString();
@@ -174,17 +187,20 @@ class SkillLifecycleIT {
             repository.reserve(active, null, 100 * 1024 * 1024, version);
             return null;
           });
-      Path activeStage = data.resolve("skills/staging/" + active),
-          oldStage = data.resolve("skills/staging/" + orphan);
-      Files.createDirectories(activeStage);
-      Files.createDirectories(oldStage);
-      var old = FileTime.fromMillis(System.currentTimeMillis() - 2 * 86400000L);
-      Files.setLastModifiedTime(activeStage, old);
-      Files.setLastModifiedTime(oldStage, old);
+      String activeKey = "skills/packages/" + version + "/active",
+          orphanKey = "skills/packages/" + orphan + "/orphan";
+      for (String key : List.of(activeKey, orphanKey)) {
+        objects.put(key, body);
+        objects.modified.put(key, java.time.Instant.EPOCH);
+      }
       skills.maintain();
-      assertTrue(Files.exists(activeStage));
-      assertFalse(Files.exists(oldStage));
-      Files.delete(data.resolve("skills/packages/" + upload.versionId() + "/SKILL.md"));
+      assertTrue(objects.bytes.containsKey(activeKey));
+      assertFalse(objects.bytes.containsKey(orphanKey));
+      objects.readFailure = new BusinessException("SERVICE_UNAVAILABLE", "Storage is restarting");
+      assertThrows(BusinessException.class, skills::recover);
+      assertEquals("READY", repository.version(skill.id(), upload.versionId()).status());
+      objects.readFailure = null;
+      objects.delete("skills/packages/" + upload.versionId() + "/" + com.mojie.common.model.JsonSupport.hash(body));
       skills.recover();
       assertEquals("UNAVAILABLE", repository.version(skill.id(), upload.versionId()).status());
       assertFalse(skills.requireSkill(skill.id()).enabled());
@@ -197,7 +213,7 @@ class SkillLifecycleIT {
               .longValue());
       assertNotNull(skills.detail(skill.id()));
       skills.maintain();
-      assertFalse(Files.exists(activeStage));
+      assertFalse(objects.bytes.containsKey(activeKey));
       db.update("UPDATE tb_skill_quota SET used_bytes=1073741824 WHERE singleton");
       assertEquals(
           "SKILL_QUOTA_EXCEEDED",

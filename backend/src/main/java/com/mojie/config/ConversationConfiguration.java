@@ -14,23 +14,26 @@ import com.mojie.infrastructure.skill.*;
 import com.mojie.provider.ProviderRuntime;
 import com.mojie.skill.repository.jdbc.JdbcSkillRepository;
 import com.mojie.skill.service.*;
-import java.nio.file.Path;
+import java.net.URI;
 import java.util.*;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.*;
 
 @Configuration
 @org.springframework.scheduling.annotation.EnableScheduling
 public class ConversationConfiguration {
+  @Bean(destroyMethod = "close")
+  S3Objects skillObjects(@Value("${mojie.s3.endpoint}") URI endpoint,
+      @Value("${mojie.s3.bucket}") String bucket, @Value("${mojie.s3.access-key}") String access,
+      @Value("${mojie.s3.secret-key}") String secret) {
+    return new S3Objects(endpoint, bucket, access, secret);
+  }
+
   @Bean
-  SkillService skillService(DataSource db, TransactionRunner tx, PageCursor cursor) {
-    return new SkillService(
-        new JdbcSkillRepository(db),
-        new FileSkillStorage(
-            Path.of(System.getenv().getOrDefault("MOJIE_DATA_DIR", ".mojie-data"))),
-        tx,
-        cursor);
+  SkillService skillService(DataSource db, TransactionRunner tx, PageCursor cursor, S3Objects objects) {
+    return new SkillService(new JdbcSkillRepository(db), new ObjectSkillStorage(objects), tx, cursor);
   }
 
   public static final class SkillStartup {
@@ -150,6 +153,7 @@ public class ConversationConfiguration {
         event,
         content.access(),
         skills,
+        content.proposals(),
         tx,
         cursor,
         () -> modelConfig.get().modelId(),

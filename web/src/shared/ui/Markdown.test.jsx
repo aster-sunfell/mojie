@@ -66,7 +66,7 @@ test('accepts empty content, plain text and updates without mutating the source'
 })
 
 test('renders both final analysis and proposal rationale within the writing results', () => {
-  const task = { job: { status: 'SUCCEEDED', baseVersion: 3, proposalId: 'q',
+  const task = { job: { status: 'SUCCEEDED', proposals: [{ proposalId: 'q' }],
     analysis: '**结论：** 存在冲突。\n\n- 林舟不会游泳。', steps: [], sources: [] } }
   const review = { proposal: { status: 'PENDING', reason: '### 修改理由\n\n改为**走桥**。' }, items: [] }
   const { container } = render(<ReplyJobResult task={task} review={review} />)

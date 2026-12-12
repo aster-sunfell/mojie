@@ -43,6 +43,12 @@ public final class ConversationController {
     return service.patch(id, p.expectedVersion(), p.title());
   }
 
+  @DeleteMapping("/conversations/{id}")
+  public ResponseEntity<Void> delete(@PathVariable String id, @RequestParam long expectedVersion) {
+    service.delete(id, expectedVersion);
+    return ResponseEntity.noContent().build();
+  }
+
   @GetMapping("/conversations/{id}/messages")
   public Object messages(
       @PathVariable String id,

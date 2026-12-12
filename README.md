@@ -4,47 +4,24 @@
 
 ## 本地开发
 
-以下步骤适用于 Linux，需要 JDK 21、Maven、Node.js 20+ 和 Docker Compose。所有命令均在仓库根目录执行。
-
-### 首次准备
-
-复制本地配置并安装前端依赖。
+Linux 开发环境使用 Docker Compose v2.24+。首次运行先复制配置。已有 Skill 包的环境先按[存储切换说明](docs/design/conversation-skills-operations.md)导入文件，再启动后端。
 
 ```bash
 cp -n deploy/.env.example deploy/.env
-npm --prefix web ci
+sh scripts/start-local-services.sh
 ```
 
-### 启动服务
-
-先启动 PostgreSQL 和 Nginx。数据库就绪后，命令会返回终端。
+「启动基础服务」运行 PostgreSQL、SeaweedFS 和 Nginx。OpenIDEA 和 VS Code 中的「启动后端」「启动前端」各自占用一个运行窗口，点停止或按 Ctrl+C 只停止对应服务。命令行可在两个终端分别执行：
 
 ```bash
-docker compose -f deploy/compose.yaml -p deploy up -d --wait postgres nginx
+docker compose -f deploy/compose.yaml -p deploy up --no-deps --build backend
+docker compose -f deploy/compose.yaml -p deploy up --no-deps --build frontend
 ```
 
-在一个终端启动 Java 后端。脚本会构建应用，启动时自动执行数据库迁移。
+打开 <http://127.0.0.1:8088>。修改 Java 后重新运行「启动后端」。Vite 容器读取宿主机源码并提供热更新。检查状态用 `bash scripts/check-local-services.sh`，追加 `--image` 可查看镜像。结束开发时，先停应用，然后执行：
 
 ```bash
-sh scripts/start-local-backend.sh
+docker compose -f deploy/compose.yaml -p deploy stop nginx postgres seaweedfs
 ```
 
-在另一个终端启动前端。
-
-```bash
-npm --prefix web run dev
-```
-
-浏览器打开 <http://127.0.0.1:8088>。前端支持热更新。修改 Java 代码后，停止后端并重新运行启动脚本。
-
-### 首次登录
-
-后端启动后，先在 PostgreSQL 创建开发账号，再登录工作台编辑作品和章节。要使用写作助手，还需在 `deploy/.env` 中将 `MOJIE_PROVIDER_KEY_FILE` 指向加密主密钥文件，重启后端，再到「设置 → 模型供应商」添加模型。[账号创建与模型配置指南](docs/user-guide/accounts-and-providers.md)
-
-### 停止服务
-
-在前后端终端分别按 `Ctrl+C`，然后停止容器。下次启动可继续使用已有数据。
-
-```bash
-docker compose -f deploy/compose.yaml -p deploy stop nginx postgres
-```
+PostgreSQL 保存账号、作品、对话及 Skill 文件清单，SeaweedFS 保存文件内容。两者各用独立的 Docker 命名卷。后端通过内部 S3 接口访问文件。使用写作助手时，在 `deploy/.env` 指定宿主机密钥文件 `MOJIE_PROVIDER_KEY_FILE`，重新启动后端，再到「设置 → 模型供应商」配置模型。[账号创建与模型配置](docs/user-guide/accounts-and-providers.md)

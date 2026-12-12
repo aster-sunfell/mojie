@@ -11,8 +11,18 @@
   box-sizing: border-box;
 }
 
+::selection {
+  background-color: #c6dfd3;
+  color: var(--color-text);
+}
+
 body {
   margin: 0;
+  caret-color: transparent;
+}
+
+:read-write {
+  caret-color: auto;
 }
 
 button,input,textarea,select {

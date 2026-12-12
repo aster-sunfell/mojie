@@ -51,9 +51,6 @@
 .proposalHistoryItem h3 { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-size: 14px; }
 .proposalHistoryItem h3 small,.proposalHistoryItem > p { font: 12px/1.7 var(--font-sans); color: #768579; }
 .proposalHistoryItem > p { margin: 12px 0 4px; }
-@media (prefers-reduced-motion: reduce) {
-  .reviewToolbar { transition: none; }
-}
 
 @media (max-width: 640px) {
   .editorHeader h1 { font-size: 24px; }

@@ -39,10 +39,10 @@ test('reload and broken event stream recover the completed job', async ({ page, 
   const replyJobs = (await (await request.get(`${api}/conversation-reply-jobs?projectId=${projectId}`)).json()).data.items
   expect(replyJobs).toHaveLength(1)
   expect(replyJobs[0].status).toBe('SUCCEEDED')
-  await expect(page.locator('.messageSources .sources button')).toHaveCount(1)
+  await expect(page.locator('.conversationMessage.assistant summary').filter({ hasText: '查阅来源' })).toHaveCount(0)
 })
 
-test('source view and inline diff preserve customized edits through saving and reload', async ({ page, request }) => {
+test('inline diff preserves customized edits across conversation tabs, saving and reload', async ({ page, request }) => {
   await page.goto(`/projects/${projectId}/chapters/${chapterId}`)
   await expect(page.locator('.editor')).toHaveValue(/林舟游到了对岸/)
   await openChat(page, null)
@@ -54,11 +54,6 @@ test('source view and inline diff preserve customized edits through saving and r
   const customized = '林舟沿山路走到旧桥，安全到达对岸。但人物设定说他不会游泳。'
   await input.fill(customized)
   await (await showAssistant(page)).getByRole('button', { name: /打开对话：/ }).first().click()
-  await page.locator('.messageSources > summary').click()
-  await page.locator('.messageSources .sources button').first().click()
-  await expect(page.locator('.drawer')).toContainText('历史来源')
-  await expect(page.locator('.drawer')).toContainText('林舟游到了对岸')
-  await page.locator('.drawer').getByRole('button', { name: '关闭' }).click()
   await page.getByRole('tab', { name: /^审阅 · .*目标章节/ }).click()
   await expect(input).toHaveValue(customized)
   await page.getByRole('button', { name: '应用全部', exact: true }).click()
@@ -107,10 +102,13 @@ test('ignoring a suggestion persists immediately, survives reload and releases p
 })
 
 test('conversation turns retrieve edit targets independently of the open chapter', async ({ page, request }) => {
+  const proposalFetches = []
+  page.on('request', req => { if (/\/edit-proposals\/[^/?]+$/.test(req.url())) proposalFetches.push(req.url()) })
+  const privateMarker = '原文检查标记XYZ'
   const other = (await (await request.post(`${api}/projects/${projectId}/chapters`,
     { data: { title: '另一章' } })).json()).data
   await request.put(`${api}/chapters/${other.id}/content`,
-    { data: { content: '林舟游到了对岸。但人物设定说他不会游泳。', expectedVersion: 1 } })
+    { data: { content: '林舟游到了对岸。但人物设定说他不会游泳。' + privateMarker, expectedVersion: 1 } })
   await page.goto(`/projects/${projectId}/chapters/${chapterId}`)
   await expect(page.getByRole('combobox', { name: '本轮任务' })).toHaveCount(0)
   await openChat(page, null)
@@ -119,6 +117,32 @@ test('conversation turns retrieve edit targets independently of the open chapter
   await expect(page.getByRole('button', { name: '审阅', exact: true })).toBeVisible()
   let replyJobs = (await (await request.get(`${api}/conversation-reply-jobs?projectId=${projectId}`)).json()).data.items
   const first = (await (await request.get(`${api}/conversation-reply-jobs/${replyJobs[0].id}`)).json()).data
+  const url = `${api}/conversation-reply-jobs/${first.id}`
+  const replay = await (await request.get(url + '/events')).text()
+  const events = replay.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => JSON.parse(line.slice(5)))
+  expect(events.at(-1).type).toBe('reply.finished')
+  for (const [i, event] of events.entries()) {
+    expect(event.seq).toBeGreaterThan(i ? events[i - 1].seq : 0)
+    expect(event.schemaVersion).toBe(3)
+    expect(['reply.updated', 'activity.updated', 'text.delta', 'reply.finished']).toContain(event.type)
+    expect(Object.keys(event.payload).sort()).toEqual(event.type === 'text.delta' ? ['id', 'text'] : [])
+  }
+  const tail = await (await request.get(url + '/events?afterSeq=0', { headers: { 'Last-Event-ID': String(events.at(-2).seq) } })).text()
+  expect(tail.split(/\r?\n/).filter(line => line.startsWith('data:'))).toHaveLength(1)
+  const conversationId = page.url().split('/').at(-1)
+  const historyResponse = await request.get(`${api}/conversations/${conversationId}/messages`)
+  expect(historyResponse.ok()).toBe(true)
+  const history = await historyResponse.text()
+  const resourcesResponse = await request.get(url + '/resources')
+  expect(resourcesResponse.ok()).toBe(true)
+  const resources = await resourcesResponse.text()
+  for (const body of [JSON.stringify(first), JSON.stringify(replyJobs), history, resources, replay]) {
+    expect(body).not.toContain(privateMarker)
+    expect(body).not.toMatch(/"toolExecutionId"|"toolCallId"|"baseVersion"|"modelCallIndex"|"expectedVersion"|"proposedContent"|"budget"|browser-read-/)
+  }
+  expect(proposalFetches).toEqual([])
+  expect(first.activities.find(a => a.kind === 'readChapter')).toMatchObject({ text: '已阅读《另一章》' })
+  expect(first.processDurationMs).toBeGreaterThanOrEqual(0)
   expect(first.contextChapterId).toBeUndefined()
   expect(first.proposals[0].targetChapterId).toBe(other.id)
   expect(first.taskType).toBeUndefined()
@@ -134,10 +158,10 @@ test('conversation turns retrieve edit targets independently of the open chapter
   const second = (await (await request.get(`${api}/conversation-reply-jobs/${replyJobs[0].id}`)).json()).data
   expect(second.contextChapterId).toBeUndefined()
   expect(second.proposals[0].targetChapterId).toBe(chapterId)
-  expect(second.steps.map(step => step.toolName)).toEqual(['search_chapters', 'read_chapter', 'propose_chapter_edit'])
+  expect(second.activities.filter(item => item.kind !== 'commentary').map(item => item.kind)).toEqual(['searchChapters', 'readChapter', 'chapterSuggestion'])
   // Resolve both pending proposals before the fixture deletes this disposable project.
-  expect((await request.post(`${api}/edit-proposals/${first.proposalId}/reject`)).status()).toBe(200)
-  expect((await request.post(`${api}/edit-proposals/${second.proposalId}/reject`)).status()).toBe(200)
+  expect((await request.post(`${api}/edit-proposals/${first.proposals[0].proposalId}/reject`)).status()).toBe(200)
+  expect((await request.post(`${api}/edit-proposals/${second.proposals[0].proposalId}/reject`)).status()).toBe(200)
 })
 
 test('browser cancellation reaches a terminal state without a proposal', async ({ page, request }) => {
@@ -209,13 +233,13 @@ test('SSE rejects the 21st subscription and releases capacity after completion',
     expect((await excess.json()).code).toBe('STREAM_CAPACITY_EXCEEDED')
     expect((await request.get(`${api}/health`)).status()).toBe(200)
     const replay = await Promise.all(streams.map(stream => stream.done))
-    for (const events of replay) expect(events).toContain('event:reply_job.succeeded')
+    for (const events of replay) expect(events).toContain('event:reply.finished')
 
     // Completion and servlet callbacks may both run; repeated replay must not leak permits.
     for (let i = 0; i < 25; i++) {
       const replayed = await request.get(path)
       expect(replayed.status()).toBe(200)
-      expect(await replayed.text()).toContain('event:reply_job.succeeded')
+      expect(await replayed.text()).toContain('event:reply.finished')
     }
   } finally {
     for (const stream of streams) stream.socket.destroy()

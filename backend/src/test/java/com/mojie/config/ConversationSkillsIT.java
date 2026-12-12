@@ -20,10 +20,9 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.util.*;
 import org.junit.jupiter.api.*;
-import org.junit.jupiter.api.io.TempDir;
 
 class ConversationSkillsIT {
-  @TempDir Path data;
+  private final TestObjects objects = new TestObjects();
 
   @Test
   void continuousHistoryIsolationDiscoveryAndExplicitMentions() throws Exception {
@@ -78,7 +77,7 @@ class ConversationSkillsIT {
         var skills =
             new SkillService(
                 new JdbcSkillRepository(source),
-                new FileSkillStorage(data),
+                new ObjectSkillStorage(objects),
                 tx,
                 PageCursor.configured());
         var metadata =
@@ -261,8 +260,7 @@ class ConversationSkillsIT {
                 ? ((DisplayMessage) rows.get(rows.size() - 2))
                     .skillMentions()
                     .get(0)
-                    .path("skillId")
-                    .asText()
+                    .skillId()
                 : "");
         var before = service.get(a.id());
         service.patch(a.id(), before.version(), "人物讨论");
@@ -276,7 +274,8 @@ class ConversationSkillsIT {
             service.send(
                 a.id(),
                 new Send(
-                    "继续", UUID.randomUUID().toString(), 8L, List.of()));
+                    "引用 · 写作助手\n> 使用 $unknown-skill\n> 或 $[character-check]\n\n继续",
+                    UUID.randomUUID().toString(), 8L, List.of()));
         await(agent, continued.replyJobId());
         assertEquals(10, service.get(a.id()).lastSeq());
         var discoverable = skills.replyJobSkills(continued.replyJobId()).getFirst();
@@ -442,7 +441,7 @@ class ConversationSkillsIT {
         var skills =
             new SkillService(
                 new JdbcSkillRepository(source),
-                new FileSkillStorage(data),
+                new ObjectSkillStorage(objects),
                 tx,
                 PageCursor.configured());
         var service =

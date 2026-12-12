@@ -28,7 +28,6 @@ public final class ApiExceptionHandler {
         switch (code) {
           case "UNAUTHENTICATED" -> HttpStatus.UNAUTHORIZED;
           case "LOGIN_BUSY" -> HttpStatus.TOO_MANY_REQUESTS;
-          case "ARTIFACT_EXPIRED" -> HttpStatus.GONE;
           case "RESOURCE_NOT_FOUND" -> HttpStatus.NOT_FOUND;
           case "RESOURCE_BUSY",
               "VERSION_CONFLICT",

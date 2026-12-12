@@ -368,13 +368,11 @@ mojie:
   search: { max-view-chapters: 1000, call-timeout: 5s, default-limit: 10, max-limit: 20, snippet-codepoints: 320, page-data-codepoints: 12000 }
   sse: { max-connections: 20, tail-interval: 500ms, heartbeat: 15s, batch-size: 100 }
   model:
-    provider: anthropic          # 为空时 Agent 入口不可用，内容编辑照常（AC-30）
-    model-id: claude-opus-5
     connect-timeout: 10s
     request-timeout: 60s
     max-tokens: 16000
     effort: high                 # M0/M2 实测后调整
-# 密钥只从环境变量 ANTHROPIC_API_KEY 读取，不写入任何 yml
+# 模型、协议和 API Key 由账号在网页配置，供应商密文保存在 PostgreSQL。
 ```
 
 Profile 划分：`dev`（开放 `/trace`、本机访问）、`test`（Testcontainers）、`e2e`（使用 `ScriptedModelGateway`，从 `scenarios/*.json` 读取场景，供 Playwright 调用）。

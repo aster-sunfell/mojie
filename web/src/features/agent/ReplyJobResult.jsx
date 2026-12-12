@@ -4,20 +4,19 @@ import { proposalStatusName } from '../proposals/Proposal.jsx'
 import { ScrollArea } from '../../shared/ui/ScrollArea.jsx'
 import { Markdown } from '../../shared/ui/Markdown.jsx'
 
-export function ReplyJobResult({ task, review, onSource, compact = false }) {
-  const { job, connection, refresh } = task
+export function ReplyJobResult({ task, review, compact = false }) {
+  const { job, connection } = task
   return <div className="replyJobDetail">
     {!compact && <div className="sectionTitle"><h3>{statusName(job.status)}</h3></div>}
     {!compact && job.instruction && <section className="requestMessage">
       <h3>本次要求</h3><ScrollArea as="p" tabIndex={0} aria-label="本次要求">{job.instruction}</ScrollArea>
     </section>}
-    <p className="muted">{job.targetChapterId ? `基准版本 ${job.baseVersion} · ` : ''}模型 {job.modelCallCount ?? 0}/{job.budget?.maxModelCalls || 8} · 工具 {job.toolCallCount ?? 0}/{job.budget?.maxToolCalls || 12}</p>
     {active(job.status) && <p className="hint">{connection === 'reconnecting'
       ? '事件连接中断，正在重连并查询状态…'
       : task.cancelRequested ? '正在停止…' : '正在处理，页面关闭后任务继续运行。'}</p>}
-    {job.status === 'FAILED' && <p className="error">{job.errorCode}：{job.errorDetail}</p>}
+    {job.status === 'FAILED' && <p className="error">{job.failureMessage}</p>}
     {!compact && job.analysis && <section className="analysis"><h3>最终分析</h3><Markdown content={job.analysis} /></section>}
-    {!compact && job.status === 'SUCCEEDED' && job.proposalId && <section className="proposal">
+    {!compact && job.status === 'SUCCEEDED' && job.proposals?.length > 0 && <section className="proposal">
       <h3>修改建议 {review?.proposal && <span className="badge">{proposalStatusName(review.proposal.status)}</span>}</h3>
       {review?.proposal && <><Markdown className="proposalReason" content={review.proposal.reason} />
         <p className="muted">共 {review.items.length} 处修改 · {review.items.filter(item => item.status === 'PENDING').length} 处待处理</p>
@@ -25,19 +24,5 @@ export function ReplyJobResult({ task, review, onSource, compact = false }) {
       {review?.loading && <p className="muted">正在加载修改建议…</p>}
       {review?.error && <><p className="error" role="alert">{review.error}</p><button className="secondary" onClick={review.retry}>重试加载建议</button></>}
     </section>}
-    <details className="steps">
-      <summary>执行记录 · {job.steps?.length || 0} 步</summary>
-      <div>{job.steps?.map(step => <details key={step.toolExecutionId}>
-        <summary><span>{step.toolName}</span><small>{step.status}{step.errorCode ? ` · ${step.errorCode}` : ''}</small></summary>
-        <p>{step.summary}</p><ScrollArea as="pre" tabIndex={0} aria-label={`${step.toolName} 参数`}>{JSON.stringify(step.args, null, 2)}</ScrollArea>
-        {step.result && <ScrollArea as="pre" tabIndex={0} aria-label={`${step.toolName} 结果`}>{JSON.stringify(step.result, null, 2)}</ScrollArea>}
-      </details>)}</div>
-    </details>
-    <div className="sectionTitle"><h3>查阅来源</h3><small>{job.sources?.length || 0} 条</small></div>
-    <div className="sources">{job.sources?.map(item => <button key={item.id} onClick={() => onSource(item)}>
-      <strong>{item.kind === 'SEARCH_SNIPPET' ? '搜索摘录' : item.kind === 'FULL_SETTING' ? '完整设定' : '完整章节'}</strong>
-      <small>{item.chapterId ? `版本 ${item.chapterVersion}${item.lineNumber ? ` · 第 ${item.lineNumber} 行` : ''}` : '设定'}</small>
-      <small>{item.providedToModel ? '已进入模型请求' : '仅执行，未确认送达模型'}</small>
-    </button>)}</div>
   </div>
 }

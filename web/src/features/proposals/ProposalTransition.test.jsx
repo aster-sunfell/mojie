@@ -16,7 +16,7 @@ function props({ status = 'PENDING', unsaved = false, failed = false, draft, not
       apply: vi.fn(), ignore: vi.fn(), retrySave: vi.fn(), ...overrides } }
 }
 const row = () => document.querySelector('[data-change-id="0"]')
-afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks() })
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks() })
 
 test('a committed save keeps a focused draft editable and exposes the saved version', () => {
   const view = render(<Proposal {...props()} />)
@@ -74,13 +74,16 @@ test('reopened saved proposals collapse and retain both the saved record and cur
   expect(screen.getByRole('textbox', { name: '修改 1 后的正文' }).value).toBe('新文和后续编辑。')
 })
 
-test('reduced motion switches directly to ordinary text and still announces success', () => {
-  vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener() {}, removeEventListener() {} }))
+test('applying a change announces success while the review toolbar closes', () => {
+  vi.useFakeTimers()
   const view = render(<Proposal {...props()} />)
   view.rerender(<Proposal {...props({ status: 'APPLIED', notice: '1 处已应用。' })} />)
   expect(document.querySelector('.diffBefore')).toBeNull()
   expect(document.querySelector('.appliedHighlight')).toBeNull()
   expect(screen.getByRole('status').textContent).toBe('1 处已应用。')
+  expect(document.querySelector('.reviewToolbarClosing')).not.toBeNull()
+  act(() => { vi.advanceTimersByTime(200) })
+  expect(document.querySelector('.reviewToolbar')).toBeNull()
 })
 
 test('deleting the whole chapter leaves an editable empty document and a readable deletion record', () => {

@@ -114,8 +114,11 @@ public final class ReplyJobEventStream implements AutoCloseable {
           return;
         }
         var batch = query.events(replyJobId, cursor, 100);
-        for (ReplyJobEvent event : batch) {
+        for (ReplyJobEvent stored : batch) {
           if (closed.get()) return;
+          cursor = stored.seq();
+          ReplyJobEvent event = ReplyJobEventQueryService.forAuthor(replyJobId, stored);
+          if (event == null) continue;
           emitter.send(
               SseEmitter.event()
                   .id(Long.toString(event.seq()))
@@ -123,18 +126,15 @@ public final class ReplyJobEventStream implements AutoCloseable {
                   .data(
                       Map.of(
                           "schemaVersion",
-                          2,
+                          3,
                           "replyJobId",
                           replyJobId,
                           "seq",
                           event.seq(),
                           "type",
                           event.type(),
-                          "occurredAt",
-                          event.occurredAt(),
                           "payload",
                           event.payload())));
-          cursor = event.seq();
         }
         if (System.nanoTime() - lastHeartbeat >= TimeUnit.SECONDS.toNanos(15)) {
           emitter.send(SseEmitter.event().comment("heartbeat"));

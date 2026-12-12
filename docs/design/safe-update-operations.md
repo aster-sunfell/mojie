@@ -2,9 +2,9 @@
 
 **状态：2026-10-10 已完成生产接入，真实发布验签、完整更新和提交后恢复验证通过；自动更新定时器已启用。** 设计边界见 [安全更新与回退方案](safe-update-and-rollback.md)，实际结果见 [生产验收记录](../verification/safe-update-and-maintenance-2026-10-10.md#生产接入验收)。本文件适用于 Linux、Docker Engine、Compose v2 和 systemd。
 
-## 上下文 Skill 版本的首次升级
+## 对象存储版本的首次升级
 
-新发布清单使用 `deploymentContract: 2`，包含 backend/web 两个 digest。旧服务器先更新经过审阅的 `scripts/` 与 `deploy/compose.prod.yaml`，再运行更新；自动下载镜像不会更新宿主机部署程序。新程序兼容 contract 1 旧记录，按旧 Compose 停止和恢复执行器，新候选只启动前后端与数据服务。不要覆盖私有配置或重建已有状态目录。
+新发布清单使用 `deploymentContract: 4`，包含 backend/web 两个 digest。首次切换需更新宿主机部署程序和生产 Compose，配置对象存储凭据，按[文件导入与新环境登记步骤](conversation-skills-operations.md)完成切换。后续更新使用契约 4 的隔离数据库卷和对象存储卷。
 
 ## 用户在维护期间看到什么
 
@@ -59,7 +59,7 @@ sudo docker compose --env-file /etc/mojie/production.env -f deploy/compose.gatew
 sudo python3 scripts/mojie_deploy.py recover
 ```
 
-登记要求已有后端支持维护状态接口、挂载指定维护目录，并且运行中的前后端镜像（旧环境可含执行器）有本仓库对应的 GHCR digest。初始 Compose 项目应使用默认的独立命名卷，不支持导入共享外部卷或共享外部网络。登记保存实际运行镜像和配置，并让写服务由部署程序负责开机恢复。
+登记要求已有后端支持维护状态接口、挂载指定维护目录，并且运行中的前后端镜像有本仓库对应的 GHCR digest。初始 Compose 项目应使用默认的独立命名卷，不支持导入共享外部卷或共享外部网络。登记保存实际运行镜像和配置，并让写服务由部署程序负责开机恢复。
 
 入口使用 Linux 主机网络访问回环应用端口。SELinux 主机上的维护目录使用共享标签；当前应用不挂载 Docker socket，也不执行 Skill 脚本。
 
@@ -96,7 +96,7 @@ sudo systemctl enable --now mojie-update.timer
 
 ## 部署阶段与失败处理
 
-每次更新都会冻结旧环境，协调备份数据库和文件，在独立项目及数据卷中恢复，启动候选版本执行迁移。文件哈希在恢复后及启动后分别检查，后者允许清理已过期的临时产物；READY Skill 文件及未过期产物仍须完整。检查健康状态及核心用户内容摘要，旧环境额外检查其执行器，再通过稳定入口确认上游及维护页。
+每次更新都会冻结旧环境，协调备份数据库和文件，在独立项目及数据卷中恢复，启动候选版本执行迁移。文件哈希在恢复后及启动后分别检查，两次均核对 READY Skill 的文件清单及哈希。检查健康状态及核心用户内容摘要，再通过稳定入口确认上游及维护页。
 
 提交发布记录之前失败：停止候选环境，启动旧容器和旧数据，验收成功后解除维护。数据库和文件不需要反向迁移。若无法停止候选环境或无法恢复旧环境，保持维护，等待排查。
 

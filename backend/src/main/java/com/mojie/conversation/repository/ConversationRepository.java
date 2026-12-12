@@ -16,6 +16,10 @@ public interface ConversationRepository {
 
   int patch(String id, long version, String title);
 
+  List<String> pendingProposals(String conversation);
+
+  void softDelete(String id);
+
   List<DisplayMessage> messages(String id, long after, int size);
 
   DisplayMessage message(String conversation, String id);

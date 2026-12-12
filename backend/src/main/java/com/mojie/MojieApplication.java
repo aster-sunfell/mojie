@@ -5,11 +5,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 
 @SpringBootApplication
 public class MojieApplication {
-  public static void main(String[] args) throws java.io.IOException {
-    if (args.length == 1 && args[0].equals("--import-legacy-provider")) {
-      com.mojie.provider.LegacyProviderImport.run(System.getenv());
-      return;
-    }
+  public static void main(String[] args) {
     if (args.length == 1 && args[0].equals("--hash-password")) {
       var console = System.console();
       if (console == null)

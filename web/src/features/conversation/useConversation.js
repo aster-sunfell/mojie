@@ -3,8 +3,14 @@ import { api, readableError } from '../../shared/api/client.js'
 import { AccountContext } from '../account/AccountBoundary.jsx'
 import { useReplyJob } from '../agent/useReplyJob.js'
 import { active } from '../agent/status.js'
+import { cp } from '../../shared/utils/text.js'
 
-const emptyDraft = () => ({ input: '', mentions: [], pending: null })
+const emptyDraft = () => ({ input: '', mentions: [], quotes: [], pending: null })
+export function draftContent({ input, quotes }) {
+  const blocks = quotes.map(({ author, text }) => `引用 · ${author}\n> ${text.replaceAll('\n', '\n> ')}`)
+  if (input) blocks.push(input)
+  return blocks.join('\n\n')
+}
 const latestReplyJob = (current, incoming) => current && ((current.lastEventSeq || 0) > (incoming.lastEventSeq || 0)
   || !active(current.status) && active(incoming.status)) ? current : incoming
 
@@ -82,13 +88,13 @@ export function useConversation({ projectId, capabilities, initialId, draftKey, 
       all.push(...page.items); after = page.nextCursor
     } while (after)
     const ids = [...new Set(all.map(m => m.replyJobId).filter(Boolean))]
-    // Refresh failures as well as the active job; immutable completed turns are reused.
-    const snapshots = await Promise.allSettled(ids.filter(key => !replyJobCache.current[key] || active(replyJobCache.current[key].status))
+    // Published proposals can change after the reply has finished.
+    const snapshots = await Promise.allSettled(ids.filter(key => !replyJobCache.current[key] || active(replyJobCache.current[key].status) || replyJobCache.current[key].proposals?.length)
       .map(key => api(`/conversation-reply-jobs/${key}`)))
     if (!mounted.current || scope.current !== currentId || counter.current !== token) return
     const pending = draftRef.current.pending
     if (!submitting.current && pending && all.some(m => m.clientRequestId === pending.clientRequestId))
-      updateDraft({ input: '', mentions: [], pending: null }, false)
+      updateDraft(emptyDraft(), false)
     for (const result of snapshots) if (result.status === 'fulfilled') {
       replyJobCache.current[result.value.id] = latestReplyJob(replyJobCache.current[result.value.id], result.value)
     }
@@ -161,8 +167,9 @@ export function useConversation({ projectId, capabilities, initialId, draftKey, 
   }
   async function send(skillMentions = draft.mentions) {
     const originalDraft = draftRef.current
+    const content = draftContent(originalDraft)
     if (submitting.current || mutating.current || busy || loading || id && !conversation || taskActive || unavailableReason || options.current.projectBusy
-      || !originalDraft.input.trim() || [...originalDraft.input].length > 8000) return
+      || !content.trim() || cp(content) > 8000) return
     submitting.current = true; setBusy(true); setError('')
     let currentId = scope.current
     try {
@@ -177,12 +184,12 @@ export function useConversation({ projectId, capabilities, initialId, draftKey, 
         setConversation(c)
         setLoading(false)
       }
-      const request = originalDraft.pending || { content: originalDraft.input.trim(), clientRequestId: crypto.randomUUID(),
+      const request = originalDraft.pending || { content: draftContent({ ...originalDraft, input: originalDraft.input.trim() }), clientRequestId: crypto.randomUUID(),
         expectedConversationSeq: c.lastSeq,
         skillMentions }
       updateDraft({ pending: request }, false)
       const receipt = await api(`/conversations/${currentId}/messages`, 'POST', request)
-      updateDraft({ input: '', mentions: [], pending: null }, false)
+      updateDraft(emptyDraft(), false)
       // The accepted receipt gives the real message ID. Render both sides of the turn
       // immediately while the persisted messages and job snapshot are being fetched.
       if (receipt.messageId) {

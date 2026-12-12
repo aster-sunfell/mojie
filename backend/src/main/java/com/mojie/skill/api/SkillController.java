@@ -33,6 +33,11 @@ public final class SkillController {
     return service.list(cursor, limit);
   }
 
+  @GetMapping("/skills/references")
+  public Object references() {
+    return Map.of("items", service.references());
+  }
+
   @GetMapping("/skills/{id}")
   public Object get(@PathVariable String id) {
     return service.detail(id);
@@ -141,21 +146,10 @@ public final class SkillController {
         f.relativePath().substring(f.relativePath().lastIndexOf('/') + 1));
   }
 
-  @GetMapping("/artifacts/{id}")
-  public Object artifact(@PathVariable String id) {
-    return service.artifact(id);
-  }
-
-  @GetMapping("/artifacts/{id}/download")
-  public ResponseEntity<byte[]> artifactDownload(@PathVariable String id) {
-    var a = service.artifact(id);
-    return download(service.downloadArtifact(id), a.name());
-  }
-
   @GetMapping("/conversation-reply-jobs/{id}/resources")
   public Object resources(@PathVariable String id) {
     replyJobs.scoped(id);
-    return Map.of("skills", service.replyJobSkills(id), "artifacts", service.replyJobArtifacts(id));
+    return Map.of("skills", service.loadedSkillNames(id));
   }
 
   private static ResponseEntity<byte[]> download(byte[] bytes, String name) {

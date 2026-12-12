@@ -45,7 +45,7 @@ public final class ConversationTitleWorker implements AutoCloseable {
       if (job == null) return;
       try (var ignored = UserScope.user(UUID.fromString(job.userId()), () -> true).bind()) {
         var input = jobs.input(job.id());
-        if (!"TEMPORARY".equals(input.titleSource())) {
+        if (input == null || !"TEMPORARY".equals(input.titleSource())) {
           finish(job, null, null, null);
         } else if (job.attemptCount() > 3) {
           finish(job, null, "TITLE_TIMEOUT", "命名任务超时");

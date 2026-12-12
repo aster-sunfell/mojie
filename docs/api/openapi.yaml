@@ -249,6 +249,7 @@ paths:
   /conversation-reply-jobs:
     get:
       operationId: listReplyJobs
+      description: Items contain id, status, instruction, createdAt, proposalId and failureMessage.
       parameters:
         - { name: projectId, in: query, required: true, schema: { type: string, format: uuid } }
         - { name: chapterId, in: query, schema: { type: string, format: uuid } }
@@ -264,19 +265,19 @@ paths:
     get:
       operationId: getReplyJob
       description: >-
-        Status is QUEUED, RUNNING, RETRY_WAIT, SUCCEEDED, FAILED or CANCELLED.
-        RETRY_WAIT retains the job ID and can be cancelled. Each attempt emits reply_attempt.started.
-        Includes steps, sources and activities. Activities contain only user-facing text
-        from task responses with tool calls, ordered by message sequence; each has a stable
-        id, modelCallIndex and text. Final answers remain in analysis and conversation
-        messages. Provider reasoning and compaction output are excluded. Available without
-        enabling the developer trace endpoint.
-        output is the recoverable public draft for the latest TASK model call (or null),
-        with modelCallIndex, text, lastEventSeq, status and finishReason. The draft and
-        reply job lastEventSeq are read in one consistent snapshot; subscribe after that cursor
-        to receive subsequent increments. Drafts do not imply successful completion.
+        A consistent author snapshot. Subscribe after lastEventSeq for subsequent updates.
+        processDurationMs ends when generation of the final answer begins. Successful
+        replies carry the final answer in analysis. Unfinished replies may retain a draft.
       responses:
-        '200': { $ref: '#/components/responses/Data' }
+        '200':
+          description: Author reply snapshot
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: { $ref: '#/components/schemas/AuthorReply' }
         '404': { $ref: '#/components/responses/Error' }
   /conversation-reply-jobs/{id}/cancel:
     parameters:
@@ -292,11 +293,10 @@ paths:
       operationId: streamReplyJobEvents
       description: >-
         At most 20 active subscriptions per backend instance; excess connections receive STREAM_CAPACITY_EXCEEDED.
-        model.text.delta events carry payload.callIndex and payload.text (new public text only).
-        Each envelope carries schemaVersion 2, replyJobId, seq, type, occurredAt and payload.
-        Deduplicate by replyJobId and seq across reconnects and retries. Each reply_attempt.started
-        identifies its attempt with payload.attemptId. Each model call has a separate draft.
-        Provider reasoning, partial tool arguments and history compaction output are excluded.
+        Each envelope contains schemaVersion 3, replyJobId, seq, type and payload. text.delta
+        carries a public block id and incremental text. reply.updated, activity.updated and
+        reply.finished carry an empty payload and invalidate the snapshot. Resume by seq,
+        which increases monotonically and can have gaps.
       parameters:
         - { name: afterSeq, in: query, schema: { type: integer, format: int64, minimum: 0 } }
         - { name: Last-Event-ID, in: header, schema: { type: string, pattern: '^[0-9]+$' } }
@@ -313,7 +313,9 @@ paths:
       - { $ref: '#/components/parameters/Id' }
     get:
       operationId: getDevelopmentTrace
-      description: Available only when MOJIE_DEV_TRACE=true. Includes the reply job’s persisted modelId and an allowlisted modelConfig (apiPath, maxOutputTokens, contextWindowTokens, contextWindowSource, contextWindowFetchedAt); no API key or opaque reasoning content.
+      parameters:
+        - { name: X-Mojie-Diagnostic-Token, in: header, required: true, schema: { type: string } }
+      description: Requires MOJIE_DEV_TRACE=true, the configured MOJIE_DEV_TRACE_TOKEN and a session authorized for the job. Includes the reply job’s persisted modelId and an allowlisted modelConfig (apiPath, maxOutputTokens, contextWindowTokens, contextWindowSource, contextWindowFetchedAt); no API key or opaque reasoning content.
       responses:
         '200': { $ref: '#/components/responses/Data' }
         '404': { $ref: '#/components/responses/Error' }
@@ -322,7 +324,7 @@ paths:
       - { $ref: '#/components/parameters/Id' }
     get:
       operationId: getProjectProposalSummary
-      description: Returns pendingCount (PENDING and PARTIALLY_APPLIED), conflictedCount and targetCount across all successful reply jobs in the visible project. Counts are proposal documents, not individual edit blocks. Merely viewing suggestions does not change these counts.
+      description: Returns pendingCount (PENDING and PARTIALLY_APPLIED), conflictedCount and targetCount across all successful reply jobs in the visible project. conversationCounts maps each conversation with outstanding proposals to its combined pending and conflicted document count. Merely viewing suggestions does not change these counts.
       responses:
         '200': { $ref: '#/components/responses/Data' }
         '404': { $ref: '#/components/responses/Error' }
@@ -477,6 +479,23 @@ paths:
           application/json:
             schema:
               $ref: '#/components/schemas/ConversationPatch'
+    delete:
+      operationId: deleteConversation
+      description: Delete the conversation and discard its outstanding proposal decisions.
+      parameters:
+      - name: expectedVersion
+        in: query
+        required: true
+        schema:
+          type: integer
+          format: int64
+      responses:
+        '204':
+          description: Deleted
+        '404':
+          $ref: '#/components/responses/Error'
+        '409':
+          $ref: '#/components/responses/Error'
   /conversations/{id}/messages:
     parameters:
     - name: id
@@ -647,6 +666,12 @@ paths:
         '503':
           $ref: '#/components/responses/Error'
       parameters: *id003
+  /skills/references:
+    get:
+      operationId: listSkillReferences
+      description: Enabled, available Skills for chat completion. Each item contains only id, name and description.
+      responses:
+        '200': { $ref: '#/components/responses/Data' }
   /skills/{id}:
     parameters:
     - name: id
@@ -869,56 +894,6 @@ paths:
           $ref: '#/components/responses/Error'
         '503':
           $ref: '#/components/responses/Error'
-  /artifacts/{id}:
-    parameters:
-    - name: id
-      in: path
-      required: true
-      schema:
-        type: string
-        format: uuid
-    get:
-      operationId: getArtifact
-      description: Historical artifacts only; Skills no longer generate new artifacts.
-      responses:
-        '200':
-          $ref: '#/components/responses/Data'
-        '400':
-          $ref: '#/components/responses/Error'
-        '404':
-          $ref: '#/components/responses/Error'
-        '409':
-          $ref: '#/components/responses/Error'
-        '503':
-          $ref: '#/components/responses/Error'
-  /artifacts/{id}/download:
-    parameters:
-    - name: id
-      in: path
-      required: true
-      schema:
-        type: string
-        format: uuid
-    get:
-      operationId: downloadArtifact
-      responses:
-        '200':
-          description: Protected download, attachment and nosniff
-          content:
-            application/octet-stream:
-              schema:
-                type: string
-                format: binary
-        '400':
-          $ref: '#/components/responses/Error'
-        '404':
-          $ref: '#/components/responses/Error'
-        '409':
-          $ref: '#/components/responses/Error'
-        '503':
-          $ref: '#/components/responses/Error'
-        '410':
-          $ref: '#/components/responses/Error'
   /conversation-reply-jobs/{id}/resources:
     parameters:
     - name: id
@@ -928,7 +903,8 @@ paths:
         type: string
         format: uuid
     get:
-      operationId: getReplyJobSkillsAndArtifacts
+      operationId: getReplyJobSkills
+      description: Loaded Skill names as an array of strings.
       responses:
         '200':
           $ref: '#/components/responses/Data'
@@ -1020,6 +996,50 @@ components:
                 minimum: 1
                 description: Required for UPDATE; must be omitted for CREATE.
   schemas:
+    AuthorReply:
+      type: object
+      additionalProperties: false
+      required: [id, status, cancelRequested, lastEventSeq, activities, proposals]
+      properties:
+        id: { type: string, format: uuid }
+        status: { enum: [QUEUED, RUNNING, RETRY_WAIT, SUCCEEDED, FAILED, CANCELLED] }
+        cancelRequested: { type: boolean }
+        lastEventSeq: { type: integer, minimum: 0 }
+        analysis: { type: [string, "null"] }
+        finishedAt: { type: [string, "null"], format: date-time }
+        failureMessage: { type: [string, "null"] }
+        processDurationMs: { type: [integer, "null"], minimum: 0 }
+        output:
+          type: [object, "null"]
+          additionalProperties: false
+          required: [id, text]
+          properties: { id: { type: string }, text: { type: string } }
+        activities:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, kind, text]
+            properties:
+              id: { type: string }
+              kind: { enum: [commentary, readProject, readChapter, readSettings, listChapters, listSettings, searchChapters, searchSettings, chapterSuggestion, settingSuggestion, skill, activity] }
+              status: { enum: [STARTED, SUCCEEDED, FAILED, ABORTED] }
+              text: { type: string }
+              details: { type: array, items: { type: string } }
+        proposals:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              proposalId: { type: string, format: uuid }
+              targetType: { enum: [CHAPTER, SETTING] }
+              targetTitle: { type: [string, "null"] }
+              operation: { enum: [CREATE, UPDATE] }
+              targetChapterId: { type: [string, "null"], format: uuid }
+              targetSettingId: { type: [string, "null"], format: uuid }
+              proposalStatus: { type: string }
+              remainingItemCount: { type: [integer, "null"], minimum: 0 }
     SkillMention:
       type: object
       required:

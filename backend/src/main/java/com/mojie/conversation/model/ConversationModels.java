@@ -15,8 +15,6 @@ public final class ConversationModels {
       long lastSeq,
       long version,
       String activeReplyJobId,
-      String modelId,
-      JsonNode modelConfig,
       String createdAt,
       String updatedAt,
       long pendingProposalCount,
@@ -28,7 +26,7 @@ public final class ConversationModels {
       long seq,
       String role,
       String content,
-      JsonNode skillMentions,
+      List<SkillMention> skillMentions,
       String clientRequestId,
       String replyJobId,
       String status,
@@ -55,6 +53,7 @@ public final class ConversationModels {
 
   public record Summary(String id, long coveredSeq, String summary) {}
 
+  @com.fasterxml.jackson.annotation.JsonIgnoreProperties(ignoreUnknown = true)
   public record SkillMention(String skillId, String name) {
     public SkillMention(String skillId) {
       this(skillId, null);

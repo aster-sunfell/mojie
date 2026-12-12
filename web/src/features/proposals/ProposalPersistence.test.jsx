@@ -24,7 +24,7 @@ function setup({ beforeSave, content = base } = {}) {
   })
   const proposal = { id: 'q', targetChapterId: 'c', status: 'PENDING', baseVersion: 1,
     baseContent: base, proposedContent: base.replace('甲', '新甲').replace('乙', '新乙'), items }
-  const job = { id: 'r', projectId: 'p', targetChapterId: 'c', status: 'SUCCEEDED', proposalId: 'q',
+  const job = { id: 'r', projectId: 'p', targetChapterId: 'c', status: 'SUCCEEDED', proposals: [{ proposalId: 'q', targetChapterId: 'c', proposalStatus: 'PENDING', remainingItemCount: items.length }],
     baseVersion: 1, lastEventSeq: 1, steps: [], sources: [] }
   const conversation = { id: 'd', title: '历史任务', lastSeq: 2, version: 1 }
   const writes = []
@@ -58,9 +58,9 @@ function setup({ beforeSave, content = base } = {}) {
     if (path === '/edit-proposals/q') return reply(structuredClone(proposal))
     if (path === '/conversation-reply-jobs') return reply({ items: [job], nextCursor: null })
     if (path === '/conversation-reply-jobs/r') return reply(job)
-    if (path === '/conversation-reply-jobs/r/resources') return reply({ skills: [], artifacts: [] })
+    if (path === '/conversation-reply-jobs/r/resources') return reply({ skills: [] })
     if (path === '/system/capabilities') return reply({ agentConfigured: false })
-    if (path === '/skills') return reply({ items: [], nextCursor: null })
+    if (path === '/skills/references') return reply({ items: [], nextCursor: null })
     throw new Error(`Unexpected request ${url}`)
   })
   render(<App />)

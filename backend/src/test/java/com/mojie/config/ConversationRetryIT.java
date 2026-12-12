@@ -20,10 +20,9 @@ import java.time.Clock;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.*;
-import org.junit.jupiter.api.io.TempDir;
 
 class ConversationRetryIT {
-  @TempDir Path data;
+  private final TestObjects objects = new TestObjects();
 
   @Test
   void retryReusesInputAndNextTurnOmitsUnpairedDeclarations() throws Exception {
@@ -67,7 +66,7 @@ class ConversationRetryIT {
         var skills =
             new SkillService(
                 new JdbcSkillRepository(source),
-                new FileSkillStorage(data),
+                new ObjectSkillStorage(objects),
                 tx,
                 PageCursor.configured());
         var service =

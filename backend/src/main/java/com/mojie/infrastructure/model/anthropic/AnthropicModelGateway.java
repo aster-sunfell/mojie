@@ -30,12 +30,6 @@ public final class AnthropicModelGateway implements ModelGateway, AutoCloseable 
     private final boolean ownsClient;
     private final StreamTimeouts streamTimeouts;
 
-    public static AnthropicModelGateway fromEnvironment() {
-        String apiKey = System.getenv("ANTHROPIC_API_KEY");
-        if (apiKey == null || apiKey.isBlank()) throw new IllegalStateException("ANTHROPIC_API_KEY is missing");
-        return new AnthropicModelGateway(createClient(apiKey, System.getenv("MOJIE_ANTHROPIC_BASE_URL")), true);
-    }
-
     public static AnthropicModelGateway configured(String apiKey, String baseUrl) {
         return new AnthropicModelGateway(createClient(apiKey, baseUrl), true);
     }

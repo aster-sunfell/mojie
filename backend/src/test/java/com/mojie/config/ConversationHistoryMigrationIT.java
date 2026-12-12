@@ -20,10 +20,9 @@ import java.time.Clock;
 import java.util.*;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.io.TempDir;
 
 class ConversationHistoryMigrationIT {
-  @TempDir Path data;
+  private final TestObjects objects = new TestObjects();
 
   @Test
   void archivedHistoryIsPreservedListedAndCanContinueWithCompatibleModel() throws Exception {
@@ -43,7 +42,7 @@ class ConversationHistoryMigrationIT {
           Clock.systemUTC(), process,
           "test-cursor-key-123456".getBytes(), true);
       try {
-        var skills = new SkillService(new JdbcSkillRepository(source), new FileSkillStorage(data),
+        var skills = new SkillService(new JdbcSkillRepository(source), new ObjectSkillStorage(objects),
             tx, cursor);
         String project = new JdbcAccess(source).first("INSERT INTO tb_project(name) VALUES('迁移测试') RETURNING id").get("id").toString();
         String recent = UUID.randomUUID().toString();
@@ -115,7 +114,7 @@ class ConversationHistoryMigrationIT {
             source, tx, cursor, content, agent, skills,
             new ModelApiConfig(ModelApiConfig.MESSAGES, "http://127.0.0.1", "test", "test-model"),
             gateway, () -> Map.of("contextWindowTokens", 1000000));
-        assertEquals(conversationsBefore, db.query("SELECT to_jsonb(c)-'title_source'-'active_reply_job_id' AS record FROM tb_conversation c ORDER BY id"));
+        assertEquals(conversationsBefore, db.query("SELECT to_jsonb(c)-'title_source'-'active_reply_job_id'-'deleted_at' AS record FROM tb_conversation c ORDER BY id"));
         assertEquals(messagesBefore, db.query("SELECT to_jsonb(m)-'skill_mentions' AS record FROM tb_conversation_message m ORDER BY id"));
         assertEquals(0, ((Number) db.first("SELECT count(*) AS n FROM information_schema.columns"
             + " WHERE table_schema=current_schema() AND table_name='tb_conversation' AND column_name='status'").get("n")).intValue());
@@ -130,7 +129,7 @@ class ConversationHistoryMigrationIT {
           next = (String) page.get("nextCursor");
         } while (next != null);
         assertEquals(List.of(legacy, recent, archived), ids);
-        assertEquals("old-model", service.get(legacy).modelId());
+        assertEquals("old-model", db.first("SELECT model_id FROM tb_conversation WHERE id=?::uuid", legacy).get("modelId"));
         var receipt = service.send(archived, new Send("继续旧讨论", UUID.randomUUID().toString(),
             2L, List.of()));
         long end = System.nanoTime() + 10_000_000_000L;

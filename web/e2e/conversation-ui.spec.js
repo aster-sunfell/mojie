@@ -12,48 +12,67 @@ for (const mobile of [false, true]) {
     const assistant = page.locator('.conversationMessage.assistant')
     await expect(assistant).toBeVisible()
     const job = state.replyJobs[0], conversation = state.conversations[0]
-    job.activities = [{ id: 'reading', modelCallIndex: 1, text: '我先阅读本章，再核对人物设定，重点检查林舟的动机是否一致。' },
-      { id: 'checking', modelCallIndex: 2, text: '已读完本章，接下来查阅人物设定。' }]
-    job.steps = [{ toolExecutionId: 'read-chapter', modelCallIndex: 1, toolName: 'read_chapter', args: { chapterId: 'c' },
-      status: 'SUCCEEDED', result: { success: true, data: { title: '第一章 · 雨夜' } } },
-    { toolExecutionId: 'read-settings', modelCallIndex: 2, toolName: 'read_settings', args: { settingIds: ['character'] }, status: 'STARTED' }]
+    job.activities = [
+      { id: 'reading', kind: 'commentary', text: '我先阅读本章，再核对人物设定，重点检查林舟的动机是否一致。' },
+      { id: 'chapter', kind: 'readChapter', status: 'SUCCEEDED', text: '已阅读《第一章 · 雨夜》' },
+      { id: 'checking', kind: 'commentary', text: '已读完本章，接下来查阅人物设定。' },
+      { id: 'settings', kind: 'readSettings', status: 'STARTED', text: '正在查阅设定' },
+    ]
     job.lastEventSeq = 2
-    await expect(assistant).toContainText(job.activities[0].text)
+    const progressText = assistant.getByText(job.activities[0].text, { exact: true })
+    await expect(progressText).toBeVisible()
     await expect(assistant).toContainText('正在查阅设定')
     await expect(page.locator('.conversationMessage.user')).not.toContainText('查阅设定')
     await expect(page.getByText('执行详情', { exact: true })).toHaveCount(0)
     await page.reload()
-    await expect(assistant).toContainText(job.activities[0].text)
+    await expect(progressText).toBeVisible()
     await expect(assistant).toContainText('正在查阅设定')
     await assistant.evaluate(element => { element.dataset.testIdentity = 'original-assistant' })
     const firstTool = assistant.locator('.conversationToolActivity').first()
-    await firstTool.locator('summary').click()
-    await expect(firstTool).toHaveAttribute('open', '')
-    await page.screenshot({ path: `test-results/conversation-process-${mobile ? 'mobile' : 'desktop'}.png` })
-    job.steps[1].status = 'SUCCEEDED'
+    await expect(firstTool).toHaveText('已阅读《第一章 · 雨夜》')
+    await expect(firstTool.locator('summary')).toHaveCount(0)
+    Object.assign(job.activities[3], { status: 'SUCCEEDED', text: '已查阅 2 条设定', details: ['林舟', '河岸'] })
+    job.processDurationMs = 47000
+    job.finishedAt = '2026-10-12T03:01:20Z'
     job.status = 'SUCCEEDED'; job.analysis = '林舟的动机与设定一致，可以补充一处行动前的犹豫，使转折更自然。'; job.lastEventSeq = 3
     conversation.activeReplyJobId = null
     state.messages[conversation.id][0].status = 'SUCCEEDED'
     state.messages[conversation.id].push({ id: 'answer', role: 'ASSISTANT', content: job.analysis, replyJobId: job.id, status: 'SUCCEEDED', seq: ++conversation.lastSeq })
-    await expect(assistant).toContainText(job.analysis)
+    const answer = assistant.getByText(job.analysis, { exact: true })
+    await expect(answer).toBeVisible()
     await expect(assistant).toHaveCount(1)
     await expect(assistant).toHaveAttribute('data-test-identity', 'original-assistant')
-    await expect(firstTool).toHaveAttribute('open', '')
     await expect(page.getByText(job.analysis, { exact: true })).toHaveCount(1)
-    await expect(assistant).toContainText(job.activities[0].text)
+    await expect(progressText).toBeHidden()
+    await expect(firstTool).toBeHidden()
     await expect(assistant.locator('.assistantProgress')).toHaveCount(0)
-    await firstTool.locator('summary').click()
+    const processToggle = assistant.getByRole('button', { name: '用时 47秒，处理过程' })
+    await expect(processToggle).toHaveText('用时 47秒')
+    await processToggle.click()
+    await expect(progressText).toBeVisible()
+    const settings = assistant.locator('summary').filter({ hasText: '已查阅 2 条设定' })
+    const row = await settings.boundingBox()
+    await settings.click({ position: { x: row.width - 32, y: row.height / 2 } })
+    await expect(assistant.getByText('河岸', { exact: true })).toBeVisible()
+    await processToggle.click()
+    await expect(progressText).toBeHidden()
+    await expect(answer).toBeVisible()
     await page.locator('.conversationMessages').evaluate(element => { element.scrollTop = 0 })
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(mobile ? 390 : 1280)
     await page.screenshot({ path: `test-results/conversation-completed-${mobile ? 'mobile' : 'desktop'}.png` })
+    await processToggle.click()
+    await page.reload()
+    await expect(answer).toBeVisible()
+    await expect(processToggle).toHaveAttribute('aria-expanded', 'false')
+    await expect(progressText).toBeHidden()
   })
 }
 
 test('compact composer references a Skill in its message', async ({ page }) => {
   await mockWorkspace(page, { history: false })
-  await page.route('**/api/v1/skills**', route => route.fulfill({ json: { data: new URL(route.request().url()).pathname.endsWith('/versions')
-    ? { items: [{ id: 'v1' }], nextCursor: null }
-    : { items: [{ skill: { id: 's1', name: '人物检查', enabled: true, currentVersionId: 'v1' } }], nextCursor: null } } }))
+  await page.route('**/api/v1/skills/references', route => route.fulfill({ json: {
+    data: { items: [{ id: 's1', name: '人物检查', description: '核对人物设定' }] },
+  } }))
   await page.goto('/projects/p/chapters/c')
   await openChat(page, null)
   const skill = page.getByRole('button', { name: '引用 Skill', exact: true })
@@ -87,7 +106,7 @@ for (const mobile of [false, true]) {
     if (mobile) await page.setViewportSize({ width: 390, height: 844 })
     const state = await mockWorkspace(page)
     state.chapters[0].title = '第一章 · 雨夜与故人重逢以及许多尚未揭开的旧事'
-    const other = { id: 'other', title: '人物动机与章节细节的讨论'.repeat(5), version: 1, lastSeq: 0, updatedAt: '2026-10-12T03:00:00Z' }
+    const other = { id: 'other', title: '人物动机与章节细节的讨论'.repeat(5), pendingProposalCount: 2, version: 1, lastSeq: 0, updatedAt: '2026-10-12T03:00:00Z' }
     state.conversations.push(other)
     for (let i = 0; i < 34; i++) state.conversations.push({ id: `history-${i}`, title: `之前的讨论 ${i + 1}`, version: 1, lastSeq: 0, updatedAt: '2026-10-11T03:00:00Z' })
     const input = page.getByRole('textbox', { name: '对话消息' })
@@ -102,9 +121,44 @@ for (const mobile of [false, true]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(mobile ? 390 : 1280)
     expect(await dialog.locator('.toolRows').evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true)
     await page.screenshot({ path: `test-results/conversation-history-${mobile ? 'mobile' : 'desktop'}.png` })
-    await dialog.getByRole('button', { name: `重命名：${other.title}`, exact: true }).click()
-    await dialog.getByRole('textbox', { name: '对话标题' }).fill('人物讨论')
-    await dialog.getByRole('button', { name: '保存', exact: true }).click()
+    const otherRow = dialog.getByRole('button', { name: `打开对话：${other.title}` })
+    const title = otherRow.locator('.conversationRowTitle')
+    const beforeHover = await title.boundingBox()
+    expect(await title.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true)
+    await otherRow.hover()
+    expect(await title.boundingBox()).toEqual(beforeHover)
+    const rowBox = await otherRow.locator('..').boundingBox()
+    const iconBox = await otherRow.locator('.conversationIconSlot').boundingBox()
+    await dialog.getByRole('button', { name: `更多操作：${other.title}`, exact: true }).click()
+    await dialog.getByRole('button', { name: '重命名', exact: true }).click()
+    const field = dialog.getByRole('textbox', { name: '对话标题' })
+    const editRow = dialog.getByRole('group', { name: '重命名对话' })
+    await expect(field).toBeFocused()
+    expect(await field.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(other.title)
+    const selectedText = await field.evaluate(el => {
+      const selection = getComputedStyle(el, '::selection')
+      return { background: selection.backgroundColor, color: selection.color }
+    })
+    expect(selectedText).toEqual({ background: 'rgb(198, 223, 211)', color: 'rgb(33, 48, 44)' })
+    await expect(field).toHaveCSS('border-color', 'rgb(36, 91, 80)')
+    await expect(field).toHaveCSS('font-size', '13px')
+    await expect(editRow.locator('.conversationProposalBadge')).toHaveText('2')
+    expect(await editRow.boundingBox()).toEqual(rowBox)
+    expect(await editRow.locator('.conversationIconSlot').boundingBox()).toEqual(iconBox)
+    const textStart = await field.evaluate(el => el.getBoundingClientRect().x + el.clientLeft + parseFloat(getComputedStyle(el).paddingLeft))
+    expect(textStart).toBeCloseTo(beforeHover.x)
+    await field.fill('先取消')
+    await field.press('Escape')
+    await expect(otherRow).toBeFocused()
+    await otherRow.hover()
+    await dialog.getByRole('button', { name: `更多操作：${other.title}`, exact: true }).click()
+    await dialog.getByRole('button', { name: '重命名', exact: true }).click()
+    await field.fill('人物讨论')
+    await field.dispatchEvent('compositionstart')
+    await field.press('Enter')
+    await expect(field).toBeFocused()
+    await field.dispatchEvent('compositionend')
+    await field.press('Enter')
     await expect(dialog.getByRole('button', { name: '打开对话：人物讨论', exact: true })).toBeVisible()
     await expect(input).toHaveValue('当前对话的草稿')
     await expect(dialog.getByRole('tab')).toHaveCount(0)
@@ -116,3 +170,146 @@ for (const mobile of [false, true]) {
     await expect(input).toHaveValue('当前对话的草稿')
   })
 }
+
+for (const touch of [false, true]) {
+  test.describe(`message excerpts on ${touch ? 'touch' : 'desktop'}`, () => {
+    test.use({ hasTouch: touch, viewport: { width: touch ? 390 : 1280, height: 844 } })
+
+    test('adds the selected passage to the current draft and sends the full quote', async ({ page }) => {
+      const first = '遇到深水会避免下水。'
+      const second = '前文也交代过这一点。'.repeat(12)
+      const state = await mockWorkspace(page, { analysis: first + '\n\n' + second })
+      await page.goto('/projects/p/conversations/d')
+      const input = page.getByRole('textbox', { name: '对话消息' })
+      const answer = page.locator('.assistantAnswer')
+      const action = page.getByRole('button', { name: '添加到对话' })
+      const previews = page.getByRole('group', { name: '消息中的引用' })
+      await input.fill('这条设定出自哪一章？')
+      await answer.locator('p').first().click()
+      await expect(action).toHaveCount(0)
+      if (!touch) {
+        const line = await answer.locator('p').first().boundingBox()
+        await page.mouse.move(line.x + 1, line.y + line.height / 2)
+        await page.mouse.down()
+        await page.mouse.move(line.x + 100, line.y + line.height / 2, { steps: 6 })
+        await expect(action).toHaveCount(0)
+        await page.mouse.up()
+        await expect(action).toBeVisible()
+        await expect(action).toHaveCSS('position', 'fixed')
+      }
+
+      // A range crossing messages should remain available for normal browser copying.
+      await page.locator('.userContent').evaluate(start => {
+        const end = document.querySelector('.assistantAnswer p')
+        getSelection().setBaseAndExtent(start.firstChild, 0, end.firstChild, 2)
+      })
+      await expect(action).toHaveCount(0)
+      const selectAnswer = () => answer.evaluate(body => {
+        const lines = body.querySelectorAll('p')
+        getSelection().setBaseAndExtent(lines[0].firstChild, 0, lines[1].firstChild, lines[1].firstChild.length)
+        return getSelection().toString()
+      })
+      const text = await selectAnswer()
+      expect(text).toContain(second)
+      await expect(action).toBeVisible()
+      if (touch) {
+        expect((await action.boundingBox()).y + (await action.boundingBox()).height)
+          .toBeLessThan((await page.locator('.conversationComposer').boundingBox()).y)
+        await action.tap()
+      } else await action.click()
+      await expect(input).toBeFocused()
+      await expect(previews).toContainText(second)
+      await expect(previews.locator('p')).toHaveCSS('-webkit-line-clamp', '2')
+      await expect(input).toHaveValue('这条设定出自哪一章？')
+      expect(state.writes).toHaveLength(0)
+
+      await page.reload()
+      await expect(previews).toContainText(first)
+      await previews.getByRole('button', { name: /移除引用/ }).click()
+      await expect(previews).toHaveCount(0)
+      await expect(input).toHaveValue('这条设定出自哪一章？')
+      await selectAnswer()
+      await action.click()
+      await page.getByRole('button', { name: '发送', exact: true }).click()
+      await expect.poll(() => state.writes.length).toBe(1)
+      expect(state.writes[0].content).toBe('引用 · 写作助手\n> ' + text.replaceAll('\n', '\n> ') + '\n\n这条设定出自哪一章？')
+      await expect(previews).toHaveCount(0)
+    })
+  })
+}
+
+test('each message reveals only its own timestamp on hover and the title follows rename', async ({ page }) => {
+  const state = await mockWorkspace(page)
+  await page.clock.setFixedTime(new Date('2026-10-19T15:00:00Z'))
+  state.conversations[0].updatedAt = '2026-10-19T14:32:00Z'
+  state.conversations.push(
+    { id: 'yesterday', title: '昨日讨论', updatedAt: '2026-10-18T15:00:00Z' },
+    { id: 'older', title: '较早讨论', updatedAt: '2026-09-30T12:00:00Z' },
+  )
+  state.messages.d[0].createdAt = '2026-10-19T10:01:00Z'
+  state.messages.d[1].createdAt = '2026-10-19T10:04:00Z'
+  await page.goto('/projects/p/conversations/d')
+  const panel = page.getByRole('region', { name: '写作助手', exact: true })
+  const heading = panel.getByRole('heading')
+  await expect(heading).toHaveText('雨夜章节讨论')
+  const user = panel.getByRole('article', { name: '你的消息' })
+  const assistant = panel.getByRole('article', { name: '助手回复' })
+  for (const message of [user, assistant]) await expect(message.locator('time')).toHaveCSS('opacity', '0')
+  const before = await assistant.boundingBox()
+  await user.hover()
+  await expect(user.locator('time')).toHaveCSS('opacity', '1')
+  await expect(assistant.locator('time')).toHaveCSS('opacity', '0')
+  await assistant.hover()
+  await expect(user.locator('time')).toHaveCSS('opacity', '0')
+  await expect(assistant.locator('time')).toHaveCSS('opacity', '1')
+  expect(await assistant.boundingBox()).toEqual(before)
+  const history = await showAssistant(page)
+  const time = history.locator('time').first()
+  const localTime = await page.evaluate(() => new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date('2026-10-19T14:32:00Z')))
+  await expect(history.locator('time')).toHaveText([localTime, '昨天', '09/30'])
+  const row = history.getByRole('button', { name: '打开对话：雨夜章节讨论' })
+  const more = history.getByRole('button', { name: '更多操作：雨夜章节讨论' })
+  await heading.hover()
+  await expect(time).toBeVisible()
+  await expect(more).toHaveCSS('opacity', '0')
+  await history.getByRole('searchbox').press('Tab')
+  await expect(row).toBeFocused()
+  await expect(time).toBeHidden()
+  await expect(more).toHaveCSS('opacity', '1')
+  await row.hover()
+  await expect(more).toHaveCSS('opacity', '1')
+  await more.click()
+  await heading.hover()
+  await expect(more).toHaveCSS('opacity', '1')
+  await expect(time).toBeHidden()
+  await history.getByRole('button', { name: '重命名', exact: true }).click()
+  await history.getByRole('textbox', { name: '对话标题' }).fill('新的讨论')
+  await history.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(heading).toHaveText('新的讨论')
+  await expect(page.getByRole('tab', { name: '新的讨论' })).toBeVisible()
+})
+
+test.describe('touch message timestamps', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } })
+
+  test('tapping a message reveals its time and row actions are visible on touch', async ({ page }) => {
+    const state = await mockWorkspace(page)
+    state.conversations[0].updatedAt = '2026-10-19T10:01:00Z'
+    state.messages.d.forEach(message => { message.createdAt = '2026-10-19T10:01:00Z' })
+    await page.goto('/projects/p/conversations/d')
+    const user = page.getByRole('article', { name: '你的消息' })
+    const assistant = page.getByRole('article', { name: '助手回复' })
+    await expect(user.locator('time')).toHaveCSS('opacity', '0')
+    await user.tap()
+    await expect(user.locator('time')).toHaveCSS('opacity', '1')
+    await assistant.tap()
+    await expect(user.locator('time')).toHaveCSS('opacity', '0')
+    await expect(assistant.locator('time')).toHaveCSS('opacity', '1')
+    const history = await showAssistant(page)
+    await expect(history.locator('time')).toBeHidden()
+    const more = history.getByRole('button', { name: /更多操作/ })
+    await expect(more).toHaveCSS('opacity', '1')
+    await more.tap()
+    await expect(history.getByRole('button', { name: '删除对话' })).toBeVisible()
+  })
+})

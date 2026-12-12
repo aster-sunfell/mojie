@@ -2,51 +2,100 @@
 .conversationPanel[hidden]{display:none}
 .assistantInner{width:calc(100% - 40px);max-width:760px;margin-inline:auto;min-width:0}
 .assistantHeader{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-shrink:0;padding:0 0 14px;border-bottom:1px solid var(--color-border)}
-.assistantHeading{display:flex;flex-direction:column;align-items:flex-start;gap:4px;flex:1;min-width:0;color:#526f63}
-.assistantTitle,.assistantActions{display:flex;align-items:center;gap:8px;min-width:0}
-.assistantTitle{width:100%}
-.assistantTitle>svg,.assistantHeading h2{flex-shrink:0}
-.assistantHeading h2{font-family:var(--font-sans);font-size:14px;margin:0;white-space:nowrap}
-.assistantActions{gap:2px;flex-shrink:0}
 .assistantIconButton{display:inline-flex;align-items:center;justify-content:center;position:relative;width:32px;height:32px;flex-shrink:0;padding:0;border-radius:8px;background:transparent;color:#526f63}
 .assistantIconButton:hover:not(:disabled){background:#edf2ee}
-.conversationName{font-size:12px;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.assistantHeader .conversationName{font:600 17px/1.45 var(--font-sans);color:var(--color-text);margin:0;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .assistantStatus{font-size:12px;color:#718379;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .conversationMessages{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:20px 0 12px}
 .messageList{display:flex;flex-direction:column;gap:18px}
 .conversationMessage{min-width:0;overflow-wrap:anywhere;font-size:16px;line-height:1.8}
 .conversationMessage .conversationMarkdown{font-size:16px;line-height:1.8}
-.conversationMessage.user{align-self:flex-end;max-width:90%;padding:10px 14px;background:#edf2ee;border-radius:12px}
+.conversationMessage.user{align-self:flex-end;max-width:90%}
+.userBubble{padding:10px 14px;background:#edf2ee;border-radius:12px}
 .conversationMessage.assistant{padding:0 2px}
+.messageTime { display: block; margin-top: 3px; color: #63756c; font: 12px/16px var(--font-sans); opacity: 0; }
+.conversationMessage.user .messageTime { text-align: right; }
+@media (hover: hover) { .conversationMessage:hover > .messageTime { opacity: 1; } }
+.conversationMessage:focus-visible > .messageTime, .conversationMessage:has(:focus-visible) > .messageTime { opacity: 1; }
+@media (hover: none) { .conversationMessage:focus > .messageTime { opacity: 1; } }
 .messageMeta{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:#718379;margin-bottom:5px}
 .userContent{white-space:pre-wrap;margin:0}
-.messageSources{font-size:12px;margin-top:8px;color:#526f63}
-.messageSources>summary{padding:5px 0;cursor:pointer}
-.messageSources .sources{padding:8px 0}
-.conversationActivity{display:flex;flex-direction:column;gap:6px;min-width:0}
-.conversationActivity:empty{display:none}
+.conversationProcessPanel{display:grid;grid-template-rows:1fr;transition:grid-template-rows 220ms ease,opacity 180ms ease,visibility 0s}
+.conversationProcessPanel[inert]{grid-template-rows:0fr;opacity:0;visibility:hidden;transition-delay:0s,0s,220ms}
+.conversationActivity{display:flex;flex-direction:column;gap:6px;min-width:0;min-height:0;overflow:hidden}
+.conversationProcessToggle{display:inline-flex;align-items:center;gap:4px;margin-inline-start:-6px;padding:4px 6px;border-radius:6px;background:transparent;color:#737373;font-size:14px;font-weight:400;line-height:1.5;transition:box-shadow 140ms ease,color 140ms ease}
+.conversationProcessToggle:focus-visible{color:#525252}
+@media(hover:hover){.conversationProcessToggle:hover{color:#525252;box-shadow:0 2px 5px -2px rgb(0 0 0 / 16%)}}
+.conversationProcessToggle svg{transition:transform 220ms ease}
+.conversationProcessToggle[aria-expanded="false"] svg{transform:rotate(-90deg)}
+@media(pointer:coarse){.conversationProcessToggle{min-height:44px}}
 .assistantCommentary{margin:2px 0 6px}
 .assistantDraftLabel{display:block;color:#718379;font-size:12px;margin-bottom:5px}
-.conversationActivity:not(:empty)+.assistantAnswer{margin-top:16px}
-.conversationToolActivity{font-size:12px;color:#718379;min-width:0}
-.conversationToolActivity>summary{display:flex;align-items:flex-start;gap:7px;cursor:pointer;padding:3px 0;list-style:none;line-height:1.6}
+.conversationProcessToggle+.conversationProcessPanel+.assistantAnswer{margin-top:12px}
+.conversationToolActivity{font-size:13px;color:#627369;min-width:0}
+.activityRow{display:flex;align-items:center;gap:8px;padding:6px 8px;min-height:32px;border-radius:6px;list-style:none;line-height:1.5;transition:background-color 140ms,box-shadow 140ms}
+.conversationToolActivity>summary{cursor:pointer}
 .conversationToolActivity>summary::-webkit-details-marker{display:none}
-.conversationToolActivity>summary:hover{color:#526f63}
-.conversationToolActivity>summary>span:nth-child(2){min-width:0;overflow-wrap:anywhere}
-.activityToggle{display:inline-flex;align-items:center;height:19px;flex-shrink:0;opacity:.6}
-.conversationToolActivity[open] .activityToggle{transform:rotate(180deg)}
-.activitySymbol{display:inline-flex;align-items:center;justify-content:center;width:16px;height:19px;flex-shrink:0}
-.conversationToolActivity.running .activitySymbol svg{animation:assistant-spin 1s linear infinite}
-.conversationToolActivity.interrupted{color:#946b52}
-.activityToolDetail{margin:4px 0 8px 23px;padding:8px 10px;border-left:2px solid #d7dfd8;background:#f3f6f1;border-radius:4px;min-width:0}
-.activityToolDetail p{margin:0 0 6px}
-.activityToolDetail pre{max-height:220px;font-size:11px;line-height:1.6}
-.messageResourceError{font-size:12px}
-.messageAttachments{display:flex;flex-direction:column;gap:6px;margin-top:10px;font-size:13px}
+@media(hover:hover){.conversationToolActivity>summary:hover{background:#eef2ed;box-shadow:inset 0 0 0 1px #526f6319}}
+.conversationToolActivity summary:focus-visible,.activityToolDetail:focus-visible{outline:2px solid var(--color-primary);outline-offset:-2px}
+.activityRow>svg,.activityToggle{flex:none}
+.activityRow>span:first-of-type{min-width:0;overflow-wrap:anywhere}
+.activityToggle{display:inline-flex;margin-inline-start:auto;opacity:.75;transition:transform 180ms ease}
+.conversationToolActivity[open]>summary .activityToggle{transform:rotate(180deg)}
+.conversationToolActivity.interrupted>.activityRow{color:#946b52}
+@supports(interpolate-size:allow-keywords){
+  .conversationToolActivity::details-content{interpolate-size:allow-keywords;block-size:0;overflow:clip;transition:block-size 180ms ease,content-visibility 180ms allow-discrete}
+  .conversationToolActivity[open]::details-content{block-size:auto}
+}
+@media(pointer:coarse){.conversationToolActivity>summary{min-height:44px}}
+.activityToolDetail{margin:2px 0 6px 8px;padding:10px 12px;max-height:min(320px,48dvh);border-radius:6px;background:#f3f5f2;color:#43564b;line-height:1.6;list-style:none;overflow-y:auto;overflow-wrap:anywhere}
 .assistantEmptyMessage{color:#718379;font-size:14px;margin:4px 0 12px}
 .assistantProgress{display:flex;align-items:center;gap:8px;color:#718379;font-size:13px;padding:8px 0}
 .assistantProgress svg{animation:assistant-spin 1s linear infinite}
-.conversationComposer{flex-shrink:0;margin-top:4px}
+.conversationComposer{position:relative;flex-shrink:0;margin-top:4px}
+.conversationQuoteAction {
+  position: fixed;
+  z-index: 2;
+  top: var(--quote-top);
+  left: var(--quote-left);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 11px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-control);
+  background: var(--color-surface);
+  color: var(--color-primary);
+  box-shadow: 0 3px 12px #21302c20;
+  font: 500 13px/18px var(--font-sans);
+  white-space: nowrap;
+}
+.conversationQuoteAction:hover { background: var(--color-hover-surface); }
+.conversationQuotes { display: grid; gap: 5px; max-height: min(160px, 20dvh); overflow: auto; margin-bottom: 8px; }
+.conversationQuotes blockquote {
+  margin: 0;
+  padding: 3px 6px 6px 10px;
+  border-left: 3px solid #89a49b;
+  border-radius: 0 6px 6px 0;
+  background: #f1f5f1;
+}
+.conversationQuotes blockquote > div { display: flex; align-items: center; justify-content: space-between; color: var(--color-primary); font-size: 12px; }
+.conversationQuotes .assistantIconButton { width: 26px; height: 26px; }
+.conversationQuotes p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  margin: 0;
+  color: #526f63;
+  font-size: 13px;
+  line-height: 1.5;
+}
+@media (max-width: 640px), (pointer: coarse) {
+  .conversationQuoteAction { position: absolute; inset: auto var(--space-4) calc(100% + 8px) auto; min-height: 44px; }
+}
 .assistantInputBox{border:1px solid #d7dfd8;border-radius:12px;background:var(--color-surface);padding:10px 12px 8px;transition:border-color 150ms ease,box-shadow 150ms ease}
 .assistantInputBox:focus-within{border-color:#75a08b;box-shadow:0 0 0 3px #3c806e14}
 .assistantInputBox textarea{display:block;width:100%;min-height:24px;max-height:120px;border:0;border-radius:0;box-shadow:none;background:transparent;padding:0 2px 6px;resize:none;overflow-y:auto;font:16px/24px var(--font-sans)}
@@ -76,8 +125,7 @@
 @media(max-width:640px){
   .assistantInner{width:calc(100% - 32px)}
   .assistantHeader{gap:4px}
-  .assistantHeading{gap:5px}
-  .assistantHeading h2{font-size:13px}
+  .assistantHeader .conversationName{font-size:16px}
   .assistantStatus{max-width:80px}
   .assistantContext{gap:6px}
 
@@ -92,7 +140,6 @@
   .conversationPanel{padding-bottom:6px}
 }
 @media(pointer:coarse){.assistantIconButton,.assistantSend{width:36px;height:36px}.assistantReferenceRemove{width:30px;height:30px}}
-@media(prefers-reduced-motion:reduce){.assistantProgress svg,.assistantSend svg{animation:none!important}.assistantInputBox{transition:none}}
 .skillReferenceList{display:flex;flex-direction:column;gap:6px;max-height:40dvh;overflow:auto}
 .skillReferenceOption{display:flex;flex-direction:column;gap:6px;text-align:left;background:#f1f4ef;color:var(--color-text);font-weight:400;padding:12px;overflow-wrap:anywhere}.skillReferenceOption strong{font-size:13px}.skillReferenceOption span{font-size:12px;color:#718379}
 .skillSuggestions{border:1px solid var(--color-border);border-radius:8px;background:var(--color-surface);max-height:180px;overflow:auto;margin-bottom:8px}.skillSuggestions button{display:flex;flex-direction:column;gap:4px;width:100%;padding:8px 10px;text-align:left;background:transparent;color:var(--color-text);font-size:12px}.skillSuggestions button[aria-selected=true]{background:#edf2ee}.skillSuggestions button span{font-weight:400;color:#718379}.skillSuggestions p{padding:8px 10px;font-size:12px;margin:0;color:#718379}

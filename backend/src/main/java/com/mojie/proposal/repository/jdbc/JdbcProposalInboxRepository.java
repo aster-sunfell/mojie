@@ -18,12 +18,21 @@ public final class JdbcProposalInboxRepository implements ProposalInboxRepositor
     return db.firstRecord(
         Counts.class,
         """
-        SELECT count(*) FILTER (WHERE p.status IN ('PENDING','PARTIALLY_APPLIED')) AS pending_count,
-               count(*) FILTER (WHERE p.status='CONFLICTED') AS conflicted_count,
-               count(DISTINCT (p.target_type,COALESCE(p.target_chapter_id,p.target_setting_id,p.id))) AS target_count
-          FROM tb_edit_proposal p JOIN tb_conversation_reply_job r ON r.id=p.reply_job_id
-         WHERE p.project_id=?::uuid AND r.status='SUCCEEDED'
-           AND p.status IN ('PENDING','PARTIALLY_APPLIED','CONFLICTED')
+        WITH actionable AS (
+          SELECT r.conversation_id, p.status, p.target_type,
+                 COALESCE(p.target_chapter_id,p.target_setting_id,p.id) AS target_id
+            FROM tb_edit_proposal p JOIN tb_conversation_reply_job r ON r.id=p.reply_job_id
+           WHERE p.project_id=?::uuid AND r.status='SUCCEEDED'
+             AND p.status IN ('PENDING','PARTIALLY_APPLIED','CONFLICTED')
+        ), per_conversation AS (
+          SELECT conversation_id, count(*) AS total FROM actionable GROUP BY conversation_id
+        )
+        SELECT count(*) FILTER (WHERE status IN ('PENDING','PARTIALLY_APPLIED')) AS pending_count,
+               count(*) FILTER (WHERE status='CONFLICTED') AS conflicted_count,
+               count(DISTINCT (target_type,target_id)) AS target_count,
+               (SELECT COALESCE(jsonb_object_agg(conversation_id,total),'{}'::jsonb)
+                  FROM per_conversation) AS conversation_counts
+          FROM actionable
         """,
         projectId);
   }

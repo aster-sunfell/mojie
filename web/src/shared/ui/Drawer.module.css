@@ -70,6 +70,3 @@
   .drawer[open] { transform: translateX(-100%); }
   .drawer[open]::backdrop { opacity: 0; }
 }
-@media (prefers-reduced-motion: reduce) {
-  .drawer, .drawer::backdrop { transition: none; }
-}

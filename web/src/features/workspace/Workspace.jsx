@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, readableError } from '../../shared/api/client.js'
 import { Icon } from '../../shared/ui/Icon.jsx'
+import { Tooltip } from '../../shared/ui/Tooltip.jsx'
 import { BackLink } from '../../shared/ui/BackLink.jsx'
 import { Drawer } from '../../shared/ui/Drawer.jsx'
 import { useMediaQuery } from '../../shared/useMediaQuery.js'
@@ -12,13 +13,12 @@ import { useConversationCapabilities, useConversationStorageKey } from '../conve
 import { active } from '../agent/status.js'
 import { Settings } from '../settings/Settings.jsx'
 import { SettingList } from '../settings/SettingList.jsx'
-import { ProposalInbox } from '../proposals/ProposalInbox.jsx'
-import { useProposalInbox } from '../proposals/useProposalInbox.js'
 import { NewChapterProposal } from '../proposals/NewChapterProposal.jsx'
+import { ProposalCountIcon } from '../proposals/ProposalCountIcon.jsx'
 import './tabs.css'
 
-const icons = { chapterReviews: 'columns', chapters: 'book', conversations: 'message', drafts: 'message', inbox: 'edit', settings: 'book', settingReviews: 'edit', newSettings: 'book' }
-const names = { chapterReviews: '修改审阅', chapters: '章节', conversations: '对话', drafts: '新对话', inbox: '待处理建议', settings: '作品设定', settingReviews: '审阅设定', newSettings: '新增设定' }
+const icons = { chapterReviews: 'columns', chapters: 'book', conversations: 'message', drafts: 'message', settings: 'book', settingReviews: 'edit', newSettings: 'book' }
+const names = { chapterReviews: '修改审阅', chapters: '章节', conversations: '历史对话', drafts: '新对话', settings: '作品设定', settingReviews: '审阅设定', newSettings: '新增设定' }
 const isChapterView = tab => tab.type === 'chapters' || tab.type === 'chapterReviews'
 
 function tabFor(type, id = '', title = names[type]) {
@@ -27,7 +27,6 @@ function tabFor(type, id = '', title = names[type]) {
 }
 function routeTab(path, restored) {
   const url = new URL(path, window.location.origin)
-  if (url.searchParams.get('proposals') === 'pending') return tabFor('inbox')
   if (url.searchParams.has('draft')) return tabFor('drafts')
   if (url.searchParams.has('empty')) return null
   const [, , , type, id] = url.pathname.split('/')
@@ -40,7 +39,7 @@ function routeTab(path, restored) {
 export function Workspace({ projectId, path, navigate, leaveGuard, applicationSettingsOpen, skillRevision }) {
   const base = '/projects/' + projectId
   const storageKey = useConversationStorageKey(projectId)
-  const [restored] = useState(() => localStorage.getItem(storageKey))
+  const [restored, setRestored] = useState(() => localStorage.getItem(storageKey))
   const route = routeTab(path, restored)
   const activeKey = route?.key
   const [tabs, setTabs] = useState(() => route ? [route] : [])
@@ -66,12 +65,25 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
   }, [tool, renderedTool])
 
   const [replyJobBusy, setReplyJobBusy] = useState(false), [activityRevision, setActivityRevision] = useState(0)
+  const [proposalSummary, setProposalSummary] = useState(null)
+  useEffect(() => {
+    let disposed = false, timer
+    async function refresh() {
+      try {
+        const summary = await api(base + '/edit-proposals/summary')
+        if (!disposed) setProposalSummary(summary)
+      } catch { /* Keep the last confirmed counts until the next refresh. */ }
+      if (!disposed) timer = setTimeout(refresh, 5000)
+    }
+    refresh()
+    return () => { disposed = true; clearTimeout(timer) }
+  }, [base, activityRevision])
+  const projectCount = (proposalSummary?.pendingCount ?? 0) + (proposalSummary?.conflictedCount ?? 0)
   const [settingsRevision, setSettingsRevision] = useState(0), [proposalStatuses, setProposalStatuses] = useState({})
   const [reviewInfo, setReviewInfo] = useState({})
   const onReviewInfo = useCallback((id, total, remaining) => {
     setReviewInfo(old => old[id]?.total === total && old[id]?.remaining === remaining ? old : { ...old, [id]: { total, remaining } })
   }, [])
-  const [request, setRequest] = useState(null)
   const [newChapterProposal, setNewChapterProposal] = useState(null)
   const [chapterRecords, setChapterRecords] = useState({})
   const [dirtyPages, setDirtyPages] = useState({})
@@ -80,11 +92,9 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
   const mobile = useMediaQuery('(max-width: 640px)')
   const overlay = useMediaQuery('(max-width: 960px)')
   useEffect(() => { if (overlay) setTool(null) }, [overlay])
-  const inbox = useProposalInbox(projectId)
   function tabUrl(tab) {
     if (!tab) return base + '?empty=1'
     if (tab.type === 'chapterReviews') return base + '/chapters/' + encodeURIComponent(tab.chapterId) + '?review=' + encodeURIComponent(tab.id)
-    if (tab.type === 'inbox') return base + '?proposals=pending'
     if (tab.type === 'drafts' && !tab.id) return base + '?draft=1'
     return base + '/' + tab.type + '/' + encodeURIComponent(tab.id)
   }
@@ -133,11 +143,11 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
     return () => { clearInterval(timer); busyRequest.current++ }
   }, [refreshBusy])
   const onActivity = useCallback(() => {
-    refreshBusy(); inbox.refresh(); setActivityRevision(n => n + 1)
-  }, [refreshBusy, inbox.refresh])
+    refreshBusy(); setActivityRevision(n => n + 1)
+  }, [refreshBusy])
   const onProposalChange = useCallback((id, status) => {
-    setProposalStatuses(old => ({ ...old, [id]: status })); inbox.refresh()
-  }, [inbox.refresh])
+    setProposalStatuses(old => ({ ...old, [id]: status })); setActivityRevision(n => n + 1)
+  }, [])
   const hasDirty = tabs.some(t => t.dirty) || Object.values(dirtyPages).some(Boolean)
   const hasBusy = tabs.some(t => t.busy)
   useEffect(() => {
@@ -221,13 +231,30 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
   function openConversation(item) {
     activate(tabFor('conversations', item.id, item.title))
   }
+  function deleteConversation(id, neighbor) {
+    setActivityRevision(n => n + 1)
+    const key = tabFor('conversations', id).key
+    const next = neighbor ? tabFor('conversations', neighbor.id, neighbor.title) : tabFor('drafts')
+    const wasCurrent = currentKey.current === key
+    setTabs(list => {
+      const others = list.filter(tab => tab.key !== key)
+      return wasCurrent && !others.some(tab => tab.key === next.key) ? [...others, next] : others
+    })
+    if (localStorage.getItem(storageKey) === id) localStorage.removeItem(storageKey)
+    setRestored(previous => previous === id ? null : previous)
+    try {
+      const drafts = JSON.parse(sessionStorage.getItem(storageKey + ':drafts') || '{}')
+      delete drafts[id]
+      sessionStorage.setItem(storageKey + ':drafts', JSON.stringify(drafts))
+    } catch { /* Session storage may be unavailable. */ }
+    if (wasCurrent) navigate(tabUrl(next), { replace: true })
+  }
   function toggleTool(name) {
     setShowChapters(false)
     setTool(current => current === name ? null : name)
   }
   const directory = <ChapterSidebar projectId={projectId} project={project} chapters={chapters} selectedChapterId={chapterId}
     busy={replyJobBusy} cursor={cursor} onLeave={leave} onAddChapter={addChapter} onLoadMore={() => loadChapters(cursor).catch(e => setError(readableError(e)))} />
-  const count = inbox.counts ? inbox.counts.pendingCount + inbox.counts.conflictedCount : null
   function titleOf(tab) {
     if (tab.type === 'settingReviews') return '审阅 · ' + tab.title
     if (!isChapterView(tab)) return tab.title
@@ -246,17 +273,29 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
       <div className="workTabBar">
         {mobile && <><BackLink href="/" onNavigate={leave} aria-label="返回作品列表" title="返回作品列表">作品列表</BackLink><button className="railButton" aria-label="章节目录" aria-expanded={showChapters} aria-controls="chapter-drawer" onClick={() => { setTool(null); setShowChapters(true) }}><Icon name="menu" /></button></>}
         <div className="workTabs" role="tablist" aria-label="已打开的内容">
-          {tabs.map(t => <div className="workTab" key={t.mountKey} data-current={t.key === activeKey}>
-            <button role="tab" tabIndex={t.key === activeKey ? 0 : -1} aria-selected={t.key === activeKey} id={'tab-' + t.mountKey} aria-controls={'panel-' + t.mountKey}
-              title={titleOf(t)} onClick={() => activate(t)} onKeyDown={event => {
-                if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
-                event.preventDefault()
-                const index = tabs.indexOf(t)
-                const next = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs.at(-1) : tabs[(index + (event.key === 'ArrowLeft' ? -1 : 1) + tabs.length) % tabs.length]
-                activate(next); document.getElementById('tab-' + next.mountKey)?.focus()
-              }}><Icon name={icons[t.type]} size={15} /><span>{titleOf(t)}</span>{(t.dirty || dirtyPages[t.key]) && <i aria-label="未保存">•</i>}</button>
-            <button className="tabClose" disabled={t.busy} aria-label={'关闭：' + titleOf(t)} onClick={() => closeTab(t)}><Icon name="close" size={12} /></button>
-          </div>)}
+          {tabs.map(t => {
+            const current = t.key === activeKey
+            const title = titleOf(t)
+            const count = t.type === 'conversations' && (!current || tool !== 'assistant')
+              ? proposalSummary?.conversationCounts?.[t.id] ?? 0 : 0
+            const description = count ? `此对话有 ${count} 份待处理建议` : undefined
+            return <div className="workTab" key={t.mountKey} data-current={current}>
+              <Tooltip className="workTabHint" label={description ? title + ' · ' + description : title}>
+                <button role="tab" tabIndex={current ? 0 : -1} aria-selected={current} id={'tab-' + t.mountKey} aria-controls={'panel-' + t.mountKey}
+                  aria-description={description} onClick={() => activate(t)} onKeyDown={event => {
+                    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+                    event.preventDefault()
+                    const index = tabs.indexOf(t)
+                    const next = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs.at(-1) : tabs[(index + (event.key === 'ArrowLeft' ? -1 : 1) + tabs.length) % tabs.length]
+                    activate(next); document.getElementById('tab-' + next.mountKey)?.focus()
+                  }}>
+                  {t.type === 'conversations' ? <ProposalCountIcon size={15} count={count} /> : <Icon name={icons[t.type]} size={15} />}
+                  <span className="workTabTitle">{title}</span>{(t.dirty || dirtyPages[t.key]) && <i aria-label="未保存">•</i>}
+                </button>
+              </Tooltip>
+              <button className="tabClose" disabled={t.busy} aria-label={'关闭：' + title} onClick={() => closeTab(t)}><Icon name="close" size={12} /></button>
+            </div>
+          })}
         </div>
       </div>
       {error && <p role="alert" className="error">{error}</p>}
@@ -270,13 +309,8 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
           {['conversations', 'drafts'].includes(t.type) && <ConversationPanel projectId={projectId} chapters={chapters} title={t.title} capabilities={capabilities} initialId={t.type === 'drafts' ? '' : t.id}
             draftKey={t.id ? t.mountKey : ''} storageKey={storageKey} visible={visible}
             projectBusy={replyJobBusy} skillRevision={skillRevision} navigate={navigate} reviewInfo={reviewInfo} proposalStatuses={proposalStatuses}
-            requestedConversation={request} onOpenProposal={openProposal} onActivityChange={onActivity}
+            onOpenProposal={openProposal} onActivityChange={onActivity}
             onCreated={c => adopt(t, tabFor('conversations', c.id, c.title))} mountKey={t.mountKey} onInfo={updateInfo} />}
-          {t.type === 'inbox' && visible && <ProposalInbox projectId={projectId} counts={inbox.counts} onRefresh={inbox.refresh}
-            revision={proposalStatuses} onReview={openProposal} onConversation={item => {
-              setRequest({ id: item.conversationId, replyJobId: item.replyJobId, requestId: crypto.randomUUID() })
-              openConversation({ id: item.conversationId, title: item.conversationTitle })
-            }} />}
           {['settings', 'settingReviews', 'newSettings'].includes(t.type) && <Settings tab projectId={projectId} active={visible && !applicationSettingsOpen}
             itemId={t.type === 'settings' ? t.id : null} creatingNew={t.type === 'newSettings'} proposalId={t.type === 'settingReviews' ? t.id : null}
             mountKey={t.mountKey} onInfo={updateInfo} onClose={() => closeTab(t, true)} onProposalChange={onProposalChange} disabled={replyJobBusy}
@@ -286,20 +320,26 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
     </div>
     <div id="workspace-tool-panel" className="workToolSlot" ref={toolSlot} inert={!tool} aria-hidden={!tool}>
       {renderedTool && <aside key={renderedTool} className="workToolPanel" aria-label={renderedTool === 'assistant' ? '对话导航' : '作品设定导航'} onKeyDown={e => {
-      if (e.key === 'Escape' && !e.defaultPrevented) { setTool(null); document.getElementById('work-tool-' + tool)?.focus() }
+      if (e.key === 'Escape' && !e.defaultPrevented && !e.target.closest('[role=dialog]')) { setTool(null); document.getElementById('work-tool-' + tool)?.focus() }
     }}>
-      {renderedTool === 'assistant' ? <><ConversationHistory projectId={projectId} selectedId={conversationId} revision={activityRevision}
-        onSelect={openConversation} onNew={() => activate(tabFor('drafts', crypto.randomUUID()))}
+      {renderedTool === 'assistant' ? <ConversationHistory projectId={projectId} selectedId={conversationId} revision={activityRevision}
+        onSelect={openConversation} onDelete={deleteConversation} onNew={() => activate(tabFor('drafts', crypto.randomUUID()))}
         onRename={(id, title) => setTabs(list => list.map(t => t.type === 'conversations' && t.id === id ? { ...t, title } : t))} />
-          <button className="link toolInbox" onClick={() => activate(tabFor('inbox'))}>待处理建议 <span className="proposalInboxCount">{count ?? '—'}</span></button></>
         : <><header className="toolPanelHeading"><h2>作品设定</h2></header><SettingList projectId={projectId} selectedId={route?.type === 'settings' && route.id}
           revision={settingsRevision} disabled={replyJobBusy} onSelect={item => activate(tabFor('settings', item.id, item.title))}
           onAdd={() => activate(tabFor('newSettings', crypto.randomUUID()))} /></>}
       </aside>}
     </div>
     <nav className="workRail" aria-label="作品工具">
-      {[['assistant', '写作助手', 'message'], ['settings', '作品设定', 'book']].map(([id, label, icon]) =>
-        <button key={id} id={'work-tool-' + id} className="railButton" title={label} aria-label={label} aria-expanded={tool === id} aria-controls="workspace-tool-panel" onClick={() => toggleTool(id)}><Icon name={icon} /></button>)}
+      {[['assistant', '写作助手', 'message'], ['settings', '作品设定', 'book']].map(([id, label, icon]) => {
+        const count = id === 'assistant' && tool !== id ? projectCount : 0
+        const description = count ? `本作品有 ${count} 份待处理建议` : undefined
+        return <Tooltip key={id} label={description || label}>
+          <button id={'work-tool-' + id} className="railButton" aria-label={label} aria-description={description} aria-expanded={tool === id} aria-controls="workspace-tool-panel" onClick={() => toggleTool(id)}>
+            {id === 'assistant' ? <ProposalCountIcon count={count} /> : <Icon name={icon} />}
+          </button>
+        </Tooltip>
+      })}
     </nav>
     {mobile && <Drawer id="chapter-drawer" open={showChapters} title="章节导航" onClose={() => setShowChapters(false)}>{directory}</Drawer>}
     {newChapterProposal && <NewChapterProposal key={newChapterProposal} proposalId={newChapterProposal} disabled={replyJobBusy}

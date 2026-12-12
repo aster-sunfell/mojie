@@ -60,11 +60,8 @@
   background: #21302c05;
 }
 
-.card:hover .cover, .card:hover .badgeAnchor {
-  transform: translateY(-3px);
-}
-
 .card:hover .cover {
+  transform: translateY(-3px);
   box-shadow: 3px 7px 12px #263d2f14;
 }
 
@@ -84,6 +81,14 @@
   font: 600 21px/1.6 var(--font-heading);
 }
 
+.coverFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin-top: auto;
+}
+
 .seal {
   flex-shrink: 0;
   display: flex;
@@ -91,7 +96,6 @@
   justify-content: center;
   width: 24px;
   height: 27px;
-  margin-top: auto;
   border: 1px solid currentColor;
   border-radius: 2px;
   opacity: .45;
@@ -106,43 +110,6 @@
   color: #78847e;
   text-align: center;
 }
-
-.badgeAnchor {
-  grid-area: 1 / 1;
-  place-self: end;
-  margin-right: calc(var(--cover-right) - 10px);
-  margin-bottom: calc(var(--cover-bottom) - 10px);
-  transition: transform 160ms ease;
-}
-
-.inboxButton, .inboxButton:hover:not(:disabled) {
-  display: grid;
-  place-items: center;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 0 11px;
-  background: transparent;
-}
-
-.inboxButton span {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  min-width: 30px;
-  height: 22px;
-  padding: 0 4px;
-  border-radius: 5px;
-  color: var(--cover-ink);
-  background: color-mix(in srgb, var(--cover-ink) 7%, var(--cover-background));
-  font: 600 12px/1 var(--font-sans);
-  font-variant-numeric: tabular-nums;
-}
-
-.inboxButton:hover span, .inboxButton:focus-visible span {
-  background: color-mix(in srgb, var(--cover-ink) 14%, var(--cover-background));
-}
-.inboxButton:focus-visible { outline-color: var(--cover-ink); }
 
 .actions {
   position: absolute;
@@ -186,12 +153,7 @@
 
 @media (hover: none), (pointer: coarse) {
   .actions { opacity: 1; pointer-events: auto; }
-  .card:hover .cover, .card:hover .badgeAnchor { transform: none; }
+  .card:hover .cover { transform: none; }
   .cover { padding-top: 52px; }
   .cover strong { margin-top: 18px; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .cover, .actions, .badgeAnchor { transition: none; }
-  .card:hover .cover, .card:hover .badgeAnchor { transform: none; }
 }

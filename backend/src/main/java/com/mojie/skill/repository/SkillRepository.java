@@ -8,8 +8,6 @@ public interface SkillRepository {
 
   List<com.mojie.skill.model.RecoveryModels.FailedUpload> unfinishedUploads();
 
-  List<com.mojie.skill.model.RecoveryModels.ExecutionHandle> unfinishedExecutions();
-
   void unavailable(String version);
 
   boolean hasVersion(String id);
@@ -21,6 +19,8 @@ public interface SkillRepository {
   List<Skill> page(String afterTime, String afterId, int size);
 
   List<Skill> enabled();
+
+  List<Reference> references();
 
   Version version(String skill, String version);
 
@@ -34,16 +34,6 @@ public interface SkillRepository {
 
   List<com.mojie.skill.model.RecoveryModels.Retained> retainedVersions();
 
-  List<com.mojie.skill.model.RecoveryModels.Retained> retainedUploads();
-
-  List<com.mojie.skill.model.RecoveryModels.Retained> retainedArtifacts();
-
-  List<Artifact> expiringArtifacts();
-
-  boolean claimExpiration(String id);
-
-  void finishExpiration(String id);
-
   void validating(String upload);
 
   Skill publish(String skill, String upload, Published pack, String compatibility);
@@ -56,13 +46,4 @@ public interface SkillRepository {
   List<ReplyJobSkill> replyJobSkills(String replyJobId);
 
   void bind(String replyJobId, String skill, String version, String source);
-
-  void finishExecution(
-      String id, String status, Integer exit, String stdout, String stderr, String code);
-
-  Execution execution(String id);
-
-  Artifact artifact(String id);
-
-  List<Artifact> artifacts(String replyJobId);
 }

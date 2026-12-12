@@ -16,6 +16,73 @@ services:
       timeout: 2s
       retries: 20
 
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.57@sha256:ac75168c58bd25cb9a01ae7e41647373c53a20894ed5696f3aa2d17f12a29e6f
+    command: ["mini", "-dir=/data"]
+    restart: "no"
+    environment:
+      AWS_ACCESS_KEY_ID: "${MOJIE_S3_ACCESS_KEY:-mojie_dev}"
+      AWS_SECRET_ACCESS_KEY: "${MOJIE_S3_SECRET_KEY:-mojie_dev_secret}"
+      S3_BUCKET: mojie
+    volumes:
+      - mojie_objects:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8333/healthz"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  backend:
+    build: ../backend
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      MOJIE_DB_URL: jdbc:postgresql://postgres:5432/mojie
+      MOJIE_DB_USER: mojie
+      MOJIE_DB_PASSWORD: ${MOJIE_DB_PASSWORD:-mojie_dev_only}
+      MOJIE_S3_ENDPOINT: http://seaweedfs:8333
+      MOJIE_S3_BUCKET: mojie
+      MOJIE_S3_ACCESS_KEY: "${MOJIE_S3_ACCESS_KEY:-mojie_dev}"
+      MOJIE_S3_SECRET_KEY: "${MOJIE_S3_SECRET_KEY:-mojie_dev_secret}"
+      MOJIE_BIND_HOST: 0.0.0.0
+      MOJIE_PORT: 8080
+      MOJIE_SESSION_SECURE: "false"
+      MOJIE_PROVIDER_KEY_FILE: "${MOJIE_PROVIDER_KEY_FILE:+/run/secrets/provider.keys}"
+    secrets:
+      - source: provider_key
+        target: provider.keys
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/api/v1/health | grep -Eq '\"status\"[[:space:]]*:[[:space:]]*\"UP\"'"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+  frontend:
+    build:
+      context: ..
+      dockerfile: web/Dockerfile
+      target: development
+    ports:
+      - "127.0.0.1:5173:5173"
+    volumes:
+      - ../web/src:/app/web/src:ro
+      - ../web/public:/app/web/public:ro
+      - ../web/index.html:/app/web/index.html:ro
+      - ../web/vite.config.js:/app/web/vite.config.js:ro
+      - ../docs/user-guide:/app/docs/user-guide:ro
+    environment:
+      MOJIE_API_URL: http://backend:8080
+
   nginx:
     image: nginx:1.28-alpine
     restart: "no"
@@ -25,3 +92,8 @@ services:
 
 volumes:
   mojie_pgdata:
+  mojie_objects:
+
+secrets:
+  provider_key:
+    file: "${MOJIE_PROVIDER_KEY_FILE:-/dev/null}"

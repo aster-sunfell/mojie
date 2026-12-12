@@ -225,7 +225,9 @@ test('workspace navigation keeps a light hover and shares the settings return co
   await tool.click()
   const row = page.getByRole('button', { name: '打开对话：雨夜章节讨论' })
   await row.hover()
-  expect((await measure(row))[0]).toBe('rgb(227, 236, 229)')
+  await expect(row.locator('..')).toHaveCSS('background-color', workspaceStyle[0])
+  await row.locator('..').getByRole('button', { name: /更多操作/ }).hover()
+  await expect(row.locator('..')).toHaveCSS('background-color', workspaceStyle[0])
   await page.goto('/settings')
   const settingsBack = page.getByRole('link', { name: '作品列表' })
   await settingsBack.hover()
@@ -266,7 +268,7 @@ test('the tool pane can reverse mid-transition and switch tools without moving t
   await expect.poll(() => slot.evaluate(el => el.clientWidth)).toBe(0)
 })
 
-test('mobile drawers animate both ways and respect reduced motion', async ({ page }) => {
+test('mobile drawers animate both ways and the chapter drawer closes on Escape', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await mockWorkspace(page)
   await page.goto('/projects/p/chapters/c')
@@ -294,11 +296,7 @@ test('mobile drawers animate both ways and respect reduced motion', async ({ pag
   const slot = page.locator('.workToolSlot')
   await toggleAndCheckTransform(tool, slot)
   await toggleAndCheckTransform(tool, slot)
-  await page.emulateMedia({ reducedMotion: 'reduce' })
   await menu.click()
-  expect(await drawer.evaluate(el => el.getAnimations().length)).toBe(0)
   await page.keyboard.press('Escape')
   await expect(drawer).toBeHidden()
-  await tool.click()
-  expect(await slot.evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0)
 })

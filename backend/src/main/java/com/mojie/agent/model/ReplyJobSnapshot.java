@@ -12,6 +12,7 @@ public record ReplyJobSnapshot(
     String queuedAt,
     String startedAt,
     String finishedAt,
+    String finalAnswerStartedAt,
     String analysis,
     String errorCode,
     String errorDetail,
@@ -44,6 +45,7 @@ public record ReplyJobSnapshot(
     fields.put("queuedAt", queuedAt);
     fields.put("startedAt", startedAt);
     fields.put("finishedAt", finishedAt);
+    fields.put("finalAnswerStartedAt", finalAnswerStartedAt);
     fields.put("analysis", analysis);
     fields.put("errorCode", errorCode);
     fields.put("errorDetail", errorDetail);

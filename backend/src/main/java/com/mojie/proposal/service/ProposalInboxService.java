@@ -81,13 +81,8 @@ public final class ProposalInboxService {
     // Diff only a bounded page; whole-chapter drafts never leave this list endpoint.
     result.put(
         "remainingItemCount",
-        "UPDATE".equals(row.operation()) && "CHAPTER".equals(row.targetType())
-            ? ProposalReviewService.items(
-                    row.baseContent(), row.proposedContent(), row.status(), null, row.reviewDecisions())
-                .stream()
-                .filter(item -> "PENDING".equals(item.get("status")))
-                .count()
-            : null);
+        ProposalReviewService.remaining(row.targetType(), row.operation(), row.status(),
+            row.baseContent(), row.proposedContent(), row.reviewDecisions()));
     return result;
   }
 }

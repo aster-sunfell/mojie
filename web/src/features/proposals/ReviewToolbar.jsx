@@ -1,17 +1,14 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { useMediaQuery } from '../../shared/useMediaQuery.js'
 
 export function ReviewToolbar({ items, frames, selected, busy, review, onNavigate }) {
   const more = useRef(null)
   const active = items.some(item => item.status === 'PENDING' || item.unsaved)
   const [visible, setVisible] = useState(active)
-  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)')
   useLayoutEffect(() => {
     if (active) { setVisible(true); return }
-    if (reducedMotion) { setVisible(false); return }
     const timer = window.setTimeout(() => setVisible(false), 200)
     return () => window.clearTimeout(timer)
-  }, [active, reducedMotion])
+  }, [active])
   useEffect(() => {
     const close = event => { if (!more.current?.contains(event.target)) more.current?.removeAttribute('open') }
     document.addEventListener('pointerdown', close)

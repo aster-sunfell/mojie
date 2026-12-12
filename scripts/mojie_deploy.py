@@ -13,7 +13,7 @@ import re
 import shutil
 import subprocess
 import sys
-import tarfile
+import object_backup
 import tempfile
 import time
 import urllib.request
@@ -22,7 +22,6 @@ import uuid
 
 BASE = Path(__file__).resolve().parent.parent
 SERVICES = {'backend': 'backend', 'web': 'nginx'}
-LEGACY_SERVICES = {**SERVICES, 'executor': 'skill-executor'}
 DIGEST = r'sha256:[0-9a-f]{64}'
 PRECOMMIT = {'PREPARED', 'DRAINING', 'FROZEN', 'CANDIDATE_READY', 'SWITCHED', 'ROLLING_BACK'}
 
@@ -63,11 +62,10 @@ def validate_release(value, repository):
         if type(value.get(name)) is not int or value[name] <= 0:
             raise ValueError('Invalid release sequence')
     contract = value.get('deploymentContract')
-    if value.get('sourceRef') != 'refs/heads/main' or contract not in (1, 2):
+    if value.get('sourceRef') != 'refs/heads/main' or contract != 4:
         raise ValueError('Unsupported deployment contract or source branch')
     images = value.get('images', {})
-    expected = LEGACY_SERVICES if contract == 1 else SERVICES
-    if set(images) != set(expected):
+    if set(images) != set(SERVICES):
         raise ValueError('A release must contain exactly the images required by its deployment contract')
     for name, ref in images.items():
         if not isinstance(ref, str) or not re.fullmatch(re.escape(prefix + '-' + name + '@') + DIGEST, ref):
@@ -81,7 +79,7 @@ def release_id(release):
 
 def validate_initial_storage(resolved, project):
     volumes = resolved.get('volumes', {})
-    if set(volumes) != {'mojie_pgdata', 'mojie_files'}:
+    if set(volumes) != {'mojie_pgdata', 'mojie_objects'}:
         raise RuntimeError('Initial environment must use the two default data volumes')
     for name, volume in volumes.items():
         if (volume.get('external') or volume.get('driver_opts') or
@@ -89,8 +87,7 @@ def validate_initial_storage(resolved, project):
                 volume.get('name', project + '_' + name) != project + '_' + name):
             raise RuntimeError('Initial environment must use independent default local volumes')
     for service, destination, volume in (('postgres', '/var/lib/postgresql', 'mojie_pgdata'),
-                                         ('backend', '/data', 'mojie_files'),
-                                         ('files-init', '/data', 'mojie_files')):
+                                         ('seaweedfs', '/data', 'mojie_objects')):
         mounts = [v for v in resolved['services'][service].get('volumes', []) if v['target'] == destination]
         if len(mounts) != 1 or mounts[0].get('type') != 'volume' or mounts[0].get('source') != volume:
             raise RuntimeError('Initial environment has an unsupported data mount')
@@ -152,18 +149,20 @@ class DockerDriver:
         execute(['docker', 'exec', self.gateway, 'nginx', '-s', 'reload'])
 
     def prepare(self, release, current):
+        if 'seaweedfs' not in read_json(current['compose'])['services']:
+            raise RuntimeError('Register an object-storage deployment before enabling automatic upgrades')
         for image in release['images'].values():
             execute(['docker', 'pull', image])
         # Installed Compose is trusted local configuration, never taken from an artifact.
         env = dict(os.environ, MOJIE_CONTROL_DIR=str(self.control))
         resolved = json.loads(execute(['docker', 'compose', '--env-file', self.config['envFile'],
                                       '-f', self.config['composeFile'], 'config', '--format', 'json'], env=env).stdout)
-        for service in ('postgres', 'files-init'):
+        for service in ('postgres', 'seaweedfs'):
             execute(['docker', 'pull', resolved['services'][service]['image']])
         execute(['docker', 'pull', 'alpine:3.22'])
         volumes = self.volumes(current)
         sizes = execute(['docker', 'run', '--rm', '--network', 'none', '-v', volumes['postgres'] + ':/pg:ro',
-                         '-v', volumes['files'] + ':/files:ro', 'alpine:3.22', 'du', '-sk', '/pg', '/files']).stdout.decode()
+                         '-v', volumes['objects'] + ':/files:ro', 'alpine:3.22', 'du', '-sk', '/pg', '/files']).stdout.decode()
         required = sum(int(line.split()[0]) for line in sizes.splitlines()) * 1024 * 4
         minimum = self.config.get('minFreeBytes', 1024 ** 3)
         if shutil.disk_usage(self.root).free < required + minimum:
@@ -176,28 +175,22 @@ class DockerDriver:
         return self.make_record(resolved, 'mojie-r' + token, port, release['images'], token)
 
     def make_record(self, resolved, project, port, images, token):
+        if 'seaweedfs' not in resolved['services']:
+            raise RuntimeError('Install the current production Compose configuration')
         resolved = copy.deepcopy(resolved)
         directory = self.root / 'releases' / token
         directory.mkdir(parents=True, exist_ok=False, mode=0o700)
         resolved.pop('name', None)
         # Always use per-project data volumes. External/shared data is disallowed.
-        resolved['volumes'] = {'mojie_pgdata': {}, 'mojie_files': {}}
+        resolved['volumes'] = {'mojie_pgdata': {}, 'mojie_objects': {}}
         for network in resolved.get('networks', {}).values():
             if network.get('external'):
                 raise RuntimeError('Managed deployment disallows shared external networks')
             network.pop('name', None)
         for service in resolved['services'].values():
             service['restart'] = 'no'
-        if 'executor' not in images:
-            resolved['services'].pop('skill-executor', None)
-            resolved.get('networks', {}).pop('execution', None)
-            backend = resolved['services']['backend']
-            backend.get('environment', {}).pop('MOJIE_SKILL_EXECUTOR_URL', None)
-            networks = backend.get('networks', {})
-            if isinstance(networks, dict): networks.pop('execution', None)
-            elif 'execution' in networks: networks.remove('execution')
         for name, image in images.items():
-            service = LEGACY_SERVICES[name]
+            service = SERVICES[name]
             if service not in resolved['services']:
                 raise RuntimeError('Installed Compose does not support this release: ' + service)
             resolved['services'][service]['image'] = image
@@ -205,13 +198,6 @@ class DockerDriver:
         backend['environment']['MOJIE_MAINTENANCE_FILE'] = '/run/mojie-control/maintenance'
         backend['volumes'] = [v for v in backend['volumes'] if v['target'] != '/run/mojie-control']
         backend['volumes'].append({'type': 'bind', 'source': str(self.control), 'target': '/run/mojie-control', 'read_only': True, 'bind': {'selinux': 'z', 'create_host_path': True}})
-        # Retained contract-1 environments can still be restored during rollback.
-        if 'skill-executor' in resolved['services']:
-            executor = resolved['services']['skill-executor']
-            work_dir = str(self.root / 'executor' / token)
-            executor['environment']['MOJIE_EXECUTOR_WORK_DIR'] = work_dir
-            executor['volumes'] = [v for v in executor['volumes'] if v['target'] == '/var/run/docker.sock']
-            executor['volumes'].append({'type': 'bind', 'source': work_dir, 'target': work_dir, 'bind': {'selinux': 'z', 'create_host_path': True}})
         resolved['services']['nginx']['ports'] = [{'target': 80, 'published': str(port), 'host_ip': '127.0.0.1', 'protocol': 'tcp'}]
         path = directory / 'compose.json'
         write_json(path, resolved)
@@ -219,7 +205,7 @@ class DockerDriver:
 
     def volumes(self, record):
         result = {}
-        for service, key, destination in (('postgres', 'postgres', '/var/lib/postgresql'), ('backend', 'files', '/data')):
+        for service, key, destination in (('postgres', 'postgres', '/var/lib/postgresql'), ('seaweedfs', 'objects', '/data')):
             data = json.loads(execute(['docker', 'inspect', self.container(record, service)]).stdout)[0]
             result[key] = next(m['Name'] for m in data['Mounts'] if m['Destination'] == destination and m['Type'] == 'volume')
         return result
@@ -230,7 +216,6 @@ class DockerDriver:
     def drain(self, current):
         counts = [
             "SELECT count(*) FROM tb_skill_upload WHERE status IN ('UPLOADING','VALIDATING')",
-            "SELECT count(*) FROM tb_skill_execution WHERE status='STARTED'",
         ]
         if self.has_legacy_runs(current):
             counts.append("SELECT count(*) FROM tb_agent_run WHERE status IN ('QUEUED','RUNNING')")
@@ -252,12 +237,8 @@ class DockerDriver:
                 raise RuntimeError('Drain timed out; existing work is not interrupted')
             time.sleep(2)
 
-    def application_services(self, record):
-        installed = read_json(record['compose'])['services']
-        return [name for name in ('backend', 'skill-executor', 'nginx') if name in installed]
-
     def freeze(self, current):
-        services = self.application_services(current)
+        services = ('backend', 'nginx')
         self.command(current, 'stop', '-t', '60', *services)
         for service in services:
             info = json.loads(execute(['docker', 'inspect', self.container(current, service)]).stdout)[0]
@@ -300,7 +281,9 @@ class DockerDriver:
     def restore(self, candidate, backup):
         backup = Path(backup)
         completed = read_json(backup / 'complete.json')
-        for name in ('manifest.json', 'postgres.dump', 'files.tar'):
+        if completed.get('schemaVersion') != 3:
+            raise RuntimeError('Expected an object storage backup (schemaVersion 3)')
+        for name in ('manifest.json', 'postgres.dump', 'objects.zip'):
             path = backup / name
             digest = hashlib.sha256()
             with path.open('rb') as source:
@@ -308,15 +291,7 @@ class DockerDriver:
                     digest.update(chunk)
             if completed['files'][name] != {'size': path.stat().st_size, 'sha256': digest.hexdigest()}:
                 raise RuntimeError('Incomplete or corrupt backup')
-        with tarfile.open(backup / 'files.tar') as archive:
-            for entry in archive:
-                path = Path(entry.name)
-                if path.is_absolute() or '..' in path.parts or not (entry.isfile() or entry.isdir()):
-                    raise RuntimeError('Unsafe backup archive')
-        self.command(candidate, 'up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '180', 'postgres')
-        # A completed one-shot job is not a continuously running --wait target.
-        self.command(candidate, 'run', '--rm', '--no-deps', 'files-init')
-        self.command(candidate, 'create', '--no-build', '--pull', 'never', 'backend')
+        self.command(candidate, 'up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '180', 'postgres', 'seaweedfs')
         postgres = self.container(candidate, 'postgres')
         if self.sql(candidate, "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'") != '0':
             raise RuntimeError('Restore target must be an empty database')
@@ -324,29 +299,18 @@ class DockerDriver:
         self.sql(candidate, "DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='mojie_tenant') THEN CREATE ROLE mojie_tenant NOLOGIN NOBYPASSRLS; END IF; END $$")
         with (backup / 'postgres.dump').open('rb') as source:
             execute(['docker', 'exec', '-i', postgres, 'pg_restore', '-U', 'mojie', '-d', 'mojie', '--exit-on-error', '--single-transaction'], stdin=source)
-        volume = self.volumes(candidate)['files']
-        with (backup / 'files.tar').open('rb') as source:
-            execute(['docker', 'run', '--rm', '-i', '--network', 'none', '-v', volume + ':/data', 'alpine:3.22', 'tar', '-C', '/data', '-xf', '-'], stdin=source)
+        object_backup.restore(self.compose(candidate), backup)
         self.verify_files(candidate, backup)
 
-    def verify_files(self, candidate, backup, after_start=False):
-        backup = Path(backup)
-        options = ['--skip-expired-artifacts'] if after_start else []
-        # The host already runs Python. Verify a temporary copy without requiring a
-        # Python runtime image, Docker socket in the application, or running uploaded code.
-        with tempfile.TemporaryDirectory(prefix='verify-files-', dir=self.root) as temporary:
-            data = Path(temporary) / 'data'
-            data.mkdir()
-            execute(['docker', 'cp', self.container(candidate, 'backend') + ':/data/.', str(data)])
-            execute([sys.executable, str(BASE / 'scripts/verify-skill-files.py'),
-                     '--manifest', str(backup / 'manifest.json'), '--data-dir', str(data), *options])
+    def verify_files(self, candidate, backup):
+        object_backup.verify(self.compose(candidate), Path(backup))
 
     def start(self, record):
         self.command(record, 'up', '-d', '--no-build', '--pull', 'never', '--wait', '--wait-timeout', '180')
 
     def resume(self, record):
         # Start existing old containers; do not recreate them on a drain timeout.
-        self.command(record, 'start', 'postgres', *self.application_services(record))
+        self.command(record, 'start', 'postgres', 'seaweedfs', 'backend', 'nginx')
         deadline = time.monotonic() + 180
         while True:
             try:
@@ -372,9 +336,6 @@ class DockerDriver:
         with urllib.request.urlopen(f'http://127.0.0.1:{record["port"]}/', timeout=10) as response:
             if response.status != 200 or b'<html' not in response.read().lower():
                 raise RuntimeError('Web frontend is not available')
-        if 'skill-executor' in self.application_services(record):
-            container = self.container(record, 'skill-executor')
-            execute(['docker', 'exec', container, 'python3', '-c', "import json,urllib.request; assert json.load(urllib.request.urlopen('http://127.0.0.1:8091/health',timeout=3))['status']=='UP'"])
         failed = self.sql(record, 'SELECT count(*) FROM flyway_schema_history WHERE NOT success')
         if failed != '0':
             raise RuntimeError('Flyway contains failed migrations')
@@ -458,7 +419,7 @@ class Deployment:
             self.driver.restore(candidate, state['backup'])
             self.driver.start(candidate)
             self.driver.verify(candidate, expected)
-            self.driver.verify_files(candidate, state['backup'], after_start=True)
+            self.driver.verify_files(candidate, state['backup'])
             state['phase'] = 'CANDIDATE_READY'
             self.save(state)
             self.driver.switch(candidate)
@@ -556,8 +517,7 @@ def register(config, driver, project, port):
     images = {}
     prefix = 'ghcr.io/' + config['repository'].lower()
     containers = []
-    installed_services = LEGACY_SERVICES if 'skill-executor' in resolved['services'] else SERVICES
-    for name, service in installed_services.items():
+    for name, service in SERVICES.items():
         command = ['docker', 'compose', '--env-file', config['envFile'], '-f', config['composeFile'], '-p', project, 'ps', '-a', '-q', service]
         container = execute(command, env=env).stdout.decode().strip()
         info = json.loads(execute(['docker', 'inspect', container]).stdout)[0]
@@ -565,29 +525,22 @@ def register(config, driver, project, port):
         image = json.loads(execute(['docker', 'image', 'inspect', info['Image']]).stdout)[0]
         images[name] = next(ref for ref in image.get('RepoDigests', []) if re.fullmatch(re.escape(prefix + '-' + name + '@') + DIGEST, ref))
         if service == 'backend':
-            if not any(m['Destination'] == '/data' and m['Type'] == 'volume' and
-                       m.get('Name') == project + '_mojie_files' for m in info['Mounts']):
-                raise RuntimeError('Running backend does not use the expected independent file volume')
             source = next(m['Source'] for m in info['Mounts'] if m['Destination'] == '/run/mojie-control')
             if Path(source).resolve() != driver.control.resolve():
                 raise RuntimeError('Backend must mount the managed control directory before registration')
     status = http_json(port, '/api/v1/system/maintenance')['data']
     if type(status.get('activeWrites')) is not int:
         raise RuntimeError('First deploy an application version with maintenance support')
-    postgres = execute(['docker', 'compose', '--env-file', config['envFile'], '-f', config['composeFile'], '-p', project, 'ps', '-q', 'postgres'], env=env).stdout.decode().strip()
-    mounts = json.loads(execute(['docker', 'inspect', postgres]).stdout)[0]['Mounts']
-    if not any(m['Destination'] == '/var/lib/postgresql' and m['Type'] == 'volume' and
-               m.get('Name') == project + '_mojie_pgdata' for m in mounts):
-        raise RuntimeError('Running database does not use the expected independent data volume')
-    containers.append(postgres)
+    for service, path, volume in [('postgres', '/var/lib/postgresql', 'mojie_pgdata'),
+                                  ('seaweedfs', '/data', 'mojie_objects')]:
+        container = execute(['docker', 'compose', '--env-file', config['envFile'], '-f', config['composeFile'],
+                             '-p', project, 'ps', '-q', service], env=env).stdout.decode().strip()
+        mounts = json.loads(execute(['docker', 'inspect', container]).stdout)[0]['Mounts']
+        if not any(m['Destination'] == path and m['Type'] == 'volume' and
+                   m.get('Name') == project + '_' + volume for m in mounts):
+            raise RuntimeError('Running service has an unexpected data volume: ' + service)
+        containers.append(container)
     record = driver.make_record(resolved, project, port, images, 'initial-' + uuid.uuid4().hex[:8])
-    if 'skill-executor' in resolved['services']:
-        # Registration preserves an existing executor's mounts until that release retires.
-        spec = read_json(record['compose'])
-        spec['services']['skill-executor'] = copy.deepcopy(resolved['services']['skill-executor'])
-        spec['services']['skill-executor']['image'] = images['executor']
-        spec['services']['skill-executor']['restart'] = 'no'
-        write_json(record['compose'], spec)
     for container in containers:
         execute(['docker', 'update', '--restart', 'no', container])
     driver.gate(True)

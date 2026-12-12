@@ -5,7 +5,8 @@ const base = '开头：雨还在下。\n\n林舟游过河。\n\n两人在桥边�
 async function mockReview(page, { baseContent = base, currentContent = baseContent, changes = [['游过河', '走过桥'], ['红', '蓝']], save } = {}) {
   const chapter = { id: 'c', projectId: 'p', title: '第二章 · 暴雨', chapterOrder: 2, version: 1, content: currentContent }
   const job = { id: 'r', projectId: 'p', targetChapterId: 'c', status: 'SUCCEEDED', proposalId: 'q',
-    baseVersion: 1, queuedAt: '2026-10-01T00:00:00Z', lastEventSeq: 1, steps: [], sources: [],
+    proposals: [{ proposalId: 'q', targetChapterId: 'c', targetType: 'CHAPTER', targetTitle: chapter.title,
+      proposalStatus: 'PENDING', operation: 'UPDATE', remainingItemCount: changes.length }], queuedAt: '2026-10-01T00:00:00Z', lastEventSeq: 1, steps: [], sources: [],
     analysis: '人物设定中林舟不会游泳，建议改为过桥；灯笼颜色应与前文一致。' }
   const items = changes.map(([before, after], id) => {
     const start = baseContent.indexOf(before), end = start + before.length
@@ -42,8 +43,8 @@ async function mockReview(page, { baseContent = base, currentContent = baseConte
     if (path === '/projects/p/conversations') return data({ items: [conversation], nextCursor: null })
     if (path === '/conversations/d') return data(conversation)
     if (path === '/conversations/d/messages') return data({ items: [{ id: 'm', seq: 2, replyJobId: 'r', role: 'ASSISTANT', content: job.analysis }], nextCursor: null })
-    if (path === '/skills') return data({ items: [], nextCursor: null })
-    if (path === '/conversation-reply-jobs/r/resources') return data({ skills: [], artifacts: [] })
+    if (path === '/skills/references') return data({ items: [], nextCursor: null })
+    if (path === '/conversation-reply-jobs/r/resources') return data({ skills: [] })
     if (path === '/system/capabilities') return data({ agentConfigured: true, modelId: 'writing-model' })
     if (path === '/providers') return data({ items: [{ isDefault: true, modelId: 'writing-model', name: '写作供应商' }] })
     if (path === '/conversation-reply-jobs') return data({ items: [job], nextCursor: null })
@@ -102,8 +103,7 @@ for (const width of [1280, 390]) {
   })
 }
 
-test('reduced motion skips the transition and ignored comparisons remain available in records', async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' })
+test('ignored comparisons remain available in records', async ({ page }) => {
   const state = await mockReview(page, { changes: [['游过河', '走过桥']] })
   await page.goto('/projects/p/chapters/c')
   await openChat(page, '章节修改')

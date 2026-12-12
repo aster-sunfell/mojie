@@ -12,6 +12,8 @@ async function mockSkills(page, { unsupported = false } = {}) {
     const request = route.request(), path = new URL(request.url()).pathname.replace('/api/v1', '')
     const data = value => route.fulfill({ json: { data: value } })
     if (path === '/skills/capabilities') return data({ maxRawUploadBytes: 10485760, maxFiles: 500, mode: 'CONTEXT_ONLY', scriptExecution: false })
+    if (path === '/skills/references') return data({ items: items.filter(item => item.skill.enabled)
+      .map(({ skill, currentVersion }) => ({ id: skill.id, name: skill.name, description: currentVersion.metadata.description })) })
     if (path === '/skills') return data({ items, nextCursor: null })
     if (path === '/skills/import') {
       const imported = { skill: { id: 'imported', name: '表达润色', enabled: false, version: 1, currentVersionId: 'v-imported' }, currentVersion: { id: 'v-imported', status: 'READY', metadata: { description: '调整文字表达' } } }

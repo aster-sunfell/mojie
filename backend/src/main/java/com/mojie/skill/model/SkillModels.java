@@ -6,6 +6,8 @@ import java.util.*;
 public final class SkillModels {
   private SkillModels() {}
 
+  public record Reference(String id, String name, String description) {}
+
   public record Skill(
       String id,
       String name,
@@ -60,35 +62,4 @@ public final class SkillModels {
       String name,
       JsonNode metadata,
       JsonNode compatibility) {}
-
-  public record Artifact(
-      String id,
-      String projectId,
-      String replyJobId,
-      String executionId,
-      String name,
-      String storageKey,
-      String hash,
-      long sizeBytes,
-      String mime,
-      String expiresAt,
-      String status,
-      String createdAt) {}
-
-  public record Execution(
-      String id,
-      String replyJobId,
-      String toolExecutionId,
-      String versionId,
-      String script,
-      JsonNode arguments,
-      JsonNode inputs,
-      JsonNode environment,
-      String status,
-      Integer exitCode,
-      String stdout,
-      String stderr,
-      String errorCode,
-      String startedAt,
-      String finishedAt) {}
 }

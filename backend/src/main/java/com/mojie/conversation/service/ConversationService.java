@@ -10,6 +10,7 @@ import com.mojie.content.service.*;
 import com.mojie.conversation.model.ConversationModels.*;
 import com.mojie.conversation.repository.ConversationRepository;
 import com.mojie.skill.service.SkillService;
+import com.mojie.proposal.service.ProposalService;
 import java.util.*;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
@@ -60,8 +61,10 @@ public final class ConversationService {
           + " progress and explain what could not be completed. Do not modify chapters merely"
           + " because a setting changed; require an explicit author request. All reads use saved"
           + " content; unsaved editor drafts are not included. Historical reads do not replace"
-          + " fresh evidence for new edits. Return a substantive final answer and honestly identify"
-          + " uncertainties. Before starting tool work, and when changing direction or reaching a"
+          + " fresh evidence for new edits. In the final answer, lead with the conclusion or"
+          + " requested work in the author's language. Follow with relevant evidence, uncertainties"
+          + " or decisions for the author. Skip completion announcements and tool recaps; progress"
+          + " updates are shown separately. In all user-facing text, use work titles and plain language; omit tool protocol names, internal IDs, versions, budgets, paths and diagnostics. Before starting tool work, and when changing direction or reaching a"
           + " meaningful milestone, include a brief user-facing text update in the same response as"
           + " your tool calls: explain what you will do and why, or what the evidence establishes."
           + " Use the author's language. Do not repeat an update for every tool, expose private"
@@ -79,6 +82,7 @@ public final class ConversationService {
   private final ReplyJobEventRepository events;
   private final ProjectAccessService access;
   private final SkillService skills;
+  private final ProposalService proposals;
   private final TransactionRunner tx;
   private final PageCursor cursors;
   private final Supplier<String> model;
@@ -93,6 +97,7 @@ public final class ConversationService {
       ReplyJobEventRepository events,
       ProjectAccessService access,
       SkillService skills,
+      ProposalService proposals,
       TransactionRunner tx,
       PageCursor cursors,
       Supplier<String> model,
@@ -105,6 +110,7 @@ public final class ConversationService {
     this.events = events;
     this.access = access;
     this.skills = skills;
+    this.proposals = proposals;
     this.tx = tx;
     this.cursors = cursors;
     this.model = model;
@@ -177,12 +183,28 @@ public final class ConversationService {
           Conversation before = get(id);
           access.lock(before.projectId(), false);
           Conversation c = repo.get(id, true);
+          if (c == null) throw missing();
           String t = title == null ? c.title() : title.strip();
           if (t.isBlank() || t.codePointCount(0, t.length()) > 100)
             throw new IllegalArgumentException("Invalid title");
           if (repo.patch(id, version, t) != 1) throw conflict();
           return get(id);
         });
+  }
+
+  public void delete(String id, long version) {
+    tx.required(() -> {
+      Conversation before = get(id);
+      access.lock(before.projectId(), false);
+      Conversation conversation = repo.get(id, true);
+      if (conversation == null) throw missing();
+      if (conversation.activeReplyJobId() != null)
+        throw new BusinessException("RESOURCE_BUSY", "Stop the current reply before deleting the conversation");
+      if (conversation.version() != version) throw conflict();
+      for (String proposal : repo.pendingProposals(id)) proposals.reject(proposal);
+      repo.softDelete(id);
+      return null;
+    });
   }
 
   public Map<String, Object> messages(String id, String cursor, int limit) {
@@ -205,13 +227,8 @@ public final class ConversationService {
   private record SkillVersion(String skillId, String versionId) {}
 
   private List<SkillMention> retryMentions(DisplayMessage message) {
-    if (message.skillMentions() != null && !message.skillMentions().isEmpty()) {
-      var mentions = new ArrayList<SkillMention>();
-      for (var mention : message.skillMentions())
-        mentions.add(
-            new SkillMention(mention.path("skillId").asText(), mention.path("name").asText()));
-      return mentions;
-    }
+    if (message.skillMentions() != null && !message.skillMentions().isEmpty())
+      return message.skillMentions();
     return skills.repository().replyJobSkills(message.replyJobId()).stream()
         .filter(s -> s.source().equals("EXPLICIT"))
         .map(s -> new SkillMention(s.skillId(), s.metadata().path("name").asText()))
@@ -238,12 +255,14 @@ public final class ConversationService {
     }
     var names = new HashMap<String, String>();
     for (var skill : skills.enabled()) names.put(skill.name(), skill.id());
+    // Preserve quoted $Skill examples in the message without treating them as new mentions.
+    String authored = content.replaceAll("(?m)^引用 · (?:写作助手|你)\n(?:> [^\n]*+\n?)++", "");
     var tokens =
         java.util.regex.Pattern.compile(
                 "(?<![\\p{L}\\p{N}_$])\\$(?:\\[([^\\]\\r"
                     + "\\n"
                     + "]{1,64})\\]|([\\p{L}_-][\\p{L}\\p{N}_-]{0,63}))")
-            .matcher(content);
+            .matcher(authored);
     while (tokens.find()) {
       String name = tokens.group(1) == null ? tokens.group(2) : tokens.group(1);
       if (byName.containsKey(name)) continue;
@@ -315,6 +334,7 @@ public final class ConversationService {
           () -> {
             access.lock(before.projectId(), false);
             Conversation c = repo.get(id, true);
+            if (c == null) throw missing();
             Existing winner = repo.existing(input.clientRequestId());
             if (winner != null) {
               return existing(winner, digest);
