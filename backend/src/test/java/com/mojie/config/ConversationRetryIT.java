@@ -9,7 +9,7 @@ import com.mojie.agent.service.port.ModelGateway.*;
 import com.mojie.common.error.BusinessException;
 import com.mojie.common.pagination.PageCursor;
 import com.mojie.common.repository.jdbc.JdbcAccess;
-import com.mojie.conversation.model.ConversationModels.*;
+import com.mojie.conversation.model.*;
 import com.mojie.conversation.service.*;
 import com.mojie.infrastructure.skill.*;
 import com.mojie.skill.repository.jdbc.JdbcSkillRepository;
@@ -86,7 +86,7 @@ class ConversationRetryIT {
         var first =
             service.send(
                 conversation.id(),
-                new Send("原始输入", UUID.randomUUID().toString(), 0L, List.of()));
+                new SendMessageCommand("原始输入", UUID.randomUUID().toString(), 0L, List.of()));
         terminal(agent, first.replyJobId());
         assertEquals("FAILED", agent.query().detail(first.replyJobId()).get("status"));
         var activities = tree(encode(agent.query().detail(first.replyJobId()).get("activities")));
@@ -141,13 +141,13 @@ class ConversationRetryIT {
         var failed =
             service.send(
                 another.id(),
-                new Send(
+                new SendMessageCommand(
                     "保留失败输入", UUID.randomUUID().toString(), 0L, List.of()));
         terminal(agent, failed.replyJobId());
         var next =
             service.send(
                 another.id(),
-                new Send("继续讨论", UUID.randomUUID().toString(), 1L, List.of()));
+                new SendMessageCommand("继续讨论", UUID.randomUUID().toString(), 1L, List.of()));
         terminal(agent, next.replyJobId());
         Request last = requests.getLast();
         assertTrue(

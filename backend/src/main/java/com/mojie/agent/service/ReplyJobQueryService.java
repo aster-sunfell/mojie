@@ -5,6 +5,8 @@ import static com.mojie.common.model.QueryResult.fields;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.node.*;
+import com.mojie.agent.model.AuthorReplyDetail;
+import com.mojie.agent.model.AuthorReplySummary;
 import com.mojie.agent.model.ReplyJobData;
 import com.mojie.agent.model.ReplyJobSummary;
 import com.mojie.agent.repository.ReplyJobReadRepository;
@@ -70,7 +72,7 @@ public final class ReplyJobQueryService {
     return new Page<>(items, cursors.encode(scope, last.createdAt() + "|" + last.id()));
   }
 
-  public AuthorReply.Snapshot authorDetail(String id) {
+  public AuthorReplyDetail authorDetail(String id) {
     return transactions.readSnapshot(() -> {
       var job = reads.scoped(id);
       if (job == null) throw new BusinessException("RESOURCE_NOT_FOUND", "Reply unavailable");
@@ -79,9 +81,9 @@ public final class ReplyJobQueryService {
     });
   }
 
-  public Page<AuthorReply.Summary> authorPage(String project, String chapter, String status, String cursor, int limit) {
+  public Page<AuthorReplySummary> authorPage(String project, String chapter, String status, String cursor, int limit) {
     var page = summaries(project, chapter, status, cursor, limit);
-    return new Page<>(page.items().stream().map(row -> new AuthorReply.Summary(
+    return new Page<>(page.items().stream().map(row -> new AuthorReplySummary(
         row.id(), row.status(), row.instruction(), row.createdAt(), row.proposalId(),
         AuthorReply.failure(row.status(), row.errorCode()))).toList(), page.nextCursor());
   }

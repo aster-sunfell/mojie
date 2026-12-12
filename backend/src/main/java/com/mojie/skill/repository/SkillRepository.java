@@ -1,10 +1,10 @@
 package com.mojie.skill.repository;
 
-import com.mojie.skill.model.SkillModels.*;
+import com.mojie.skill.model.*;
 import java.util.List;
 
 public interface SkillRepository {
-  List<Version> allReadyVersions();
+  List<SkillVersion> allReadyVersions();
 
   List<com.mojie.skill.model.RecoveryModels.FailedUpload> unfinishedUploads();
 
@@ -20,15 +20,15 @@ public interface SkillRepository {
 
   List<Skill> enabled();
 
-  List<Reference> references();
+  List<SkillReference> references();
 
-  Version version(String skill, String version);
+  SkillVersion version(String skill, String version);
 
-  List<Version> versions(String skill, String afterTime, String afterId, int size);
+  List<SkillVersion> versions(String skill, String afterTime, String afterId, int size);
 
-  List<FileEntry> files(String version);
+  List<SkillFileEntry> files(String version);
 
-  Upload upload(String id);
+  SkillUpload upload(String id);
 
   void reserve(String upload, String skill, long bytes, String version);
 
@@ -36,7 +36,7 @@ public interface SkillRepository {
 
   void validating(String upload);
 
-  Skill publish(String skill, String upload, Published pack, String compatibility);
+  Skill publish(String skill, String upload, PublishedSkillPackage pack, String compatibility);
 
   void fail(String upload, String code, String detail);
 

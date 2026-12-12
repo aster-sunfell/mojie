@@ -5,7 +5,7 @@ import static com.mojie.common.model.JsonSupport.*;
 import com.mojie.common.error.*;
 import com.mojie.common.pagination.*;
 import com.mojie.common.transaction.TransactionRunner;
-import com.mojie.skill.model.SkillModels.*;
+import com.mojie.skill.model.*;
 import com.mojie.skill.repository.SkillRepository;
 import com.mojie.skill.service.port.*;
 import java.util.*;
@@ -75,13 +75,13 @@ public final class SkillService {
                         encode(
                             SkillPolicy.compatibility(
                                 repo.files(s.versionId()).stream()
-                                    .map(FileEntry::relativePath)
+                                    .map(SkillFileEntry::relativePath)
                                     .toList(),
                                 s.metadata())))))
         .toList();
   }
 
-  public List<Reference> references() {
+  public List<SkillReference> references() {
     return repo.references();
   }
 
@@ -114,7 +114,7 @@ public final class SkillService {
         false);
   }
 
-  public Upload importPackage(String skill, Map<String, byte[]> files) {
+  public SkillUpload importPackage(String skill, Map<String, byte[]> files) {
     if (skill != null) requireSkill(skill);
     String upload = UUID.randomUUID().toString(), version = UUID.randomUUID().toString();
     tx.required(
@@ -128,14 +128,14 @@ public final class SkillService {
             repo.validating(upload);
             return null;
           });
-      Published pack = storage.publish(upload, version, files);
+      PublishedSkillPackage pack = storage.publish(upload, version, files);
       tx.required(
           () -> {
             repo.publish(skill, upload, pack, encode(compatibility(pack)));
             return null;
           });
     } catch (RuntimeException e) {
-      Upload state = repo.upload(upload);
+      SkillUpload state = repo.upload(upload);
       if (state != null && !state.status().equals("READY")) {
         tx.required(
             () -> {
@@ -158,19 +158,19 @@ public final class SkillService {
     return upload(upload);
   }
 
-  public Upload importZip(String skill, byte[] bytes) {
+  public SkillUpload importZip(String skill, byte[] bytes) {
     return importPackage(skill, storage.unpack(bytes));
   }
 
-  private Map<String, Object> compatibility(Published p) {
+  private Map<String, Object> compatibility(PublishedSkillPackage p) {
     return SkillPolicy.compatibility(
         p.files().stream().map(PackageFile::path).toList(), tree(encode(p.metadata())));
   }
 
   // Re-evaluate old versions against today's capabilities without mutating immutable packages.
-  private Version contextVersion(Version v) {
+  private SkillVersion contextVersion(SkillVersion v) {
     if (v == null) return null;
-    return new Version(
+    return new SkillVersion(
         v.id(),
         v.skillId(),
         v.packageHash(),
@@ -182,13 +182,13 @@ public final class SkillService {
         tree(
             encode(
                 SkillPolicy.compatibility(
-                    repo.files(v.id()).stream().map(FileEntry::relativePath).toList(),
+                    repo.files(v.id()).stream().map(SkillFileEntry::relativePath).toList(),
                     v.metadata()))),
         v.createdAt());
   }
 
-  public Upload upload(String id) {
-    Upload u = repo.upload(id);
+  public SkillUpload upload(String id) {
+    SkillUpload u = repo.upload(id);
     if (u == null) throw missing();
     return u;
   }
@@ -201,11 +201,11 @@ public final class SkillService {
     return s;
   }
 
-  public Version requireVersion(String id, String version) {
+  public SkillVersion requireVersion(String id, String version) {
     if (version == null) throw new IllegalArgumentException("version ID required");
     UUID.fromString(version);
     requireSkill(id);
-    Version v = repo.version(id, version);
+    SkillVersion v = repo.version(id, version);
     if (v == null) throw missing();
     if (!v.status().equals("READY"))
       throw new BusinessException("SKILL_PACKAGE_UNAVAILABLE", "Skill package unavailable");
@@ -214,7 +214,7 @@ public final class SkillService {
 
   public Map<String, Object> detail(String id) {
     Skill s = requireSkill(id);
-    Version v =
+    SkillVersion v =
         s.currentVersionId() == null
             ? null
             : contextVersion(repo.version(id, s.currentVersionId()));
@@ -226,7 +226,7 @@ public final class SkillService {
   }
 
   public Map<String, Object> versionDetail(String id, String version) {
-    Version v = requireVersion(id, version);
+    SkillVersion v = requireVersion(id, version);
     return Map.of("version", v, "files", repo.files(version));
   }
 
@@ -261,7 +261,7 @@ public final class SkillService {
     int size = ListPaging.limit(limit);
     String scope = "skill-versions:" + id;
     var pos = ListPaging.position(cursors, scope, cursor);
-    List<Version> rows =
+    List<SkillVersion> rows =
         repo.versions(id, pos == null ? null : pos.time(), pos == null ? null : pos.id(), size + 1);
     boolean more = rows.size() > size;
     var items = rows.subList(0, Math.min(size, rows.size()));
@@ -285,7 +285,7 @@ public final class SkillService {
           boolean active = enabled == null ? s.enabled() : enabled;
           if (deleted) active = false;
           String v = version == null ? s.currentVersionId() : version;
-          Version pack = repo.version(id, v);
+          SkillVersion pack = repo.version(id, v);
           if (pack == null) throw missing();
           if (active) {
             requireVersion(id, v);
@@ -308,7 +308,7 @@ public final class SkillService {
         });
   }
 
-  public FileEntry file(String skill, String version, String fileId) {
+  public SkillFileEntry file(String skill, String version, String fileId) {
     requireVersion(skill, version);
     return repo.files(version).stream()
         .filter(f -> f.id().equals(fileId))
@@ -321,12 +321,12 @@ public final class SkillService {
   }
 
   public byte[] export(String skill, String version) {
-    Version v = requireVersion(skill, version);
+    SkillVersion v = requireVersion(skill, version);
     return storage.export(v, repo.files(version));
   }
 
-  public Upload edit(String skill, String version, Map<String, String> edits) {
-    Version v = requireVersion(skill, version);
+  public SkillUpload edit(String skill, String version, Map<String, String> edits) {
+    SkillVersion v = requireVersion(skill, version);
     Map<String, byte[]> files = new LinkedHashMap<>();
     for (var f : repo.files(version)) files.put(f.relativePath(), storage.read(v, f));
     for (var e : edits.entrySet()) {

@@ -1,46 +1,46 @@
-package com.mojie.provider;
+package com.mojie.infrastructure.model;
 
 import com.mojie.agent.model.*;
-import com.mojie.agent.repository.jdbc.JdbcModelMetadataRepository;
+import com.mojie.agent.repository.ModelMetadataRepository;
 import com.mojie.agent.service.ModelMetadataResolver;
 import com.mojie.agent.service.port.ModelGateway;
 import com.mojie.common.error.BusinessException;
 import com.mojie.common.security.UserScope;
 import com.mojie.config.*;
-import com.mojie.infrastructure.model.HttpModelMetadataClient;
 import com.mojie.infrastructure.model.anthropic.AnthropicModelGateway;
 import com.mojie.infrastructure.model.openai.ChatCompletionsModelGateway;
+import com.mojie.provider.service.ProviderService;
+import com.mojie.provider.service.port.ProviderConnectionTester;
 import java.time.Clock;
 import java.util.*;
 import java.util.function.Consumer;
-import javax.sql.DataSource;
 import org.springframework.stereotype.Component;
 
 @Component
-public final class ProviderRuntime implements ModelGateway {
-  private final Providers providers;
+public final class ProviderRuntime implements ModelGateway, ProviderConnectionTester {
+  private final ProviderService providers;
   private final ModelMetadataProperties metadataProperties;
   private final ModelStreamingProperties streaming;
-  private final JdbcModelMetadataRepository cache;
+  private final ModelMetadataRepository cache;
   private final HttpModelMetadataClient client;
   private final Clock clock;
 
   public ProviderRuntime(
-      Providers providers,
+      ProviderService providers,
       ModelMetadataProperties metadataProperties,
       ModelStreamingProperties streaming,
-      DataSource db,
+      ModelMetadataRepository cache,
       HttpModelMetadataClient client,
       Clock clock) {
     this.providers = providers;
     this.metadataProperties = metadataProperties;
     this.streaming = streaming;
-    cache = new JdbcModelMetadataRepository(db);
+    this.cache = cache;
     this.client = client;
     this.clock = clock;
   }
 
-  public Providers.Selection selected() {
+  public ProviderService.Selection selected() {
     return UserScope.once(
         this,
         () -> {
@@ -111,6 +111,7 @@ public final class ProviderRuntime implements ModelGateway {
     return invoke(selection.config(), request, null);
   }
 
+  @Override
   public void test(UUID id) {
     var c = providers.selection(id).config();
     try {

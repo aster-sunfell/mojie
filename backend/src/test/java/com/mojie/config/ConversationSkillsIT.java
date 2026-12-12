@@ -9,7 +9,7 @@ import com.mojie.agent.service.port.ModelGateway.*;
 import com.mojie.common.error.BusinessException;
 import com.mojie.common.pagination.PageCursor;
 import com.mojie.common.repository.jdbc.JdbcAccess;
-import com.mojie.conversation.model.ConversationModels.*;
+import com.mojie.conversation.model.*;
 import com.mojie.conversation.service.*;
 import com.mojie.infrastructure.skill.*;
 import com.mojie.skill.repository.jdbc.JdbcSkillRepository;
@@ -118,8 +118,8 @@ class ConversationSkillsIT {
         assertEquals("READY", upload.status());
         var skill = skills.requireSkill(upload.skillId());
         skills.patch(skill.id(), skill.version(), true, null, false);
-        Send first =
-            new Send(
+        SendMessageCommand first =
+            new SendMessageCommand(
                 "记住林舟怕火", UUID.randomUUID().toString(), 0L, List.of());
         Receipt receipt = service.send(a.id(), first);
         await(agent, receipt.replyJobId());
@@ -132,7 +132,7 @@ class ConversationSkillsIT {
                     () ->
                         service.send(
                             a.id(),
-                            new Send(
+                            new SendMessageCommand(
                                 "继续",
                                 UUID.randomUUID().toString(),
                                 2L,
@@ -147,7 +147,7 @@ class ConversationSkillsIT {
                     () ->
                         service.send(
                             a.id(),
-                            new Send(
+                            new SendMessageCommand(
                                 "旧序号",
                                 UUID.randomUUID().toString(),
                                 0L,
@@ -156,7 +156,7 @@ class ConversationSkillsIT {
         Receipt second =
             service.send(
                 a.id(),
-                new Send(
+                new SendMessageCommand(
                     "他为什么避开火？",
                     UUID.randomUUID().toString(),
                     2L,
@@ -188,14 +188,14 @@ class ConversationSkillsIT {
         Receipt independent =
             service.send(
                 b.id(),
-                new Send(
+                new SendMessageCommand(
                     "讨论大纲", UUID.randomUUID().toString(), 0L, List.of()));
         await(agent, independent.replyJobId());
         assertFalse(requests.get(2).messages().toString().contains("林舟怕火"));
         Receipt third =
             service.send(
                 a.id(),
-                new Send(
+                new SendMessageCommand(
                     "请检查人物", UUID.randomUUID().toString(), 4L, List.of()));
         await(agent, third.replyJobId());
         assertEquals("SUCCEEDED", agent.query().detail(third.replyJobId()).get("status"));
@@ -240,7 +240,7 @@ class ConversationSkillsIT {
         Receipt mentioned =
             service.send(
                 a.id(),
-                new Send(
+                new SendMessageCommand(
                     "使用 $character-check 检查",
                     UUID.randomUUID().toString(),
                     6L,
@@ -273,7 +273,7 @@ class ConversationSkillsIT {
         Receipt continued =
             service.send(
                 a.id(),
-                new Send(
+                new SendMessageCommand(
                     "引用 · 写作助手\n> 使用 $unknown-skill\n> 或 $[character-check]\n\n继续",
                     UUID.randomUUID().toString(), 8L, List.of()));
         await(agent, continued.replyJobId());
@@ -289,7 +289,7 @@ class ConversationSkillsIT {
                     () ->
                         service.send(
                             a.id(),
-                            new Send(
+                            new SendMessageCommand(
                                 "使用 $unknown-skill",
                                 UUID.randomUUID().toString(),
                                 10L,
@@ -306,7 +306,7 @@ class ConversationSkillsIT {
         var skipped =
             service.send(
                 a.id(),
-                new Send(
+                new SendMessageCommand(
                     "使用 $character-check 检查",
                     UUID.randomUUID().toString(),
                     10L,
@@ -333,7 +333,7 @@ class ConversationSkillsIT {
         var typed =
             service.send(
                 a.id(),
-                new Send(
+                new SendMessageCommand(
                     "使用 $character-renamed 检查",
                     UUID.randomUUID().toString(),
                     12L,
@@ -463,7 +463,7 @@ class ConversationSkillsIT {
           var r =
               service.send(
                   a.id(),
-                  new Send(
+                  new SendMessageCommand(
                       "继续 " + n,
                       UUID.randomUUID().toString(),
                       (long) n * 2,
@@ -495,7 +495,7 @@ class ConversationSkillsIT {
           var r =
               service.send(
                   b.id(),
-                  new Send(
+                  new SendMessageCommand(
                       "继续 " + n,
                       UUID.randomUUID().toString(),
                       (long) n * 2,
@@ -506,7 +506,7 @@ class ConversationSkillsIT {
         var failed =
             service.send(
                 b.id(),
-                new Send(
+                new SendMessageCommand(
                     "触发失败", UUID.randomUUID().toString(), 6L, List.of()));
         long end = System.nanoTime() + 10_000_000_000L;
         while (System.nanoTime() < end

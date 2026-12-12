@@ -20,7 +20,7 @@ public interface ProjectRepository {
 
   ChapterOrder allocateChapterOrder(String projectId);
 
-  ProjectLock lockVisible(String projectId);
+  LockedProject lockVisible(String projectId);
 
   boolean hasProjectProposals(String projectId);
 

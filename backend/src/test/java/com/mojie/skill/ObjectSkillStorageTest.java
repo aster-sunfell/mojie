@@ -6,7 +6,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.mojie.support.TestObjects;
 import com.mojie.common.error.BusinessException;
 import com.mojie.infrastructure.skill.ObjectSkillStorage;
-import com.mojie.skill.model.SkillModels.*;
+import com.mojie.skill.model.*;
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -35,8 +35,8 @@ class ObjectSkillStorageTest {
                 "wrapped/SKILL.md", body(),
                 "wrapped/assets/b.bin", new byte[] {0, 1, (byte) 255},
                 "wrapped/empty/", new byte[0]));
-    Version v =
-        new Version(
+    SkillVersion v =
+        new SkillVersion(
             id,
             "",
             published.hash(),
@@ -47,11 +47,11 @@ class ObjectSkillStorageTest {
             published.files().size(),
             tree("{}"),
             "");
-    List<FileEntry> files =
+    List<SkillFileEntry> files =
         published.files().stream()
             .map(
                 f ->
-                    new FileEntry(
+                    new SkillFileEntry(
                         UUID.randomUUID().toString(),
                         id,
                         f.path(),

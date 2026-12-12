@@ -97,9 +97,9 @@ public final class JdbcProjectRepository implements ProjectRepository {
   }
 
   @Override
-  public ProjectLock lockVisible(String projectId) {
+  public LockedProject lockVisible(String projectId) {
     return db.firstRecord(
-        ProjectLock.class,
+        LockedProject.class,
         "SELECT id, active_reply_job_id FROM tb_project WHERE id = ?::uuid AND"
             + " deleted_at IS NULL FOR UPDATE",
         projectId);

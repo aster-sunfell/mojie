@@ -1,6 +1,7 @@
 package com.mojie.config;
 
 import com.mojie.agent.api.sse.ReplyJobEventStream;
+import com.mojie.agent.repository.ModelMetadataRepository;
 import com.mojie.agent.repository.jdbc.*;
 import com.mojie.agent.service.*;
 import com.mojie.agent.service.port.ModelGateway;
@@ -12,7 +13,6 @@ import com.mojie.content.service.ContentReadService;
 import com.mojie.infrastructure.model.*;
 import com.mojie.infrastructure.runtime.*;
 import com.mojie.proposal.repository.jdbc.JdbcProposalRepository;
-import com.mojie.provider.ProviderRuntime;
 import com.mojie.system.repository.jdbc.JdbcDatabaseProbe;
 import com.mojie.system.service.*;
 import java.nio.charset.StandardCharsets;
@@ -82,6 +82,11 @@ public class AgentConfiguration {
         toolContent,
         executor,
         startup);
+  }
+
+  @Bean
+  ModelMetadataRepository modelMetadataRepository(DataSource source) {
+    return new JdbcModelMetadataRepository(source);
   }
 
   @Bean(destroyMethod = "close")

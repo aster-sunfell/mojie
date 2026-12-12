@@ -5,6 +5,9 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.mojie.MojieApplication;
+import com.mojie.common.error.BusinessException;
+import com.mojie.common.security.UserScope;
+import com.mojie.infrastructure.model.ProviderRuntime;
 import com.mojie.support.*;
 import java.net.URI;
 import java.net.http.*;
@@ -100,6 +103,11 @@ class AccountIsolationIT {
         input.put("modelId", "model-b");
         expect(200, alice, "PUT", "/providers/" + id, input);
         expect(409, alice, "PUT", "/providers/" + id, input);
+        var oldJob = new UserScope.Execution(0, UUID.fromString(id), 1, null, () -> {});
+        try (var ignored = UserScope.worker(TestAccount.OWNER, oldJob).bind()) {
+          var error = assertThrows(BusinessException.class, app.getBean(ProviderRuntime.class)::selected);
+          assertEquals("PROVIDER_CHANGED", error.code());
+        }
         assertNotEquals(
             cipher,
             jdbc.queryForObject("SELECT encode(secret,'escape') FROM tb_provider", String.class));

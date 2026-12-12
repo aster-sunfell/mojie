@@ -4,6 +4,7 @@ import static com.mojie.common.model.JsonSupport.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 import com.mojie.agent.model.*;
+import com.mojie.agent.model.AuthorReplyDetail;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -76,7 +77,7 @@ class AuthorReplyTest {
     assertEquals(47000L, snapshot.processDurationMs());
     assertEquals(
         List.of("先核对章节。", "已阅读《深水》", "已搜索设定：“船” · 本次找到 1 处匹配", "未完成：处理请求"),
-        snapshot.activities().stream().map(AuthorReply.Activity::text).toList());
+        snapshot.activities().stream().map(AuthorReplyDetail.Activity::text).toList());
     assertEquals(List.of("这次处理未能完成。"), snapshot.activities().getLast().details());
     assertFalse(encode(snapshot).contains(PRIVATE));
     assertFalse(encode(snapshot).contains("version"));
@@ -95,7 +96,7 @@ class AuthorReplyTest {
         ReplyJobEventQueryService.forAuthor(
             "job", new ReplyJobEvent(2, "model.text.delta", payload, null));
     assertEquals(
-        tree(encode(new AuthorReply.Draft(AuthorReply.publicId("job", "text/2"), "公开进展"))),
+        tree(encode(new AuthorReplyDetail.Draft(AuthorReply.publicId("job", "text/2"), "公开进展"))),
         tree(encode(delta.payload())));
     var notice =
         ReplyJobEventQueryService.forAuthor(

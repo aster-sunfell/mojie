@@ -6,12 +6,22 @@ import static org.junit.jupiter.api.Assertions.*;
 import com.tngtech.archunit.core.domain.*;
 import com.tngtech.archunit.core.importer.*;
 import org.junit.jupiter.api.Test;
+import org.springframework.web.bind.annotation.RestController;
 
 class LayerRulesTest {
   static final JavaClasses CLASSES =
       new ClassFileImporter()
           .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
           .importPackages("com.mojie");
+
+  @Test
+  void restControllersBelongToBusinessApiPackages() {
+    classes()
+        .that().areAnnotatedWith(RestController.class)
+        .should().resideInAPackage("com.mojie.*.api..")
+        .andShould().resideOutsideOfPackages("com.mojie.common..", "com.mojie.config..", "com.mojie.infrastructure..")
+        .check(CLASSES);
+  }
 
   @Test
   void interfaceLayerDependsOnBusinessServices() {

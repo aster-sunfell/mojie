@@ -1,19 +1,18 @@
 package com.mojie.conversation.repository.jdbc;
 
 import com.mojie.common.repository.jdbc.JdbcAccess;
+import com.mojie.conversation.repository.TitleJobRepository;
 import javax.sql.DataSource;
 
-public final class JdbcTitleJobRepository {
+public final class JdbcTitleJobRepository implements TitleJobRepository {
   private final JdbcAccess db;
 
   public JdbcTitleJobRepository(DataSource source) {
     db = new JdbcAccess(source);
   }
 
-  public record Claim(String id, String userId, int attemptCount) {}
-  public record Input(String titleSource, String content, String modelId, String providerId, long providerRevision) {}
-
   // The increasing attempt number fences a worker returning after its lease expired.
+  @Override
   public Claim claim() {
     return db.firstRecord(Claim.class, """
         WITH candidate AS (
@@ -28,6 +27,7 @@ public final class JdbcTitleJobRepository {
         """);
   }
 
+  @Override
   public Input input(String id) {
     return db.firstRecord(Input.class, """
         SELECT c.title_source,m.content,j.model_id,j.config_snapshot->>'providerId' AS provider_id,
@@ -38,6 +38,7 @@ public final class JdbcTitleJobRepository {
   }
 
   // Called inside a transaction. Always lock the attempt before applying its output.
+  @Override
   public void finish(Claim job, String title, String errorCode, String detail) {
     var row = db.first("""
         SELECT conversation_id FROM tb_conversation_title_job

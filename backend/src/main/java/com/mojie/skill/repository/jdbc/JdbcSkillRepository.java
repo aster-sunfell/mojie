@@ -4,7 +4,7 @@ import static com.mojie.common.model.JsonSupport.*;
 
 import com.mojie.common.error.BusinessException;
 import com.mojie.common.repository.jdbc.JdbcAccess;
-import com.mojie.skill.model.SkillModels.*;
+import com.mojie.skill.model.*;
 import com.mojie.skill.repository.SkillRepository;
 import java.util.*;
 import javax.sql.DataSource;
@@ -16,8 +16,8 @@ public final class JdbcSkillRepository implements SkillRepository {
     db = new JdbcAccess(source);
   }
 
-  public List<Version> allReadyVersions() {
-    return db.records(Version.class, "SELECT * FROM tb_skill_version WHERE status='READY'");
+  public List<SkillVersion> allReadyVersions() {
+    return db.records(SkillVersion.class, "SELECT * FROM tb_skill_version WHERE status='READY'");
   }
 
   public List<com.mojie.skill.model.RecoveryModels.FailedUpload> unfinishedUploads() {
@@ -59,8 +59,8 @@ public final class JdbcSkillRepository implements SkillRepository {
         "SELECT * FROM tb_skill WHERE enabled AND deleted_at IS NULL ORDER BY" + " name,id");
   }
 
-  public List<Reference> references() {
-    return db.records(Reference.class, """
+  public List<SkillReference> references() {
+    return db.records(SkillReference.class, """
         SELECT s.id, s.name, v.metadata->>'description' AS description
           FROM tb_skill s JOIN tb_skill_version v ON v.id=s.current_version_id
          WHERE s.enabled AND s.deleted_at IS NULL AND v.status='READY'
@@ -68,17 +68,17 @@ public final class JdbcSkillRepository implements SkillRepository {
         """);
   }
 
-  public Version version(String skill, String version) {
+  public SkillVersion version(String skill, String version) {
     return db.firstRecord(
-        Version.class,
+        SkillVersion.class,
         "SELECT * FROM tb_skill_version WHERE skill_id=?::uuid AND id=?::uuid",
         skill,
         version);
   }
 
-  public List<Version> versions(String skill, String time, String id, int size) {
+  public List<SkillVersion> versions(String skill, String time, String id, int size) {
     return db.records(
-        Version.class,
+        SkillVersion.class,
         "SELECT * FROM tb_skill_version WHERE skill_id=?::uuid AND (?::timestamptz IS NULL OR"
             + " (created_at,id)<(?::timestamptz,?::uuid)) ORDER BY created_at DESC,id DESC LIMIT ?",
         skill,
@@ -88,15 +88,15 @@ public final class JdbcSkillRepository implements SkillRepository {
         size);
   }
 
-  public List<FileEntry> files(String version) {
+  public List<SkillFileEntry> files(String version) {
     return db.records(
-        FileEntry.class,
+        SkillFileEntry.class,
         "SELECT * FROM tb_skill_file WHERE version_id=?::uuid ORDER BY relative_path",
         version);
   }
 
-  public Upload upload(String id) {
-    return db.firstRecord(Upload.class, "SELECT * FROM tb_skill_upload WHERE id=?::uuid", id);
+  public SkillUpload upload(String id) {
+    return db.firstRecord(SkillUpload.class, "SELECT * FROM tb_skill_upload WHERE id=?::uuid", id);
   }
 
   public boolean hasVersion(String id) {
@@ -138,7 +138,7 @@ public final class JdbcSkillRepository implements SkillRepository {
         upload);
   }
 
-  public Skill publish(String skill, String upload, Published pack, String compatibility) {
+  public Skill publish(String skill, String upload, PublishedSkillPackage pack, String compatibility) {
     lockQuota();
     if (skill == null) {
       if (db.first(

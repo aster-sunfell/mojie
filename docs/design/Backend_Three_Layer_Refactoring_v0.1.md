@@ -38,7 +38,7 @@
 
 已有隔离应保留：`AgentLoop` 通过 `ModelGateway`、`AgentTool`、`LoopTrace` 工作；工具上下文按 Run 独立创建。这些边界可以继续使用，重构不要求重写循环算法或提供方协议。
 
-迁移后的主要源码入口为 [章节业务](../../backend/src/main/java/com/mojie/content/service/ChapterService.java)、[任务接口](../../backend/src/main/java/com/mojie/agent/api/AgentRunController.java) 和 [运行业务入口](../../backend/src/main/java/com/mojie/agent/service/RunService.java)。源码中的最新审核逻辑优先于尚未同步的旧运行文档描述。
+迁移后的主要源码入口为 [章节业务](../../backend/src/main/java/com/mojie/content/service/ChapterService.java)、[任务接口](../../backend/src/main/java/com/mojie/agent/api/ReplyJobController.java) 和 [运行业务入口](../../backend/src/main/java/com/mojie/agent/service/ReplyJobService.java)。源码中的最新审核逻辑优先于尚未同步的旧运行文档描述。
 
 ## 3 三层职责与依赖
 

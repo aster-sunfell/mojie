@@ -1,6 +1,6 @@
 package com.mojie.conversation.repository;
 
-import com.mojie.conversation.model.ConversationModels.*;
+import com.mojie.conversation.model.*;
 import java.util.List;
 
 public interface ConversationRepository {
@@ -24,7 +24,7 @@ public interface ConversationRepository {
 
   DisplayMessage message(String conversation, String id);
 
-  Existing existing(String client);
+  ExistingSubmission existing(String client);
 
   String insertMessage(String conversation, long seq, String content, String skillMentions);
 
@@ -47,9 +47,9 @@ public interface ConversationRepository {
 
   ReplyJobContext replyJobContext(String replyJobId);
 
-  List<Protocol> history(String conversation, long boundary, long after);
+  List<ProtocolMessage> history(String conversation, long boundary, long after);
 
-  Summary summary(String conversation, long boundary);
+  ConversationSummary summary(String conversation, long boundary);
 
   void saveSummary(
       String conversation,

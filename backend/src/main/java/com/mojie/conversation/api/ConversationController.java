@@ -1,6 +1,6 @@
 package com.mojie.conversation.api;
 
-import com.mojie.conversation.model.ConversationModels.*;
+import com.mojie.conversation.model.*;
 import com.mojie.conversation.service.ConversationService;
 import java.util.*;
 import org.springframework.http.*;
@@ -35,10 +35,10 @@ public final class ConversationController {
     return service.get(id);
   }
 
-  public record Patch(Long expectedVersion, String title) {}
+  public record RenameConversationRequest(Long expectedVersion, String title) {}
 
   @PatchMapping("/conversations/{id}")
-  public Conversation patch(@PathVariable String id, @RequestBody Patch p) {
+  public Conversation patch(@PathVariable String id, @RequestBody RenameConversationRequest p) {
     if (p.expectedVersion() == null) throw new IllegalArgumentException("expectedVersion required");
     return service.patch(id, p.expectedVersion(), p.title());
   }
@@ -57,16 +57,23 @@ public final class ConversationController {
     return service.messages(id, cursor, limit);
   }
 
-  @PostMapping("/conversations/{id}/messages")
-  public ResponseEntity<Receipt> send(@PathVariable String id, @RequestBody Send p) {
-    return ResponseEntity.accepted().body(service.send(id, p));
+  public record SendMessageRequest(
+      String content, String clientRequestId, Long expectedConversationSeq, List<SkillMention> skillMentions) {
+    SendMessageCommand command() {
+      return new SendMessageCommand(content, clientRequestId, expectedConversationSeq, skillMentions);
+    }
   }
 
-  public record Retry(String clientRequestId) {}
+  @PostMapping("/conversations/{id}/messages")
+  public ResponseEntity<Receipt> send(@PathVariable String id, @RequestBody SendMessageRequest request) {
+    return ResponseEntity.accepted().body(service.send(id, request.command()));
+  }
+
+  public record RetryMessageRequest(String clientRequestId) {}
 
   @PostMapping("/conversations/{id}/messages/{message}/retry")
   public ResponseEntity<Receipt> retry(
-      @PathVariable String id, @PathVariable String message, @RequestBody Retry p) {
+      @PathVariable String id, @PathVariable String message, @RequestBody RetryMessageRequest p) {
     return ResponseEntity.accepted().body(service.retry(id, message, p.clientRequestId()));
   }
 }

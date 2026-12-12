@@ -1,4 +1,4 @@
-package com.mojie.config;
+package com.mojie.conversation.service;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -10,7 +10,7 @@ import java.util.*;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 
-class ConversationTitleWorkerIT {
+class TitleJobServiceIT {
   @Test void retriesOneJobAndNeverOverwritesAManualTitle() throws Exception {
     try (var schema = new TestDatabase()) {
       var source = schema.source();
@@ -26,23 +26,21 @@ class ConversationTitleWorkerIT {
         assertNull(jobs.claim());
         String m = conversations.insertMessage(c.id(), 1, "想写一段夏日回忆", "[]");
         conversations.enqueueTitle(c.id(), m, "model", "{}");
-        try (var failure = new ConversationTitleWorker(jobs, tx, (input, request) -> {
+        var failure = new TitleJobService(jobs, tx, (input, request) -> {
           throw new ModelException("MODEL_TIMEOUT", "timeout");
-        })) {
-          failure.runNext();
-        }
+        });
+        failure.runNext();
         var queued = db.first("SELECT id,status,attempt_count FROM tb_conversation_title_job WHERE conversation_id=?::uuid", c.id());
         assertEquals("QUEUED", queued.get("status"));
         assertEquals(1, queued.get("attemptCount"));
         db.update("UPDATE tb_conversation_title_job SET queued_at=now() WHERE id=?::uuid", queued.get("id"));
-        try (var worker = new ConversationTitleWorker(jobs, tx, (input, request) -> {
+        var titles = new TitleJobService(jobs, tx, (input, request) -> {
           assertTrue(request.tools().isEmpty());
           assertEquals("想写一段夏日回忆", input.content());
           if (rename) assertEquals(1, conversations.patch(c.id(), c.version(), "自己的标题"));
           return new Response("夏日回忆", List.of(), FinishReason.FINAL, "test", "stop", Map.of());
-        })) {
-          worker.runNext();
-        }
+        });
+        titles.runNext();
         var saved = conversations.get(c.id(), false);
         assertEquals(rename ? "自己的标题" : "夏日回忆", saved.title());
         assertEquals(rename ? "MANUAL" : "AI", saved.titleSource());

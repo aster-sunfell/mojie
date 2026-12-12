@@ -2,7 +2,7 @@ package com.mojie.skill.api;
 
 import com.mojie.agent.service.ReplyJobQueryService;
 import com.mojie.common.error.BusinessException;
-import com.mojie.skill.model.SkillModels.*;
+import com.mojie.skill.model.*;
 import com.mojie.skill.service.SkillService;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -43,10 +43,10 @@ public final class SkillController {
     return service.detail(id);
   }
 
-  public record Patch(Long expectedVersion, Boolean enabled, String currentVersionId) {}
+  public record UpdateSkillRequest(Long expectedVersion, Boolean enabled, String currentVersionId) {}
 
   @PatchMapping("/skills/{id}")
-  public Object patch(@PathVariable String id, @RequestBody Patch p) {
+  public Object patch(@PathVariable String id, @RequestBody UpdateSkillRequest p) {
     if (p.expectedVersion() == null) throw new IllegalArgumentException("expectedVersion required");
     return service.patch(
         id, p.expectedVersion(), p.enabled(), p.currentVersionId(), false);
@@ -58,36 +58,36 @@ public final class SkillController {
   }
 
   @GetMapping("/skill-uploads/{id}")
-  public Upload upload(@PathVariable String id) {
+  public SkillUpload upload(@PathVariable String id) {
     return service.upload(id);
   }
 
   @PostMapping(value = "/skills/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-  public ResponseEntity<Upload> importFiles(
+  public ResponseEntity<SkillUpload> importFiles(
       @RequestParam("files") List<MultipartFile> files,
       @RequestParam(required = false) List<String> paths) {
     return ResponseEntity.accepted().body(importFiles(null, files, paths));
   }
 
   @PostMapping(value = "/skills/{id}/versions", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-  public ResponseEntity<Upload> update(
+  public ResponseEntity<SkillUpload> update(
       @PathVariable String id,
       @RequestParam("files") List<MultipartFile> files,
       @RequestParam(required = false) List<String> paths) {
     return ResponseEntity.accepted().body(importFiles(id, files, paths));
   }
 
-  public record Edit(String baseVersionId, Map<String, String> files) {}
+  public record EditSkillVersionRequest(String baseVersionId, Map<String, String> files) {}
 
   @PostMapping(value = "/skills/{id}/versions", consumes = MediaType.APPLICATION_JSON_VALUE)
-  public ResponseEntity<Upload> edit(@PathVariable String id, @RequestBody Edit e) {
+  public ResponseEntity<SkillUpload> edit(@PathVariable String id, @RequestBody EditSkillVersionRequest e) {
     if (e.files() == null || e.files().isEmpty())
       throw new IllegalArgumentException("files required");
     return ResponseEntity.accepted()
         .body(service.edit(id, e.baseVersionId(), e.files()));
   }
 
-  private Upload importFiles(String skill, List<MultipartFile> files, List<String> paths) {
+  private SkillUpload importFiles(String skill, List<MultipartFile> files, List<String> paths) {
     if (files.isEmpty() || files.size() > 500 || paths != null && paths.size() != files.size())
       throw new IllegalArgumentException("Invalid file list");
     long total = 0;

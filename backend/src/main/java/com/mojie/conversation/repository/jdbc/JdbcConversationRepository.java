@@ -1,7 +1,7 @@
 package com.mojie.conversation.repository.jdbc;
 
 import com.mojie.common.repository.jdbc.JdbcAccess;
-import com.mojie.conversation.model.ConversationModels.*;
+import com.mojie.conversation.model.*;
 import com.mojie.conversation.repository.ConversationRepository;
 import java.util.*;
 import javax.sql.DataSource;
@@ -104,9 +104,9 @@ public final class JdbcConversationRepository implements ConversationRepository 
         id);
   }
 
-  public Existing existing(String client) {
+  public ExistingSubmission existing(String client) {
     return db.firstRecord(
-        Existing.class,
+        ExistingSubmission.class,
         "SELECT"
             + " r.id,r.request_digest,r.trigger_message_id,r.status,m.seq,r.conversation_id,r.retry_of_job_id"
             + " FROM tb_conversation_reply_job r LEFT JOIN tb_conversation_message m ON"
@@ -197,9 +197,9 @@ VALUES(?::uuid,?::uuid,?::uuid,?,?::uuid,?,?,?,?,?::jsonb,'QUEUED',clock_timesta
         replyJobId);
   }
 
-  public List<Protocol> history(String conversation, long boundary, long after) {
+  public List<ProtocolMessage> history(String conversation, long boundary, long after) {
     return db.records(
-        Protocol.class,
+        ProtocolMessage.class,
 """
 SELECT p.id,p.reply_job_id,p.message_seq,p.role,p.content,p.tool_call_id,p.tool_execution_id,r.status AS reply_job_status,c.finish_reason,m.seq AS turn_seq
 FROM tb_conversation_message m JOIN tb_conversation_reply_job r ON r.id=m.reply_job_id JOIN tb_agent_message p ON p.reply_job_id=r.id
@@ -213,9 +213,9 @@ ORDER BY m.seq,p.message_seq
         after);
   }
 
-  public Summary summary(String conversation, long boundary) {
+  public ConversationSummary summary(String conversation, long boundary) {
     return db.firstRecord(
-        Summary.class,
+        ConversationSummary.class,
         "SELECT id,covered_seq,summary FROM tb_conversation_compaction WHERE"
             + " conversation_id=?::uuid AND covered_seq<=? ORDER BY covered_seq DESC,created_at"
             + " DESC LIMIT 1",

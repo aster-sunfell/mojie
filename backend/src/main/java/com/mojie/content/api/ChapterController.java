@@ -23,7 +23,7 @@ public final class ChapterController {
     return Map.of("data", value);
   }
 
-  public record Title(String title) {}
+  public record ChapterTitleRequest(String title) {}
 
   public record ChoiceRequest(Integer itemId, String status, String editedContent) {}
 
@@ -40,7 +40,7 @@ public final class ChapterController {
     }
   }
 
-  public record Body(
+  public record SaveChapterContentRequest(
       String content, Integer expectedVersion, List<ReviewRequest> proposalReviews) {}
 
   @GetMapping("/projects/{id}/chapters")
@@ -53,7 +53,7 @@ public final class ChapterController {
 
   @PostMapping("/projects/{id}/chapters")
   public ResponseEntity<Map<String, Object>> createChapter(
-      @PathVariable String id, @RequestBody Title body) {
+      @PathVariable String id, @RequestBody ChapterTitleRequest body) {
     return ResponseEntity.status(201).body(data(chapters.createChapter(id, body.title())));
   }
 
@@ -63,12 +63,14 @@ public final class ChapterController {
   }
 
   @PatchMapping("/chapters/{id}")
-  public Map<String, Object> renameChapter(@PathVariable String id, @RequestBody Title body) {
+  public Map<String, Object> renameChapter(
+      @PathVariable String id, @RequestBody ChapterTitleRequest body) {
     return data(chapters.renameChapter(id, body.title()));
   }
 
   @PutMapping("/chapters/{id}/content")
-  public Map<String, Object> saveChapter(@PathVariable String id, @RequestBody Body body) {
+  public Map<String, Object> saveChapter(
+      @PathVariable String id, @RequestBody SaveChapterContentRequest body) {
     if (body.expectedVersion() == null)
       throw new IllegalArgumentException("expectedVersion is required");
     return data(

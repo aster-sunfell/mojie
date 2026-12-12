@@ -6,19 +6,19 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.mojie.agent.service.port.ModelGateway.ToolSpec;
 import com.mojie.agent.service.tool.*;
 import com.mojie.common.error.BusinessException;
-import com.mojie.conversation.repository.ConversationRepository;
-import com.mojie.skill.model.SkillModels.*;
+import com.mojie.skill.model.*;
 import java.nio.*;
 import java.nio.charset.*;
 import java.util.*;
+import java.util.function.Predicate;
 
 public final class SkillTools {
   private final SkillService service;
-  private final ConversationRepository conversations;
+  private final Predicate<String> hasConversationContext;
 
-  public SkillTools(SkillService service, ConversationRepository conversations) {
+  public SkillTools(SkillService service, Predicate<String> hasConversationContext) {
     this.service = service;
-    this.conversations = conversations;
+    this.hasConversationContext = hasConversationContext;
   }
 
   public List<Map<String, Object>> directory(String replyJobId) {
@@ -57,8 +57,7 @@ public final class SkillTools {
   }
 
   private ReplyJobSkill authorized(String replyJobId, String id, boolean loaded) {
-    var meta = conversations.replyJobContext(replyJobId);
-    if (meta == null || meta.conversationId() == null)
+    if (!hasConversationContext.test(replyJobId))
       throw new BusinessException("SKILL_UNAVAILABLE", "Skill tools are unavailable for this task");
     var skill = service.requireSkill(id);
     if (!skill.enabled()) throw new BusinessException("SKILL_UNAVAILABLE", "Skill is disabled");
@@ -82,9 +81,9 @@ public final class SkillTools {
     if (!s.loaded()
         && service.repository().replyJobSkills(replyJobId).stream().filter(ReplyJobSkill::loaded).count() >= 8)
       throw new BusinessException("SKILL_UPLOAD_LIMIT_EXCEEDED", "This reply job has loaded 8 Skills");
-    Version v = service.requireVersion(id, s.versionId());
+    SkillVersion v = service.requireVersion(id, s.versionId());
     var files = service.repository().files(v.id());
-    FileEntry body =
+    SkillFileEntry body =
         files.stream()
             .filter(f -> f.relativePath().equals("SKILL.md"))
             .findFirst()
@@ -185,7 +184,7 @@ public final class SkillTools {
 
   private Map<String, Object> readFile(String replyJobId, String skill, JsonNode args) {
     ReplyJobSkill s = authorized(replyJobId, skill, true);
-    Version v = service.repository().version(skill, s.versionId());
+    SkillVersion v = service.repository().version(skill, s.versionId());
     String path = required(args, "relativePath");
     var file =
         service.repository().files(v.id()).stream()

@@ -7,7 +7,7 @@ import com.mojie.common.error.*;
 import com.mojie.common.pagination.*;
 import com.mojie.common.transaction.TransactionRunner;
 import com.mojie.content.service.*;
-import com.mojie.conversation.model.ConversationModels.*;
+import com.mojie.conversation.model.*;
 import com.mojie.conversation.repository.ConversationRepository;
 import com.mojie.skill.service.SkillService;
 import com.mojie.proposal.service.ProposalService;
@@ -277,13 +277,13 @@ public final class ConversationService {
     return List.copyOf(unique.values());
   }
 
-  public Receipt send(String id, Send input) {
+  public Receipt send(String id, SendMessageCommand input) {
     return submit(id, input, null);
   }
 
   public Receipt retry(String id, String message, String client) {
     Conversation c = get(id);
-    Existing accepted = repo.existing(client);
+    ExistingSubmission accepted = repo.existing(client);
     if (accepted != null) {
       if (!Objects.equals(accepted.conversationId(), id)
           || !Objects.equals(accepted.triggerMessageId(), message)
@@ -297,10 +297,10 @@ public final class ConversationService {
         || !m.role().equals("USER")
         || !Set.of("FAILED", "CANCELLED").contains(m.status()))
       throw new IllegalArgumentException("Only a failed or cancelled message can be retried");
-    return submit(id, new Send(m.content(), client, c.lastSeq(), retryMentions(m)), m);
+    return submit(id, new SendMessageCommand(m.content(), client, c.lastSeq(), retryMentions(m)), m);
   }
 
-  private Receipt submit(String id, Send input, DisplayMessage retry) {
+  private Receipt submit(String id, SendMessageCommand input, DisplayMessage retry) {
     if (input.content() == null
         || input.content().isBlank()
         || input.content().codePointCount(0, input.content().length()) > 8000
@@ -323,7 +323,7 @@ public final class ConversationService {
             retry == null ? "" : retry.id());
     String digest = hash(encode(identity));
     Conversation before = get(id);
-    Existing existing = repo.existing(input.clientRequestId());
+    ExistingSubmission existing = repo.existing(input.clientRequestId());
     if (existing != null) return existing(existing, digest);
     if (!configured.getAsBoolean())
       throw new BusinessException(
@@ -335,7 +335,7 @@ public final class ConversationService {
             access.lock(before.projectId(), false);
             Conversation c = repo.get(id, true);
             if (c == null) throw missing();
-            Existing winner = repo.existing(input.clientRequestId());
+            ExistingSubmission winner = repo.existing(input.clientRequestId());
             if (winner != null) {
               return existing(winner, digest);
             }
@@ -419,13 +419,13 @@ public final class ConversationService {
           });
     } catch (StorageException failure) {
       if (!failure.hasSqlState("23505")) throw failure;
-      Existing winner = repo.existing(input.clientRequestId());
+      ExistingSubmission winner = repo.existing(input.clientRequestId());
       if (winner == null) throw failure;
       return existing(winner, digest);
     }
   }
 
-  private Receipt existing(Existing e, String digest) {
+  private Receipt existing(ExistingSubmission e, String digest) {
     if (!e.requestDigest().trim().equals(digest))
       throw new BusinessException(
           "IDEMPOTENCY_CONFLICT", "Request key belongs to different content");

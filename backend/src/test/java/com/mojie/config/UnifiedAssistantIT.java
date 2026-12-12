@@ -8,7 +8,7 @@ import com.mojie.agent.service.port.ModelGateway;
 import com.mojie.agent.service.port.ModelGateway.*;
 import com.mojie.common.error.BusinessException;
 import com.mojie.common.pagination.PageCursor;
-import com.mojie.conversation.model.ConversationModels.*;
+import com.mojie.conversation.model.*;
 import com.mojie.infrastructure.skill.*;
 import com.mojie.skill.repository.jdbc.JdbcSkillRepository;
 import com.mojie.skill.service.SkillService;
@@ -217,7 +217,7 @@ class UnifiedAssistantIT {
         content.saves().saveChapter(other.get(), "第二章矛盾原文", 1);
         var conversation = service.create(project);
 
-        Send directInput = send("DIRECT", 0);
+        SendMessageCommand directInput = send("DIRECT", 0);
         var direct = service.send(conversation.id(), directInput);
         var snapshot = await(agent, direct.replyJobId(), "SUCCEEDED");
         assertFalse(snapshot.containsKey("taskType"));
@@ -288,8 +288,8 @@ class UnifiedAssistantIT {
     }
   }
 
-  private static Send send(String content, long seq) {
-    return new Send(
+  private static SendMessageCommand send(String content, long seq) {
+    return new SendMessageCommand(
         content, UUID.randomUUID().toString(), seq, List.of());
   }
 

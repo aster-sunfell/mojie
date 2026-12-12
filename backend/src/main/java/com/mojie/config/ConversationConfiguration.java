@@ -9,9 +9,11 @@ import com.mojie.common.pagination.PageCursor;
 import com.mojie.common.security.UserScope;
 import com.mojie.common.transaction.TransactionRunner;
 import com.mojie.conversation.repository.jdbc.JdbcConversationRepository;
+import com.mojie.conversation.repository.jdbc.JdbcTitleJobRepository;
 import com.mojie.conversation.service.*;
+import com.mojie.infrastructure.model.ProviderRuntime;
+import com.mojie.infrastructure.runtime.ConversationTitleWorker;
 import com.mojie.infrastructure.skill.*;
-import com.mojie.provider.ProviderRuntime;
 import com.mojie.skill.repository.jdbc.JdbcSkillRepository;
 import com.mojie.skill.service.*;
 import java.net.URI;
@@ -80,12 +82,13 @@ public class ConversationConfiguration {
   @Bean(initMethod = "start", destroyMethod = "close")
   ConversationTitleWorker conversationTitleWorker(
       DataSource db, TransactionRunner tx, ProviderRuntime runtime, StartupLifecycle startup) {
-    return new ConversationTitleWorker(
-        new com.mojie.conversation.repository.jdbc.JdbcTitleJobRepository(db),
+    var titles = new TitleJobService(
+        new JdbcTitleJobRepository(db),
         tx,
         (input, request) ->
             runtime.callSnapshot(
                 UUID.fromString(input.providerId()), input.providerRevision(), request));
+    return new ConversationTitleWorker(titles);
   }
 
   @Bean
@@ -127,7 +130,10 @@ public class ConversationConfiguration {
       Supplier<Map<String, Object>> metadata) {
     var repository = new JdbcConversationRepository(db);
     var event = new JdbcReplyJobEventRepository(db);
-    var tools = new SkillTools(skills, repository);
+    var tools = new SkillTools(skills, replyJobId -> {
+      var context = repository.replyJobContext(replyJobId);
+      return context != null && context.conversationId() != null;
+    });
     agent
         .replyJobs()
         .conversationRuntime(new ContextBuilder(repository, tools, model, agent.trace(), tx));
