@@ -1,2 +1,5 @@
 [languages.java]
 jdtlsShared = true
+
+[spelling]
+projectWords = ["mojie"]

@@ -59,6 +59,16 @@ public final class JdbcSkillRepository implements SkillRepository {
         "SELECT * FROM tb_skill WHERE enabled AND deleted_at IS NULL ORDER BY" + " name,id");
   }
 
+  public List<CatalogRow> enabledCatalog() {
+    return db.records(CatalogRow.class, """
+        SELECT s.id AS skill_id, v.id AS version_id, v.metadata,
+               ARRAY(SELECT relative_path FROM tb_skill_file WHERE version_id=v.id ORDER BY relative_path) AS paths
+          FROM tb_skill s JOIN tb_skill_version v ON v.id=s.current_version_id
+         WHERE s.enabled AND s.deleted_at IS NULL AND v.status='READY'
+         ORDER BY s.name,s.id
+        """);
+  }
+
   public List<SkillReference> references() {
     return db.records(SkillReference.class, """
         SELECT s.id, s.name, v.metadata->>'description' AS description

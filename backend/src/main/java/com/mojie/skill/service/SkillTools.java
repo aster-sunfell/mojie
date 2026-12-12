@@ -23,22 +23,21 @@ public final class SkillTools {
 
   public List<Map<String, Object>> directory(String replyJobId) {
     return service.replyJobSkills(replyJobId).stream()
-        .map(
-            s ->
-                Map.<String, Object>of(
-                    "skillId",
-                    s.skillId(),
-                    "name",
-                    s.metadata().path("name").asText(),
-                    "description",
-                    s.metadata().path("description").asText(),
-                    "versionId",
-                    s.versionId(),
-                    "readLocation",
-                    "read_skill(" + s.skillId() + ")",
-                    "compatibility",
-                    s.compatibility()))
+        .map(s -> catalogEntry(s.skillId(), s.versionId(), s.metadata(), s.compatibility()))
         .toList();
+  }
+
+  public static List<Map<String, Object>> previewDirectory(SkillService service) {
+    return service.repository().enabledCatalog().stream()
+        .map(s -> catalogEntry(s.skillId(), s.versionId(), s.metadata(),
+            JSON.valueToTree(SkillPolicy.compatibility(s.paths(), s.metadata()))))
+        .toList();
+  }
+
+  private static Map<String, Object> catalogEntry(String id, String version, JsonNode metadata, JsonNode compatibility) {
+    return Map.of("skillId", id, "name", metadata.path("name").asText(),
+        "description", metadata.path("description").asText(), "versionId", version,
+        "readLocation", "read_skill(" + id + ")", "compatibility", compatibility);
   }
 
   public List<Map<String, Object>> explicit(String replyJobId) {

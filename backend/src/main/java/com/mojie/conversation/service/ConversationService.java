@@ -10,6 +10,7 @@ import com.mojie.content.service.*;
 import com.mojie.conversation.model.*;
 import com.mojie.conversation.repository.ConversationRepository;
 import com.mojie.skill.service.SkillService;
+import com.mojie.skill.service.SkillTools;
 import com.mojie.proposal.service.ProposalService;
 import java.util.*;
 import java.util.function.BooleanSupplier;
@@ -117,6 +118,21 @@ public final class ConversationService {
     this.config = config;
     this.schema = schema;
     this.configured = configured;
+  }
+
+  public ContextUsage.Preview contextUsage(String project, String id) {
+    UUID.fromString(project);
+    if (!configured.getAsBoolean()) throw new BusinessException("MODEL_ERROR", "Model unavailable");
+    var snapshot = config.get();
+    return tx.readSnapshot(() -> {
+      access.requireVisible(project);
+      Conversation conversation = id == null ? null : get(id);
+      if (conversation != null && !project.equals(conversation.projectId())) throw missing();
+      var directory = SkillTools.previewDirectory(skills);
+      return ContextUsage.preview(project, conversation, repo, directory, schema, model.get(),
+          ((Number) snapshot.get("contextWindowTokens")).intValue(),
+          ((Number) snapshot.get("maxOutputTokens")).intValue());
+    });
   }
 
   public Conversation create(String project) {

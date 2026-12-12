@@ -7,10 +7,24 @@ for (const mobile of [false, true]) {
     const state = await mockWorkspace(page, { history: false })
     await page.goto('/projects/p/chapters/c')
     await openChat(page, null)
+    const welcome = page.getByRole('heading', { name: '想聊聊作品的哪一部分？' })
+    await expect(welcome).toBeVisible()
+    const panel = await page.locator('.conversationPanel').boundingBox()
+    const box = page.locator('.assistantInputBox')
+    const start = await box.boundingBox()
+    const groupCenter = ((await welcome.boundingBox()).y + start.y + start.height) / 2 - panel.y
+    expect(groupCenter).toBeGreaterThan(panel.height * 0.4)
+    expect(groupCenter).toBeLessThan(panel.height * 0.5)
     await page.getByRole('textbox', { name: '对话消息' }).fill('检查林舟的人物动机')
     await page.getByRole('button', { name: '发送', exact: true }).click()
     const assistant = page.locator('.conversationMessage.assistant')
     await expect(assistant).toBeVisible()
+    await expect(welcome).toBeHidden()
+    const status = page.locator('.workTabBar').getByRole('status')
+    await expect(status).toHaveText(/正在处理|正在重连/)
+    await expect(page.locator('.conversationPanel').getByRole('heading')).toHaveCount(0)
+    const bottom = await box.boundingBox()
+    expect(panel.y + panel.height - bottom.y - bottom.height).toBeLessThan(55)
     const job = state.replyJobs[0], conversation = state.conversations[0]
     job.activities = [
       { id: 'reading', kind: 'commentary', text: '我先阅读本章，再核对人物设定，重点检查林舟的动机是否一致。' },
@@ -40,6 +54,7 @@ for (const mobile of [false, true]) {
     state.messages[conversation.id].push({ id: 'answer', role: 'ASSISTANT', content: job.analysis, replyJobId: job.id, status: 'SUCCEEDED', seq: ++conversation.lastSeq })
     const answer = assistant.getByText(job.analysis, { exact: true })
     await expect(answer).toBeVisible()
+    await expect(status).toBeHidden()
     await expect(assistant).toHaveCount(1)
     await expect(assistant).toHaveAttribute('data-test-identity', 'original-assistant')
     await expect(page.getByText(job.analysis, { exact: true })).toHaveCount(1)
@@ -68,6 +83,24 @@ for (const mobile of [false, true]) {
   })
 }
 
+test('unconfigured model has one setup link and leaves the empty composer available for drafts', async ({ page }) => {
+  await mockWorkspace(page, { history: false })
+  await page.route('**/api/v1/system/capabilities', route => route.fulfill({ json: { data: { agentConfigured: false } } }))
+  await page.goto('/projects/p/chapters/c')
+  await openChat(page, null)
+  await expect(page.getByRole('link', { name: '配置默认模型' })).toHaveAttribute('href', '/settings/providers')
+  await expect(page.locator('.assistantHelp')).toHaveText('')
+  const input = page.getByRole('textbox', { name: '对话消息' })
+  await expect(input).toHaveAttribute('placeholder', '例如，帮我看看第二章的过渡是否自然')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect.poll(() => input.evaluate(el => el.clientHeight)).toBeLessThan(50)
+  await page.setViewportSize({ width: 320, height: 480 })
+  await expect.poll(() => input.evaluate(el => el.scrollHeight <= el.clientHeight && el.clientHeight <= 72)).toBe(true)
+  await input.fill('检查人物')
+  await expect(page.locator('.assistantHelp')).toHaveText('4/8000')
+  await expect(page.getByRole('button', { name: '发送', exact: true })).toBeDisabled()
+})
+
 test('compact composer references a Skill in its message', async ({ page }) => {
   await mockWorkspace(page, { history: false })
   await page.route('**/api/v1/skills/references', route => route.fulfill({ json: {
@@ -83,7 +116,8 @@ test('compact composer references a Skill in its message', async ({ page }) => {
   const reference = page.locator('.assistantChapterReference')
   await expect(reference).toHaveCount(0)
   expect((await page.locator('.conversationComposer').boundingBox()).height).toBeLessThan(130)
-  expect((await page.locator('.conversationMessages').boundingBox()).height).toBeGreaterThan(400)
+  await expect(page.locator('.conversationMessages')).toBeHidden()
+  await expect(page.locator('.assistantHelp')).toHaveText('')
   await skill.hover()
   await expect(page.getByRole('tooltip')).toHaveText('引用 Skill')
   await page.screenshot({ path: 'test-results/conversation-compact.png' })
@@ -96,9 +130,10 @@ test('compact composer references a Skill in its message', async ({ page }) => {
   await page.mouse.move(1, 1)
   const input = page.getByRole('textbox', { name: '对话消息' })
   await input.fill('继续分析人物')
+  await expect(page.locator('.assistantHelp')).toContainText('Enter 发送 · Shift+Enter 换行')
   await expect(page.locator('.assistantHelp')).toContainText('6/8000')
   await page.getByRole('region', { name: '写作助手', exact: true }).getByRole('heading').click()
-  await expect(page.locator('.assistantHelp')).not.toContainText('/8000')
+  await expect(page.locator('.assistantHelp')).toHaveText('')
 })
 
 for (const mobile of [false, true]) {
@@ -166,7 +201,7 @@ for (const mobile of [false, true]) {
     await expect(dialog.locator('.toolRow')).toHaveCount(36)
     await dialog.getByRole('searchbox').press('Escape')
     await expect(dialog).toHaveCount(0)
-    await expect(page.getByRole('button', { name: '写作助手', exact: true })).toBeFocused()
+    await expect(page.getByRole('button', { name: mobile ? '作品导航' : '写作助手', exact: true })).toBeFocused()
     await expect(input).toHaveValue('当前对话的草稿')
   })
 }
@@ -250,8 +285,9 @@ test('each message reveals only its own timestamp on hover and the title follows
   state.messages.d[1].createdAt = '2026-10-19T10:04:00Z'
   await page.goto('/projects/p/conversations/d')
   const panel = page.getByRole('region', { name: '写作助手', exact: true })
-  const heading = panel.getByRole('heading')
-  await expect(heading).toHaveText('雨夜章节讨论')
+  const selectedTab = page.getByRole('tab', { selected: true })
+  await expect(selectedTab).toHaveText('雨夜章节讨论')
+  await expect(panel.getByRole('heading')).toHaveCount(0)
   const user = panel.getByRole('article', { name: '你的消息' })
   const assistant = panel.getByRole('article', { name: '助手回复' })
   for (const message of [user, assistant]) await expect(message.locator('time')).toHaveCSS('opacity', '0')
@@ -269,7 +305,7 @@ test('each message reveals only its own timestamp on hover and the title follows
   await expect(history.locator('time')).toHaveText([localTime, '昨天', '09/30'])
   const row = history.getByRole('button', { name: '打开对话：雨夜章节讨论' })
   const more = history.getByRole('button', { name: '更多操作：雨夜章节讨论' })
-  await heading.hover()
+  await selectedTab.hover()
   await expect(time).toBeVisible()
   await expect(more).toHaveCSS('opacity', '0')
   await history.getByRole('searchbox').press('Tab')
@@ -279,14 +315,14 @@ test('each message reveals only its own timestamp on hover and the title follows
   await row.hover()
   await expect(more).toHaveCSS('opacity', '1')
   await more.click()
-  await heading.hover()
+  await selectedTab.hover()
   await expect(more).toHaveCSS('opacity', '1')
   await expect(time).toBeHidden()
   await history.getByRole('button', { name: '重命名', exact: true }).click()
   await history.getByRole('textbox', { name: '对话标题' }).fill('新的讨论')
   await history.getByRole('button', { name: '保存', exact: true }).click()
-  await expect(heading).toHaveText('新的讨论')
-  await expect(page.getByRole('tab', { name: '新的讨论' })).toBeVisible()
+  await expect(selectedTab).toHaveText('新的讨论')
+  await expect(page.getByRole('tabpanel', { name: '新的讨论' })).toBeVisible()
 })
 
 test.describe('touch message timestamps', () => {
@@ -313,3 +349,34 @@ test.describe('touch message timestamps', () => {
     await expect(history.getByRole('button', { name: '删除对话' })).toBeVisible()
   })
 })
+
+for (const width of [1280, 390, 320]) {
+  test(`context meter estimates drafts locally and shows a breakdown at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 760 })
+    await mockWorkspace(page, { history: false })
+    const requests = []
+    await page.route('**/api/v1/projects/p/context-usage*', route => {
+      requests.push(route.request().url())
+      return route.fulfill({ json: { data: {
+        windowTokens: 128000, outputReserve: 16000, safetyReserve: 4096,
+        inputBytes: 38000, inputCharacters: 27000, characterBudget: 136000,
+        groups: { system: { 基础指令: 2400 }, skills: { '目录 · 人物检查': 600 }, tools: { '定义 · read_chapter': 200 } },
+      } } })
+    })
+    await page.goto('/projects/p?draft=1')
+    const meter = page.getByRole('button', { name: '上下文用量' })
+    await expect(meter).toHaveText('2.5%')
+    await page.getByRole('textbox', { name: '对话消息' }).fill('河'.repeat(640))
+    await meter.click()
+    const panel = page.getByRole('dialog', { name: '上下文用量' })
+    await expect(panel).toContainText('3,840 / 128,000')
+    await panel.getByText('用户消息').click()
+    await expect(panel.getByText('当前草稿', { exact: true }).locator('..')).toContainText('640')
+    expect(requests).toHaveLength(1)
+    const box = await panel.boundingBox()
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(width)
+    await page.keyboard.press('Escape')
+    await expect(panel).toBeHidden()
+  })
+}

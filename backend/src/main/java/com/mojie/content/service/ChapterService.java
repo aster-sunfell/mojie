@@ -37,9 +37,14 @@ public final class ChapterService {
   }
 
   public Page<Map<String, Object>> chapterPage(String id, String cursor, Integer requestedLimit) {
+    return chapterPage(id, cursor, requestedLimit, "");
+  }
+
+  public Page<Map<String, Object>> chapterPage(String id, String cursor, Integer requestedLimit, String keyword) {
     String projectId = uuid(id);
     int size = limit(requestedLimit);
-    String scope = "chapters:" + projectId;
+    String search = text(keyword.strip(), "keyword", 0, 120);
+    String scope = "chapters:" + projectId + (search.isEmpty() ? "" : ":" + search);
     String[] marker = pair(cursors.decode(scope, cursor));
     Integer order = null;
     if (marker[0] != null) {
@@ -56,7 +61,7 @@ public final class ChapterService {
         () -> {
           required(fields(projects.findVisibleId(projectId)));
           return page(
-              fields(chapters.findPage(projectId, afterOrder, marker[1], size + 1)),
+              fields(chapters.findPage(projectId, afterOrder, marker[1], size + 1, search)),
               size,
               scope,
               item -> item.get("chapterOrder") + "|" + item.get("id"),

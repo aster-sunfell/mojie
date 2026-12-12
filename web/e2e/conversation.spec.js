@@ -70,6 +70,9 @@ test('context-only Skill guidance works with project reads and preserves unsuppo
   const api = 'http://127.0.0.1:18080/api/v1'
   const project = (await (await request.post(`${api}/projects`, { data: { title: '上下文 Skill 验证' } })).json()).data
   const chapter = (await (await request.post(`${api}/projects/${project.id}/chapters`, { data: { title: '人物行为' } })).json()).data
+  const searchChapters = async keyword => (await (await request.get(`${api}/projects/${project.id}/chapters?keyword=${encodeURIComponent(keyword)}`)).json()).data.items
+  expect((await searchChapters('行为')).map(c => c.id)).toEqual([chapter.id])
+  expect(await searchChapters('不存在')).toEqual([])
   const setting = (await (await request.post(`${api}/projects/${project.id}/settings`, { data: { type: 'CHARACTER', title: '林舟', content: '林舟不会游泳。' } })).json()).data
   const content = '林舟沿桥走到了对岸。'
   await request.put(`${api}/chapters/${chapter.id}/content`, { data: { content, expectedVersion: chapter.version } })
@@ -98,6 +101,20 @@ test('context-only Skill guidance works with project reads and preserves unsuppo
   expect(job.activities.filter(item => item.kind !== 'commentary').map(item => item.kind)).toEqual(['skill', 'readSettings', 'readChapter'])
   const resources = (await (await request.get(`${api}/conversation-reply-jobs/${job.id}/resources`)).json()).data
   expect(resources.skills).toContain(name)
+  const context = await request.get(`${api}/projects/${project.id}/context-usage?conversationId=${page.url().split('/').at(-1)}`)
+  expect(context.status()).toBe(200)
+  const { data: preview } = await context.json()
+  expect(preview.groups.skills[name + ' · SKILL.md']).toBeGreaterThan(0)
+  expect(preview.groups.resources['章节 · 人物行为 v2']).toBeGreaterThan(0)
+  expect(preview.groups.resources['设定 · 林舟 v1']).toBeGreaterThan(0)
+  expect(preview.groups.tools['调用 · read_chapter']).toBeGreaterThan(0)
+  expect(preview.usage.calls).toBeGreaterThan(1)
+  expect(JSON.stringify(preview)).not.toContain(content)
+  await page.getByRole('button', { name: '上下文用量' }).click()
+  const meter = page.getByRole('dialog', { name: '上下文用量' })
+  await meter.getByText('作品资料').click()
+  await expect(meter.getByText('章节 · 人物行为 v2')).toBeVisible()
+  await page.keyboard.press('Escape')
   expect((await (await request.get(`${api}/chapters/${chapter.id}`)).json()).data.content).toBe(content)
   expect((await request.delete(`${api}/projects/${project.id}`)).status()).toBe(204)
 })

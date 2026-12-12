@@ -30,6 +30,11 @@ public final class ConversationController {
     return service.page(id, cursor, limit, keyword, recent);
   }
 
+  @GetMapping("/projects/{id}/context-usage")
+  public Object contextUsage(@PathVariable String id, @RequestParam(required = false) String conversationId) {
+    return service.contextUsage(id, conversationId);
+  }
+
   @GetMapping("/conversations/{id}")
   public Conversation get(@PathVariable String id) {
     return service.get(id);

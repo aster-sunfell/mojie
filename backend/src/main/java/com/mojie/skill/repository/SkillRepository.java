@@ -22,6 +22,11 @@ public interface SkillRepository {
 
   List<SkillReference> references();
 
+  record CatalogRow(String skillId, String versionId, com.fasterxml.jackson.databind.JsonNode metadata,
+                    List<String> paths) {}
+
+  List<CatalogRow> enabledCatalog();
+
   SkillVersion version(String skill, String version);
 
   List<SkillVersion> versions(String skill, String afterTime, String afterId, int size);

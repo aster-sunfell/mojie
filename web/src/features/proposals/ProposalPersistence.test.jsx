@@ -197,6 +197,7 @@ test('an application queues behind a manual save and navigation awaits both with
   fireEvent.click(screen.getByRole('button', { name: '保存正文' }))
   apply(0)
   const prompt = vi.spyOn(window, 'prompt')
+  fireEvent.click(screen.getByRole('button', { name: '章节目录' }))
   fireEvent.click(screen.getByRole('button', { name: /第二章.*v1/ }))
   expect(window.location.pathname).toBe('/projects/p/chapters/c2')
   await act(async () => { first.resolve() })

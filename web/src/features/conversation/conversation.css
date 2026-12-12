@@ -1,11 +1,8 @@
-.conversationPanel{display:flex;flex-direction:column;min-width:0;min-height:0;background:#fafbf8;position:relative;padding:20px 0 12px;overflow:hidden}
+.conversationPanel{display:flex;flex-direction:column;min-width:0;min-height:0;background:#fafbf8;position:relative;padding-bottom:12px;overflow:hidden}
 .conversationPanel[hidden]{display:none}
 .assistantInner{width:calc(100% - 40px);max-width:760px;margin-inline:auto;min-width:0}
-.assistantHeader{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-shrink:0;padding:0 0 14px;border-bottom:1px solid var(--color-border)}
 .assistantIconButton{display:inline-flex;align-items:center;justify-content:center;position:relative;width:32px;height:32px;flex-shrink:0;padding:0;border-radius:8px;background:transparent;color:#526f63}
 .assistantIconButton:hover:not(:disabled){background:#edf2ee}
-.assistantHeader .conversationName{font:600 17px/1.45 var(--font-sans);color:var(--color-text);margin:0;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.assistantStatus{font-size:12px;color:#718379;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .conversationMessages{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:20px 0 12px}
 .messageList{display:flex;flex-direction:column;gap:18px}
 .conversationMessage{min-width:0;overflow-wrap:anywhere;font-size:16px;line-height:1.8}
@@ -49,7 +46,10 @@
 }
 @media(pointer:coarse){.conversationToolActivity>summary{min-height:44px}}
 .activityToolDetail{margin:2px 0 6px 8px;padding:10px 12px;max-height:min(320px,48dvh);border-radius:6px;background:#f3f5f2;color:#43564b;line-height:1.6;list-style:none;overflow-y:auto;overflow-wrap:anywhere}
-.assistantEmptyMessage{color:#718379;font-size:14px;margin:4px 0 12px}
+.conversationPanel.isEmpty{padding-top:20px;padding-bottom:6dvh;overflow-y:auto}
+.assistantWelcome{flex-shrink:0;margin-block:auto 20px;text-align:center;color:#23473f;font:600 clamp(20px,3vw,24px)/1.5 var(--font-heading)}
+.conversationPanel.isEmpty .conversationComposer{margin-bottom:auto}
+.conversationPanel.isEmpty textarea{padding-bottom:12px}
 .assistantProgress{display:flex;align-items:center;gap:8px;color:#718379;font-size:13px;padding:8px 0}
 .assistantProgress svg{animation:assistant-spin 1s linear infinite}
 .conversationComposer{position:relative;flex-shrink:0;margin-top:4px}
@@ -114,7 +114,7 @@
 
 .assistantSend{display:flex;align-items:center;justify-content:center;width:32px;height:32px;flex-shrink:0;padding:0;border-radius:8px}
 .assistantSend[aria-label='正在提交'] svg{animation:assistant-spin 1s linear infinite}
-.assistantHelp{display:flex;justify-content:space-between;gap:12px;color:#718379;font-size:12px;margin-top:5px;line-height:18px}
+.assistantHelp{display:flex;justify-content:space-between;gap:12px;color:#718379;font-size:12px;margin-top:5px;min-height:18px;line-height:18px}
 .assistantHelp>span:last-child{white-space:nowrap}
 .assistantHelp>span:first-child{white-space:normal}
 .assistantError{margin:6px 0 0;font-size:12px;max-height:54px;overflow-y:auto}
@@ -124,16 +124,13 @@
 @keyframes assistant-spin{to{transform:rotate(360deg)}}
 @media(max-width:640px){
   .assistantInner{width:calc(100% - 32px)}
-  .assistantHeader{gap:4px}
-  .assistantHeader .conversationName{font-size:16px}
-  .assistantStatus{max-width:80px}
   .assistantContext{gap:6px}
 
   .assistantInputBox{padding:8px}
-  .conversationPanel{padding-top:14px;padding-bottom:max(10px,env(safe-area-inset-bottom))}
+  .conversationPanel.isEmpty{padding-top:14px}
+  .conversationPanel{padding-bottom:max(10px,env(safe-area-inset-bottom))}
 }
 @media(max-height:560px){
-  .assistantHeader{padding-bottom:3px}
   .conversationComposer{margin-top:4px}
   .assistantHelp{margin-top:3px}
   .assistantInputBox textarea{max-height:72px}

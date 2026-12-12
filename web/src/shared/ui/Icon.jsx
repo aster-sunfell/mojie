@@ -21,6 +21,7 @@ const paths = {
   loading: <path d="M20 12a8 8 0 1 1-8-8" />,
   refresh: <><path d="M20 7v5h-5M4 17v-5h5" /><path d="M6.1 7a7 7 0 0 1 11.6-2L20 8M4 16l2.3 3A7 7 0 0 0 18 17" /></>,
   menu: <path d="M4 6h16M4 12h16M4 18h16" />,
+  chapters: <path d="M11 5h9M11 12h9M11 19h9M4 4l2-1v5M4 8h4M4 16a2 2 0 1 1 3 2l-3 3h4" />,
   list: <><path d="M9 6h11M9 12h11M9 18h11" /><path d="M4 6h1M4 12h1M4 18h1" /></>,
   columns: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M12 4v16" /></>,
   server: <><rect x="3" y="3" width="18" height="7" rx="2" /><rect x="3" y="14" width="18" height="7" rx="2" /><path d="M7 6.5h1m-1 11h1" /></>,

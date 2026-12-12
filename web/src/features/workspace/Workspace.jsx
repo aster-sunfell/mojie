@@ -1,18 +1,14 @@
+import { useWorkspaceNavigation, WorkspaceNavigation } from './WorkspaceNavigation.jsx'
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api, readableError } from '../../shared/api/client.js'
 import { Icon } from '../../shared/ui/Icon.jsx'
 import { Tooltip } from '../../shared/ui/Tooltip.jsx'
-import { BackLink } from '../../shared/ui/BackLink.jsx'
-import { Drawer } from '../../shared/ui/Drawer.jsx'
 import { useMediaQuery } from '../../shared/useMediaQuery.js'
-import { ChapterSidebar } from './ChapterSidebar.jsx'
 import { ChapterTab } from './ChapterTab.jsx'
 import { ConversationPanel } from '../conversation/ConversationPanel.jsx'
-import { ConversationHistory } from '../conversation/ConversationHistory.jsx'
 import { useConversationCapabilities, useConversationStorageKey } from '../conversation/useConversation.js'
 import { active } from '../agent/status.js'
 import { Settings } from '../settings/Settings.jsx'
-import { SettingList } from '../settings/SettingList.jsx'
 import { NewChapterProposal } from '../proposals/NewChapterProposal.jsx'
 import { ProposalCountIcon } from '../proposals/ProposalCountIcon.jsx'
 import './tabs.css'
@@ -47,23 +43,7 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
   const capabilities = useConversationCapabilities(tabs.some(t => t.type === 'conversations' || t.type === 'drafts'))
   const [project, setProject] = useState(null), [chapters, setChapters] = useState([])
   const [cursor, setCursor] = useState(null), [error, setError] = useState('')
-  const [tool, setTool] = useState(null), [showChapters, setShowChapters] = useState(false)
-  const [renderedTool, setRenderedTool] = useState(null)
-  const toolSlot = useRef(null)
-  if (tool && tool !== renderedTool) setRenderedTool(tool)
-
-  useLayoutEffect(() => {
-    if (tool || !renderedTool) return
-    // Keep the outgoing list visible until it fades, then stop its subscriptions.
-    const transitions = toolSlot.current.getAnimations?.() || []
-    if (!transitions.length) { setRenderedTool(null); return }
-    let cancelled = false
-    Promise.allSettled(transitions.map(t => t.finished)).then(() => {
-      if (!cancelled) setRenderedTool(null)
-    })
-    return () => { cancelled = true }
-  }, [tool, renderedTool])
-
+  const [tabsOpen, setTabsOpen] = useState(false)
   const [replyJobBusy, setReplyJobBusy] = useState(false), [activityRevision, setActivityRevision] = useState(0)
   const [proposalSummary, setProposalSummary] = useState(null)
   useEffect(() => {
@@ -91,7 +71,11 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
   currentKey.current = activeKey
   const mobile = useMediaQuery('(max-width: 640px)')
   const overlay = useMediaQuery('(max-width: 960px)')
-  useEffect(() => { if (overlay) setTool(null) }, [overlay])
+  const compact = useMediaQuery('(max-width: 1199px)')
+  const currentSection = !route || isChapterView(route) ? 'chapters' : ['drafts', 'conversations'].includes(route.type) ? 'assistant' : 'settings'
+  const nav = useWorkspaceNavigation(storageKey + ':nav', overlay, compact, mobile, currentSection, applicationSettingsOpen)
+  const { tool } = nav
+  useEffect(() => { setTabsOpen(false) }, [mobile, activeKey, applicationSettingsOpen])
   function tabUrl(tab) {
     if (!tab) return base + '?empty=1'
     if (tab.type === 'chapterReviews') return base + '/chapters/' + encodeURIComponent(tab.chapterId) + '?review=' + encodeURIComponent(tab.id)
@@ -101,13 +85,14 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
   function activate(tab) {
     setTabs(list => list.some(t => t.key === tab.key) ? list : [...list, tab])
     navigate(tabUrl(tab))
-    setShowChapters(false)
-    if (overlay) setTool(null)
+    setTabsOpen(false)
+    nav.closeOverlay()
   }
+  const activeTab = tabs.find(item => item.key === activeKey)
+  const showTabs = !mobile || tabsOpen
   useLayoutEffect(() => {
-    const tab = tabs.find(item => item.key === activeKey)
-    if (tab) document.getElementById('tab-' + tab.mountKey)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-  }, [activeKey])
+    if (showTabs && activeTab) document.getElementById('tab-' + activeTab.mountKey)?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }, [activeTab?.mountKey, showTabs])
   const chapterId = route?.type === 'chapters' ? route.id : null
   const conversationId = route?.type === 'conversations' ? route.id : null
   useEffect(() => {
@@ -211,11 +196,11 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
     setTabs(list => list.map(t => t.mountKey === tab.mountKey ? { ...t, ...next, mountKey: t.mountKey } : t))
     if (currentKey.current === tab.key) navigate(tabUrl(next), { replace: true })
   }
-  const updateInfo = useCallback((mountKey, title, busy, dirty = false) => {
+  const updateInfo = useCallback((mountKey, title, busy, dirty = false, status = '') => {
     setTabs(list => {
       const tab = list.find(t => t.mountKey === mountKey)
-      if (!tab || (!title || title === tab.title) && !!tab.busy === busy && !!tab.dirty === dirty) return list
-      return list.map(t => t === tab ? { ...t, title: title || t.title, busy, dirty } : t)
+      if (!tab || (!title || title === tab.title) && !!tab.busy === busy && !!tab.dirty === dirty && (tab.status || '') === status) return list
+      return list.map(t => t === tab ? { ...t, title: title || t.title, busy, dirty, status } : t)
     })
   }, [])
   async function openProposal(job) {
@@ -223,7 +208,6 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
     if (job.targetType === 'SETTING') activate(tabFor('settingReviews', job.proposalId, job.targetTitle || '作品设定'))
     else if (job.operation === 'CREATE') setNewChapterProposal(job.proposalId)
     else if (job.targetChapterId) {
-      setTool(null)
       activate({ ...tabFor('chapterReviews', job.proposalId, job.targetTitle || '章节'), chapterId: job.targetChapterId, queuedAt: job.queuedAt || job.createdAt })
     } else return false
     return true
@@ -249,12 +233,6 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
     } catch { /* Session storage may be unavailable. */ }
     if (wasCurrent) navigate(tabUrl(next), { replace: true })
   }
-  function toggleTool(name) {
-    setShowChapters(false)
-    setTool(current => current === name ? null : name)
-  }
-  const directory = <ChapterSidebar projectId={projectId} project={project} chapters={chapters} selectedChapterId={chapterId}
-    busy={replyJobBusy} cursor={cursor} onLeave={leave} onAddChapter={addChapter} onLoadMore={() => loadChapters(cursor).catch(e => setError(readableError(e)))} />
   function titleOf(tab) {
     if (tab.type === 'settingReviews') return '审阅 · ' + tab.title
     if (!isChapterView(tab)) return tab.title
@@ -267,12 +245,38 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
     return '审阅 ' + (siblings.indexOf(tab) + 1) + ' · ' + chapterTitle + source
   }
 
-  return <div className="workspace tabWorkspace" data-tool-open={Boolean(tool)}>
-    {!mobile && directory}
-    <div className="writingColumn">
-      <div className="workTabBar">
-        {mobile && <><BackLink href="/" onNavigate={leave} aria-label="返回作品列表" title="返回作品列表">作品列表</BackLink><button className="railButton" aria-label="章节目录" aria-expanded={showChapters} aria-controls="chapter-drawer" onClick={() => { setTool(null); setShowChapters(true) }}><Icon name="menu" /></button></>}
-        <div className="workTabs" role="tablist" aria-label="已打开的内容">
+  const pendingLabel = projectCount ? `本作品有 ${projectCount} 份待处理建议` : undefined
+  const taskStatus = activeTab?.status && <span className="workTaskStatus" role="status">{activeTab.status}</span>
+  return <div className="workspace tabWorkspace" data-tool-open={Boolean(tool)} style={{ '--tool-width': nav.width + 'px' }} {...nav.swipe}>
+    <WorkspaceNavigation nav={nav} mobile={mobile} overlay={overlay} count={projectCount} project={project} onLeave={leave}
+      onSettings={() => { nav.closeOverlay(); navigate('/settings') }}
+      chapters={{ projectId, chapters, selectedChapterId: chapterId, busy: replyJobBusy, cursor, onAddChapter: addChapter,
+        onLoadMore: () => loadChapters(cursor).catch(e => setError(readableError(e))) }}
+      history={{ projectId, selectedId: conversationId, revision: activityRevision, onSelect: openConversation,
+        onDelete: deleteConversation, onNew: () => activate(tabFor('drafts', crypto.randomUUID())),
+        onRename: (id, title) => setTabs(list => list.map(t => t.type === 'conversations' && t.id === id ? { ...t, title } : t)) }}
+      settings={{ projectId, selectedId: route?.type === 'settings' && route.id, revision: settingsRevision, disabled: replyJobBusy,
+        onSelect: item => activate(tabFor('settings', item.id, item.title)), onAdd: () => activate(tabFor('newSettings', crypto.randomUUID())) }} />
+    <div className="writingColumn" inert={mobile && !!tool}>
+      <div className="workTabBar"
+        onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setTabsOpen(false) }}
+        onKeyDown={e => { if (e.key === 'Escape') { setTabsOpen(false); document.getElementById('manage-tabs')?.focus() } }}>
+        {mobile && <Tooltip label={pendingLabel || '作品导航'}>
+          <button id="workspace-menu" className="railButton" aria-label="作品导航" aria-description={pendingLabel}
+            aria-expanded={!!tool} aria-controls="workspace-navigation" onClick={() => { setTabsOpen(false); nav.select(currentSection) }}>
+            <span className="proposalCountIcon"><Icon name="menu" size={20} />
+              {tool !== 'assistant' && projectCount > 0 && <span className="menuPendingDot" aria-hidden="true" />}
+            </span>
+          </button>
+        </Tooltip>}
+        {mobile && <div className="mobileWorkTitle">
+          {tabsOpen ? <span>已打开的标签</span> : activeTab && <h1 id={'tab-' + activeTab.mountKey}>
+            <span className="workTabTitle">{titleOf(activeTab)}</span>
+            {(activeTab.dirty || dirtyPages[activeTab.key]) && <i aria-label="未保存">•</i>}
+          </h1>}
+          {taskStatus}
+        </div>}
+        {showTabs && <div className="workTabs" role="tablist" aria-label="已打开的内容">
           {tabs.map(t => {
             const current = t.key === activeKey
             const title = titleOf(t)
@@ -287,7 +291,8 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
                     event.preventDefault()
                     const index = tabs.indexOf(t)
                     const next = event.key === 'Home' ? tabs[0] : event.key === 'End' ? tabs.at(-1) : tabs[(index + (event.key === 'ArrowLeft' ? -1 : 1) + tabs.length) % tabs.length]
-                    activate(next); document.getElementById('tab-' + next.mountKey)?.focus()
+                    activate(next)
+                    document.getElementById(mobile ? 'manage-tabs' : 'tab-' + next.mountKey)?.focus()
                   }}>
                   {t.type === 'conversations' ? <ProposalCountIcon size={15} count={count} /> : <Icon name={icons[t.type]} size={15} />}
                   <span className="workTabTitle">{title}</span>{(t.dirty || dirtyPages[t.key]) && <i aria-label="未保存">•</i>}
@@ -296,7 +301,10 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
               <button className="tabClose" disabled={t.busy} aria-label={'关闭：' + title} onClick={() => closeTab(t)}><Icon name="close" size={12} /></button>
             </div>
           })}
-        </div>
+        </div>}
+        {!mobile && taskStatus}
+        {mobile && <button id="manage-tabs" className="railButton" aria-label="管理标签" aria-expanded={tabsOpen}
+          onClick={() => setTabsOpen(!tabsOpen)}><Icon name={tabsOpen ? 'close' : 'more'} /></button>}
       </div>
       {error && <p role="alert" className="error">{error}</p>}
       {!activeKey && <div className="emptyEditor">选择章节或打开写作助手</div>}
@@ -306,7 +314,7 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
       {tabs.filter(t => !isChapterView(t)).map(t => {
         const visible = t.key === activeKey
         return <div role="tabpanel" key={t.mountKey} hidden={!visible} className="workTabPanel" id={'panel-' + t.mountKey} aria-labelledby={'tab-' + t.mountKey}>
-          {['conversations', 'drafts'].includes(t.type) && <ConversationPanel projectId={projectId} chapters={chapters} title={t.title} capabilities={capabilities} initialId={t.type === 'drafts' ? '' : t.id}
+          {['conversations', 'drafts'].includes(t.type) && <ConversationPanel projectId={projectId} chapters={chapters} capabilities={capabilities} initialId={t.type === 'drafts' ? '' : t.id}
             draftKey={t.id ? t.mountKey : ''} storageKey={storageKey} visible={visible}
             projectBusy={replyJobBusy} skillRevision={skillRevision} navigate={navigate} reviewInfo={reviewInfo} proposalStatuses={proposalStatuses}
             onOpenProposal={openProposal} onActivityChange={onActivity}
@@ -318,30 +326,6 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
         </div>
       })}
     </div>
-    <div id="workspace-tool-panel" className="workToolSlot" ref={toolSlot} inert={!tool} aria-hidden={!tool}>
-      {renderedTool && <aside key={renderedTool} className="workToolPanel" aria-label={renderedTool === 'assistant' ? '对话导航' : '作品设定导航'} onKeyDown={e => {
-      if (e.key === 'Escape' && !e.defaultPrevented && !e.target.closest('[role=dialog]')) { setTool(null); document.getElementById('work-tool-' + tool)?.focus() }
-    }}>
-      {renderedTool === 'assistant' ? <ConversationHistory projectId={projectId} selectedId={conversationId} revision={activityRevision}
-        onSelect={openConversation} onDelete={deleteConversation} onNew={() => activate(tabFor('drafts', crypto.randomUUID()))}
-        onRename={(id, title) => setTabs(list => list.map(t => t.type === 'conversations' && t.id === id ? { ...t, title } : t))} />
-        : <><header className="toolPanelHeading"><h2>作品设定</h2></header><SettingList projectId={projectId} selectedId={route?.type === 'settings' && route.id}
-          revision={settingsRevision} disabled={replyJobBusy} onSelect={item => activate(tabFor('settings', item.id, item.title))}
-          onAdd={() => activate(tabFor('newSettings', crypto.randomUUID()))} /></>}
-      </aside>}
-    </div>
-    <nav className="workRail" aria-label="作品工具">
-      {[['assistant', '写作助手', 'message'], ['settings', '作品设定', 'book']].map(([id, label, icon]) => {
-        const count = id === 'assistant' && tool !== id ? projectCount : 0
-        const description = count ? `本作品有 ${count} 份待处理建议` : undefined
-        return <Tooltip key={id} label={description || label}>
-          <button id={'work-tool-' + id} className="railButton" aria-label={label} aria-description={description} aria-expanded={tool === id} aria-controls="workspace-tool-panel" onClick={() => toggleTool(id)}>
-            {id === 'assistant' ? <ProposalCountIcon count={count} /> : <Icon name={icon} />}
-          </button>
-        </Tooltip>
-      })}
-    </nav>
-    {mobile && <Drawer id="chapter-drawer" open={showChapters} title="章节导航" onClose={() => setShowChapters(false)}>{directory}</Drawer>}
     {newChapterProposal && <NewChapterProposal key={newChapterProposal} proposalId={newChapterProposal} disabled={replyJobBusy}
       onClose={() => setNewChapterProposal(null)} onStatusChange={onProposalChange}
       onSaved={async id => { await loadChapters(); setNewChapterProposal(null); activate(tabFor('chapters', id)) }} />}

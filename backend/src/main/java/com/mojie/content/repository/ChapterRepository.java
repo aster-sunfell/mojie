@@ -4,7 +4,7 @@ import com.mojie.content.model.*;
 import java.util.*;
 
 public interface ChapterRepository {
-  List<ChapterSummary> findPage(String projectId, Integer afterOrder, String afterId, int size);
+  List<ChapterSummary> findPage(String projectId, Integer afterOrder, String afterId, int size, String keyword);
 
   Chapter findVisible(String chapterId);
 

@@ -13,6 +13,10 @@ public final class ProjectAccessService {
     this.projects = projects;
   }
 
+  public void requireVisible(String projectId) {
+    required(fields(projects.findVisibleId(projectId)));
+  }
+
   public void lock(String projectId, boolean requireIdle) {
     Map<String, Object> project = required(fields(projects.lockVisible(projectId)));
     if (requireIdle && project.get("activeReplyJobId") != null)

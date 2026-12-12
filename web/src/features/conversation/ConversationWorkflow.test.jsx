@@ -203,6 +203,7 @@ test('sending from the conversation has no editor chapter reference', async () =
 test('switching chapters leaves the accepted turn independent of the editor', async () => {
   const state = setup({ result: 'RUNNING' }); await ready('检查这一章'); fireEvent.click(send())
   await screen.findByRole('button', { name: '停止', exact: true })
+  fireEvent.click(screen.getByRole('button', { name: '章节目录' }))
   fireEvent.click(screen.getByRole('button', { name: /第二章.*v1/ }))
   await screen.findByRole('heading', { name: '第二章' })
   expect(state.writes[0]).not.toHaveProperty('contextChapterId')
@@ -237,6 +238,7 @@ test('unsaved text is clearly excluded from the conversation request', async () 
 test('switching document tabs preserves conversation and chapter drafts', async () => {
   setup({ initial: [{ id: 'a' }], initialMessages: { a: [{ id: 'm', role: 'USER', content: '之前的消息', seq: 1 }] } })
   await ready('这段输入应继续保留')
+  fireEvent.click(screen.getByRole('button', { name: '章节目录' }))
   fireEvent.click(screen.getByRole('button', { name: /第二章.*v1/ }))
   await screen.findByRole('heading', { name: '第二章' })
   fireEvent.change(screen.getByRole('textbox', { name: '章节正文', exact: true }), { target: { value: '尚未保存的第二章' } })
@@ -430,6 +432,7 @@ test('a later chat reply preserves the explicitly opened proposal and saved sugg
 test('opening historical advice in another chapter preserves the unsaved draft', async () => {
   const state = setup({ provideProposal: true }); await ready('修改本章')
   fireEvent.click(send()); await screen.findByRole('button', { name: '审阅', exact: true })
+  fireEvent.click(screen.getByRole('button', { name: '章节目录' }))
   fireEvent.click(screen.getByRole('button', { name: /第二章.*v1/ })); await screen.findByRole('heading', { name: '第二章' })
   fireEvent.change(screen.getByRole('textbox', { name: '章节正文', exact: true }), { target: { value: '第二章的新草稿' } })
   tab('新对话')
@@ -478,7 +481,7 @@ test('conversation sidebar lists all conversations and renames without switching
   await dialog.findByRole('button', { name: '打开对话：人物讨论' })
   expect(state.conversations.b.title).toBe('人物讨论')
   expect(input().value).toBe('保留当前草稿')
-  expect(document.querySelector('.conversationName').textContent).toBe('讨论 0')
+  expect(screen.getByRole('tab', { name: '讨论 0', selected: true })).toBeTruthy()
   expect(dialog.queryByRole('tab')).toBeNull()
   expect(dialog.getAllByRole('button', { name: /打开对话：/ })).toHaveLength(2)
   const listRequests = fetch.mock.calls.filter(([url]) => url.includes('/projects/p/conversations?'))

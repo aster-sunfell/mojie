@@ -47,8 +47,9 @@ public final class ChapterController {
   public Map<String, Object> chapters(
       @PathVariable String id,
       @RequestParam(required = false) String cursor,
-      @RequestParam(required = false) Integer limit) {
-    return data(chapters.chapterPage(id, cursor, limit));
+      @RequestParam(required = false) Integer limit,
+      @RequestParam(defaultValue = "") String keyword) {
+    return data(chapters.chapterPage(id, cursor, limit, keyword));
   }
 
   @PostMapping("/projects/{id}/chapters")

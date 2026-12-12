@@ -15,16 +15,18 @@ public final class JdbcChapterRepository implements ChapterRepository {
 
   @Override
   public List<ChapterSummary> findPage(
-      String projectId, Integer afterOrder, String afterId, int size) {
+      String projectId, Integer afterOrder, String afterId, int size, String keyword) {
     return db.records(
         ChapterSummary.class,
         """
         SELECT id, project_id, chapter_order, title, version FROM tb_chapter
          WHERE project_id = ?::uuid AND deleted_at IS NULL
+           AND strpos(lower(title), lower(?)) > 0
            AND (?::integer IS NULL OR (chapter_order, id) > (?, ?::uuid))
          ORDER BY chapter_order, id LIMIT ?
         """,
         projectId,
+        keyword,
         afterOrder,
         afterOrder,
         afterId,
