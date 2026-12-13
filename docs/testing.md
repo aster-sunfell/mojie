@@ -49,3 +49,11 @@ Maven 在集成测试前打包后端。每个用例通过 JDK 21 启动独立的
 | 重试基础间隔 | 2 秒 | 100 毫秒 |
 
 心跳间隔必须短于租约。重试等待时间取基础间隔乘以当前尝试次数和供应商 `Retry-After` 两者中的较大值。任务截止时间和最多三次尝试的限制保持不变。
+
+## 浏览器回归
+
+```bash
+(cd web && npx playwright install chromium && npm run test:e2e)
+```
+
+Playwright 自行启动后端、模拟模型和 Vite，使用本机端口 18080、18081 和 15173。[对话测试](../web/e2e/conversation.spec.js)覆盖跨轮记忆、Skill 加载、查阅资料和后续修改建议的采纳。

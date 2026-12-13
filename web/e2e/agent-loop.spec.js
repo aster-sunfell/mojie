@@ -103,7 +103,9 @@ test('ignoring a suggestion persists immediately, survives reload and releases p
 
 test('conversation turns retrieve edit targets independently of the open chapter', async ({ page, request }) => {
   const proposalFetches = []
-  page.on('request', req => { if (/\/edit-proposals\/[^/?]+$/.test(req.url())) proposalFetches.push(req.url()) })
+  page.on('request', req => {
+    if (/^\/api\/v1\/edit-proposals\/[^/]+$/.test(new URL(req.url()).pathname)) proposalFetches.push(req.url())
+  })
   const privateMarker = '原文检查标记XYZ'
   const other = (await (await request.post(`${api}/projects/${projectId}/chapters`,
     { data: { title: '另一章' } })).json()).data
