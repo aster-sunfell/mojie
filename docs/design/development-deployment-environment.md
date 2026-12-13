@@ -24,7 +24,9 @@ V8 数据库迁移移除作者身份，保留历史内容并改为实例范围�
 
 [工作流](../../.github/workflows/images.yml) 在 `main` 的 push、面向 `main` 的 PR 和手动触发时运行。后端测试 job 启动独立 PostgreSQL 18 和 SeaweedFS，执行 `mvn verify`，覆盖单元测试、数据库集成、本地模拟模型 HTTP 测试、任务取消和进程重启恢复，全程使用模拟模型。前端 job 执行 `npm ci`、`npm test` 和 `npm run build`。浏览器端到端测试按[测试说明](../testing.md)单独运行。
 
-两个测试 job 全部通过后，只对 `main` 发布镜像。构建 job 使用现有 Dockerfile 并行发布 `backend` 和 `web`，平台为 `linux/amd64`，使用 GitHub Actions 缓存。ARM 服务器需先调整构建平台。CI 使用自带的 `GITHUB_TOKEN`；镜像发布增加 `packages: write`，清单证明 job 使用 `id-token: write` 和 `attestations: write`，无需服务器 SSH 密钥。
+评测 job 在独立的 uv 环境检查样本、版本变更和评测程序，离线运行，不调用模型。
+
+三个测试 job 全部通过后，只对 `main` 发布镜像。构建 job 使用现有 Dockerfile 并行发布 `backend` 和 `web`，平台为 `linux/amd64`，使用 GitHub Actions 缓存。ARM 服务器需先调整构建平台。CI 使用自带的 `GITHUB_TOKEN`；镜像发布增加 `packages: write`，清单证明 job 使用 `id-token: write` 和 `attestations: write`，无需服务器 SSH 密钥。
 
 | 镜像 | 内容 |
 | --- | --- |

@@ -69,6 +69,30 @@ jobs:
           MOJIE_TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
         run: python3 -m unittest discover -s scripts -p 'test_mojie_deploy.py' -v
 
+  evals-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: evals
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.9.18"
+          cache-dependency-glob: evals/uv.lock
+      - run: uv sync --locked
+      - name: Validate datasets and revisions
+        run: |
+          if git rev-parse --verify HEAD^ >/dev/null 2>&1; then
+            uv run --locked mojie-evals validate --base HEAD^
+          else
+            uv run --locked mojie-evals validate
+          fi
+      - run: uv run --locked pytest
+
   web-test:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -87,7 +111,7 @@ jobs:
         working-directory: web
 
   build:
-    needs: [backend-test, web-test]
+    needs: [backend-test, web-test, evals-test]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30

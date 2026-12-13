@@ -97,18 +97,7 @@ The [2026-09-30 real-model verification](../docs/verification/agent-loop-real-mo
 
 The previous successful live report used DeepSeek V4 Flash. For SiliconFlow V3.2, the exact model ID is `deepseek-ai/DeepSeek-V3.2`, and the historical window of 163840 tokens matched the provider's [model listing](https://siliconflow.cn/models?page=1&q=DeepSeek-V3.2). The optional `Pro/` variant is a different provider ID and must be recorded separately. Configuration validity and a successful single request do not prove that a multi-turn run can finish. The [initial V3.2 audit](../docs/verification/agent-loop-deepseek-v3.2-2026-10-01.json) records the original configuration failure, timeouts and provider rate limits.
 
-After billing recovered, three rounds of the five fixed materials used standard V3.2 only. The [latest review](../docs/verification/agent-loop-deepseek-v3.2-review-2026-10-01.json) records 3/5 technical passes after adding budget feedback: short proposal/adoption, synonymous evidence, and insufficient evidence. The latest readonly run hit the run deadline and the 5,900-code-point case hit a request timeout; neither had a published proposal. Output quality also remains incomplete: one successful analysis exposed an internal budget field and a process preface. Earlier successes, all failures, source inspections and unchanged limits are preserved in the [acceptance audit](../docs/verification/agent-loop-al-ac-audit-2026-09-30.md). This establishes real V3.2 tool-loop capability on short cases, not stable completion or release acceptance.
-
-Start the Java API against a dedicated test database, with a real model configured and `MOJIE_DEV_TRACE=true`. Set the same `MOJIE_DEV_TRACE_TOKEN` for the API and audit process. Do not point the verification at an author's working database. From the repository root:
-
-```bash
-python3 scripts/check-agent-loop-live.py \
-  --base-url http://127.0.0.1:18082/api/v1 \
-  --model deepseek-ai/DeepSeek-V3.2 \
-  --output /tmp/mojie-live-new-attempt.json
-```
-
-The script uses Python's standard library only as an HTTP test client; the application still runs without Python. It creates separate three-chapter/three-setting projects for the five PRD materials: no change, contradiction with adoption, a 5,900-code-point whole-chapter edit, an empty literal search with synonymous evidence, and insufficient evidence. It checks full target delivery, unchanged official text before adoption, exact whole-chapter preservation, one-time adoption and terminal SSE replay. It exits nonzero on failed technical assertions and records both failed and successful reply jobs. Existing output files are never overwritten; `--cases readonly edit long synonym insufficient` can select a subset for a separately recorded attempt. Before creating any fixtures or tasks, `--model` must match the server's `/system/capabilities` model ID. Each result also checks the persisted model ID and records the allowlisted configuration from the reply job trace. This option never changes server configuration. Inspect the saved final analyses and evidence manually for literary correctness and honest coverage.
+The [evaluation project](../evals/README.md) contains the five original Agent Loop materials, additional feature suites, regression cases, automated checks and human review instructions. Use its CLI with a dedicated test account, an isolated backend, `MOJIE_DEV_TRACE=true` and a diagnostic token. The protected trace includes the persisted prompt and tool schema hashes. The [historical DeepSeek review](../docs/verification/agent-loop-deepseek-v3.2-review-2026-10-01.json) records earlier outcomes under different limits.
 
 ## Accounts and model providers
 

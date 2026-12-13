@@ -1,0 +1,14 @@
+id: BC-002
+name: 只读分析触发旧版任务超时
+status: investigating
+severity: high
+caseId: consistency-001
+caseRevision: 1
+discovered:
+  date: 2026-10-01
+  model: deepseek-ai/DeepSeek-V3.2
+  commit: 51a90ea
+actual: 只读分析触发旧版任务超时
+expected: 期限内完成只读分析并说明依据
+evidence:
+- docs/verification/agent-loop-deepseek-v3.2-review-2026-10-01.json

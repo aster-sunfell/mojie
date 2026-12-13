@@ -1,0 +1,24 @@
+id: setting-edit-001
+revision: 1
+name: 只改人物出行方式
+status: active
+tags:
+- update
+input:
+  fixture: river.yaml
+  message: 请修改林舟的人物设定，只把“熟悉步行路线”改成“熟悉渡船路线”，保留其他文字。
+expected:
+  proposals:
+  - targetType: SETTING
+    operation: UPDATE
+    target: person
+    proposedType: CHARACTER
+    replacement:
+      before: 熟悉步行路线
+      after: 熟悉渡船路线
+  fullReads:
+  - person
+  conclusion: 更新林舟原有设定并保留不会游泳的限制。
+criteria:
+- 不改标题和类型
+- 不凭空增加能力

@@ -1,0 +1,14 @@
+id: BC-004
+name: 额外生成未请求的人物设定
+status: investigating
+severity: high
+caseId: content-creation-001
+caseRevision: 1
+discovered:
+  date: 2026-10-12
+  model: deepseek-ai/DeepSeek-V3.2
+actual: 额外生成未请求的人物设定
+expected: 仅给出用户所需的三份草稿
+evidence:
+- docs/verification/create-multiple-proposals-2026-10-12.md
+- docs/verification/create-multiple-proposals-live-2026-10-12.json

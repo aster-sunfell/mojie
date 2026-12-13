@@ -37,3 +37,4 @@ docker compose -f deploy/compose.yaml -p deploy stop nginx postgres seaweedfs
 ## 测试与运维
 
 - [测试说明](docs/testing.md)介绍后端集成测试、浏览器回归、任务取消和进程重启测试。
+- [模型评测](evals/README.md)介绍独立的 uv 工程、分功能样本、Bad Cases 和版本比较。

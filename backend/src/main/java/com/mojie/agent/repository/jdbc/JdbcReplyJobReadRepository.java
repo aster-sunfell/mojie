@@ -165,7 +165,8 @@ SELECT r.id, r.project_id, m.content AS instruction,
   public ModelSelection modelSelection(String replyJobId) {
     return db.firstRecord(
         ModelSelection.class,
-        "SELECT model_id, config_snapshot FROM tb_conversation_reply_job WHERE id = ?::uuid",
+        "SELECT model_id, config_snapshot, prompt_hash, tool_schema_hash"
+            + " FROM tb_conversation_reply_job WHERE id = ?::uuid",
         replyJobId);
   }
 

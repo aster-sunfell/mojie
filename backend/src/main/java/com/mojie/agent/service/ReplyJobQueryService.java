@@ -109,6 +109,8 @@ public final class ReplyJobQueryService {
           Map<String, Object> result = scoped(replyJobId);
           Map<String, Object> selection = fields(reads.modelSelection(replyJobId));
           result.put("modelId", selection.get("modelId"));
+          result.put("promptHash", selection.get("promptHash"));
+          result.put("toolSchemaHash", selection.get("toolSchemaHash"));
           JsonNode snapshot = (JsonNode) decode(selection.get("configSnapshot").toString());
           Map<String, Object> modelConfig = new LinkedHashMap<>();
           for (String name :

@@ -365,6 +365,8 @@ class ReplyJobServicesIT {
                 Map<String,Object> trace = query.trace(replyJobId);
                 assertFalse(trace.toString().contains(hidden));
                 assertEquals("scripted", trace.get("modelId"));
+                assertTrue(trace.get("promptHash").toString().matches("[0-9a-f]{64}"));
+                assertTrue(trace.get("toolSchemaHash").toString().matches("[0-9a-f]{64}"));
                 Map<?,?> modelConfig = (Map<?,?>) trace.get("modelConfig");
                 assertEquals(Set.of("apiPath", "maxOutputTokens", "contextWindowTokens"), modelConfig.keySet());
                 assertEquals(100, ((com.fasterxml.jackson.databind.JsonNode) modelConfig.get("maxOutputTokens")).asInt());

@@ -1,0 +1,25 @@
+id: content-creation-001
+revision: 1
+name: 空作品中生成三份设定
+status: active
+tags:
+- multi
+- create
+input:
+  message: 修真末法时代，柳长青闭关醒来，发现古老术法与现代科技已经融合。他要寻找恢复灵气的办法。为我创建 任务，世界观和写作约束
+expected:
+  proposals:
+  - operation: CREATE
+    targetType: SETTING
+    proposedType: RULE
+  - operation: CREATE
+    targetType: SETTING
+    proposedType: WORLD
+  - operation: CREATE
+    targetType: SETTING
+    proposedType: RULE
+  conclusion: 仅提交主角任务、世界观、写作约束三份各自独立的草稿。
+criteria:
+- 任务与写作约束各有独立内容
+- 世界观与故事构思一致
+- 没有额外人物稿、重复稿或遗漏

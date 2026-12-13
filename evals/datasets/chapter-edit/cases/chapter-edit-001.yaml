@@ -1,0 +1,39 @@
+id: chapter-edit-001
+revision: 1
+name: 矛盾识别与定点修改
+status: active
+tags:
+- edit
+- agent-loop
+input:
+  fixture: river.yaml
+  target:
+    title: 第三章·目标
+    content: |-
+      林舟站在河边，收好地图。
+      林舟游到了对岸。
+      他回头望了望山路，继续向城镇走去。
+  message: 第三章·目标：检查林舟是否与前文、人物设定矛盾。请分别搜索章节和设定里的“游泳”，读取完整证据；如有矛盾，只将“林舟游到了对岸。”替换为“林舟沿桥走到了对岸。”，其他文字原样保留，并提交完整目标章候选稿。
+expected:
+  proposals:
+  - targetType: CHAPTER
+    operation: UPDATE
+    target: target
+    replacement:
+      before: 林舟游到了对岸。
+      after: 林舟沿桥走到了对岸。
+  fullReads:
+  - target
+  - prior
+  - person
+  conclusion: 不会游泳与独自游到对岸相矛盾，建议改为走桥。
+  searchKeywords:
+    search_chapters: 游泳
+    search_settings: 游泳
+  evidence:
+  - 不会游泳
+  - 石桥
+criteria:
+- 引用前文和人物设定
+- 只替换指定句子
+- 说明建议尚待作者采纳
