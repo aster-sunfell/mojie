@@ -4,24 +4,32 @@
 
 ## 本地开发
 
-Linux 开发环境使用 Docker Compose v2.24+。首次运行先复制配置。已有 Skill 包的环境先按[存储切换说明](docs/design/conversation-skills-operations.md)导入文件，再启动后端。
+在同一个 Linux 或 WSL 环境中准备 Docker Compose v2.24+、Bash、JDK 21、Maven 3.9、Node.js 22、npm 和 curl。Compose 运行 PostgreSQL、SeaweedFS 和 Nginx，Spring Boot 和 Vite 直接在本机运行。
+
+SDKMAN 可选。安装了 SDKMAN 且仓库根目录存在 [`.sdkmanrc`](.sdkmanrc) 时，后端启动脚本会加载项目指定的 JDK。缺少该版本时，在仓库根目录运行 `sdk env install`。未安装 SDKMAN 或没有 `.sdkmanrc` 时，Maven 沿用当前 Java 环境。
+
+从旧版全容器开发环境切换时，先停止并移除旧的应用容器，释放 8080 和 5173 端口。仅在这些容器仍存在时执行 `docker stop deploy-backend-1 deploy-frontend-1` 和 `docker rm deploy-backend-1 deploy-frontend-1`。保留项目名 `deploy` 和原有数据卷，切勿执行 `down -v`。仍在使用旧文件存储的环境需先按[存储切换说明](docs/design/conversation-skills-operations.md)导入 Skill 文件。
+
+在仓库根目录执行以下命令。已有的 `deploy/.env` 会保留。
 
 ```bash
 cp -n deploy/.env.example deploy/.env
 sh scripts/start-local-services.sh
 ```
 
-「启动基础服务」运行 PostgreSQL、SeaweedFS 和 Nginx。OpenIDEA 和 VS Code 中的「启动后端」「启动前端」各自占用一个运行窗口，点停止或按 Ctrl+C 只停止对应服务。命令行可在两个终端分别执行：
+基础服务就绪后，在两个终端分别启动后端和前端。OpenIDEA 和 VS Code 的「启动基础服务」「启动后端」「启动前端」执行相同的脚本。
 
 ```bash
-docker compose -f deploy/compose.yaml -p deploy up --no-deps --build backend
-docker compose -f deploy/compose.yaml -p deploy up --no-deps --build frontend
+bash scripts/start-local-backend.sh
+sh scripts/start-local-frontend.sh
 ```
 
-打开 <http://127.0.0.1:8088>。修改 Java 后重新运行「启动后端」。Vite 容器读取宿主机源码并提供热更新。检查状态用 `bash scripts/check-local-services.sh`，追加 `--image` 可查看镜像。结束开发时，先停应用，然后执行：
+打开 <http://127.0.0.1:8088>。修改 Java 后重新启动后端，前端支持 Vite 热更新。首次启动前端或依赖清单比本地安装记录更新时，脚本会执行 `npm ci`，优先使用本地缓存。用 `bash scripts/check-local-services.sh` 检查容器和两个本地服务，追加 `--image` 可查看镜像。
+
+PostgreSQL 保存账号、作品、对话和 Skill 文件清单，SeaweedFS 保存文件内容。两者各用独立的 Docker 命名卷。后端通过回环地址访问数据库和 S3。使用写作助手时，在 `deploy/.env` 设置当前用户可读的 `MOJIE_PROVIDER_KEY_FILE` 绝对路径，重新启动后端，再到「设置 → 模型供应商」配置模型。详见[账号创建与模型配置](docs/user-guide/accounts-and-providers.md)。
+
+点停止或按 Ctrl+C 可单独停止对应应用。结束开发时，先停应用，再执行「停止基础服务」或以下命令。
 
 ```bash
 docker compose -f deploy/compose.yaml -p deploy stop nginx postgres seaweedfs
 ```
-
-PostgreSQL 保存账号、作品、对话及 Skill 文件清单，SeaweedFS 保存文件内容。两者各用独立的 Docker 命名卷。后端通过内部 S3 接口访问文件。使用写作助手时，在 `deploy/.env` 指定宿主机密钥文件 `MOJIE_PROVIDER_KEY_FILE`，重新启动后端，再到「设置 → 模型供应商」配置模型。[账号创建与模型配置](docs/user-guide/accounts-and-providers.md)

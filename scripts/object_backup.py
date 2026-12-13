@@ -1,12 +1,30 @@
 """Read and restore the deployment's private bucket through its S3 endpoint."""
+from contextlib import contextmanager
 import hashlib
 import json
+from pathlib import Path
 import shutil
+import socket
 import subprocess
 import tempfile
 import urllib.parse
 import xml.etree.ElementTree as ET
 import zipfile
+
+
+@contextmanager
+def local_backend_stopped(compose_file):
+    # Local Java runs outside Compose. Reserve its port until maintenance ends.
+    if Path(compose_file).resolve() != Path(__file__).resolve().parents[1] / 'deploy/compose.yaml':
+        yield
+        return
+    try:
+        guard = socket.create_server(('127.0.0.1', 8080))
+    except OSError as error:
+        raise RuntimeError('Stop the local backend and free 127.0.0.1:8080 before maintenance') from error
+    with guard:
+        yield
+
 
 # Expand credentials inside the storage container. Only bucket-relative URLs from
 # this module are passed as arguments, including percent-encoded object keys.

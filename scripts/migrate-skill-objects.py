@@ -58,4 +58,5 @@ if __name__ == '__main__':
     if args.env_file:
         compose.extend(['--env-file', args.env_file])
     compose.extend(['-f', args.compose_file, '-p', args.project])
-    print(f'Verified {migrate(compose, args.source)} objects')
+    with object_backup.local_backend_stopped(args.compose_file):
+        print(f'Verified {migrate(compose, args.source)} objects')

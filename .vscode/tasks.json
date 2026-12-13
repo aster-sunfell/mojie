@@ -31,8 +31,8 @@
     {
       "label": "启动后端",
       "type": "process",
-      "command": "docker",
-      "args": ["compose", "-f", "deploy/compose.yaml", "-p", "deploy", "up", "--no-deps", "--build", "backend"],
+      "command": "bash",
+      "args": ["scripts/start-local-backend.sh"],
       "options": {"cwd": "${workspaceFolder}"},
       "problemMatcher": [],
       "presentation": {"reveal": "always", "panel": "dedicated", "clear": true}
@@ -40,8 +40,8 @@
     {
       "label": "启动前端",
       "type": "process",
-      "command": "docker",
-      "args": ["compose", "-f", "deploy/compose.yaml", "-p", "deploy", "up", "--no-deps", "--build", "frontend"],
+      "command": "sh",
+      "args": ["scripts/start-local-frontend.sh"],
       "options": {"cwd": "${workspaceFolder}"},
       "problemMatcher": [],
       "presentation": {"reveal": "always", "panel": "dedicated", "clear": true}

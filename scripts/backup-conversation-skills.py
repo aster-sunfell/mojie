@@ -55,7 +55,8 @@ def main():
     parser.add_argument('--keep-stopped', action='store_true', help='Deployment owns resuming services, including on backup failure')
     args = parser.parse_args()
     compose = ['docker', 'compose', '--env-file', args.env_file, '-f', args.compose_file, '-p', args.project]
-    print(backup(compose, args.output, args.database, args.db_user, args.keep_stopped))
+    with object_backup.local_backend_stopped(args.compose_file):
+        print(backup(compose, args.output, args.database, args.db_user, args.keep_stopped))
 
 
 if __name__ == '__main__':

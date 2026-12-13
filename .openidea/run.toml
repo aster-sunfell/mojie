@@ -26,14 +26,14 @@ cwd = "."
 id = "user:mojie-start-backend"
 name = "启动后端"
 kind = "shell"
-command = "docker"
-args = ["compose", "-f", "deploy/compose.yaml", "-p", "deploy", "up", "--no-deps", "--build", "backend"]
+command = "bash"
+args = ["scripts/start-local-backend.sh"]
 cwd = "."
 
 [[configurations]]
 id = "user:mojie-start-frontend"
 name = "启动前端"
 kind = "shell"
-command = "docker"
-args = ["compose", "-f", "deploy/compose.yaml", "-p", "deploy", "up", "--no-deps", "--build", "frontend"]
+command = "sh"
+args = ["scripts/start-local-frontend.sh"]
 cwd = "."
