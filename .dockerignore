@@ -7,6 +7,8 @@ reference/
 docs/*
 !docs/user-guide/
 scripts/
+evals/
+ops/
 backend/
 web/node_modules/
 web/dist/

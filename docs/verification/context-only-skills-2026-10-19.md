@@ -18,7 +18,7 @@
 | --- | --- |
 | 后端 `mvn verify`，独立 `mojie_skill_context_test` 数据库及本地模拟 HTTP | 100 个单元测试、69 个集成测试通过，无跳过 |
 | 前端 `npm test` | 97 个测试通过 |
-| 部署 `python3 -m unittest discover -s scripts -p test_mojie_deploy.py` | 15 个测试通过 |
+| [部署测试](../../ops/tests/) | 15 个测试通过 |
 | `playwright.ui.config.js skills.spec.js` | 桌面/手机共 6 个浏览器测试通过 |
 | 真实本地后端 `playwright.config.js conversation.spec.js` | 2 个浏览器场景通过；扩展完整读取链路后再次单独通过上下文 Skill 场景 |
 | 前端 `npm run build` | 通过，共用指南随应用打包 |

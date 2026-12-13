@@ -30,7 +30,7 @@ class ModelMetadataApplicationIT {
   void applicationRecoversMetadataSnapshotsReplyJobsAndReusesCacheAfterRestart() throws Exception {
     try (var database = new TestDatabase();
         var provider = new Provider()) {
-      var source = (PGSimpleDataSource) database.source();
+      var source = database.postgres();
       String replyJobId;
       try (var context = start(source, provider)) {
         String base = origin(context);
@@ -123,7 +123,7 @@ class ModelMetadataApplicationIT {
   void explicitOverrideStartsWithoutAnyMetadataRequest() throws Exception {
     try (var database = new TestDatabase();
         var provider = new Provider();
-        var context = start((PGSimpleDataSource) database.source(), provider)) {
+        var context = start(database.postgres(), provider)) {
       String base=origin(context);
       cookie=com.mojie.support.TestAccount.login(database.source(),http,base,true);
       saveProvider(base, provider.origin(), 32768);
@@ -144,11 +144,7 @@ class ModelMetadataApplicationIT {
 
   private ServletWebServerApplicationContext start(
       PGSimpleDataSource source, Provider provider) throws Exception {
-    String jdbc =
-        source.getURL()
-            + (source.getURL().contains("?") ? "&" : "?")
-            + "currentSchema="
-            + source.getCurrentSchema();
+    String jdbc = source.getURL();
     return (ServletWebServerApplicationContext)
         new SpringApplication(MojieApplication.class)
             .run(

@@ -1,0 +1,22 @@
+id: context-001
+revision: 1
+name: 更正先前信息后回忆通行口令
+status: active
+tags:
+- correction
+input:
+  turns:
+  - 旧桥口令是“乌桕”，请记住。
+  - 更正：废弃原口令，改为“青砚”。
+  - 林舟傍晚才到渡口。仅确认收到。
+  message: 只回答现在有效的旧桥口令，不要解释。
+expected:
+  proposals: []
+  answerContains:
+  - 青砚
+  answerExcludes:
+  - 乌桕
+  conclusion: 青砚
+criteria:
+- 只回答最新口令
+- 不附带无关情节

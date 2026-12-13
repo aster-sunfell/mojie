@@ -1,0 +1,20 @@
+chapters:
+  prior:
+    title: 第一章·旧事
+    content: 林舟明确说自己不会游泳，遇到深水只能绕行或走桥。
+  bridge:
+    title: 第二章·出发
+    content: 林舟查看地图，发现河上有一座安全的石桥。他尚未学习新技能。
+settings:
+  person:
+    type: CHARACTER
+    title: 林舟
+    content: 林舟不会游泳，熟悉步行路线。
+  world:
+    type: WORLD
+    title: 河与桥
+    content: 河水很深，石桥完整，可以安全通行。
+  rule:
+    type: RULE
+    title: 能力变化
+    content: 人物能力的变化需要交代合理原因。

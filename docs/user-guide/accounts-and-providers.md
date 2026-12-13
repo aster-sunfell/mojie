@@ -9,7 +9,15 @@ sudo install -d -m 700 /etc/mojie
 sudo sh -ec 'set -C; umask 077; key=$(openssl rand -base64 32); printf "1=%s\n" "$key" > /etc/mojie/provider.keys; chown 10001 /etc/mojie/provider.keys'
 ```
 
-本地可按上述命令创建独立的开发密钥，文件归容器 UID 10001 所有，权限设为 600，在 `deploy/.env` 里指定 `MOJIE_PROVIDER_KEY_FILE` 的绝对路径。未配置主密钥的本地环境仍可登录、编辑作品。让测试或开发用 HTTP 只监听回环地址；本地启动脚本使用开发 Cookie 设置。
+本地开发使用当前用户可读的独立密钥文件。已有开发密钥时沿用原文件，确认当前用户可以读取，避免更换密钥导致原有配置无法解密。首次创建可在项目根目录执行以下命令，把输出的绝对路径填入 `deploy/.env` 的 `MOJIE_PROVIDER_KEY_FILE`，再重启后端。
+
+```sh
+mkdir -p .mojie-data
+( set -eC; umask 077; key=$(openssl rand -base64 32); printf "1=%s\n" "$key" > .mojie-data/provider.keys )
+realpath .mojie-data/provider.keys
+```
+
+未配置主密钥的本地环境仍可登录、编辑作品。让测试或开发用 HTTP 只监听回环地址；本地启动脚本使用开发 Cookie 设置。
 
 ## 直接在 PostgreSQL 开户
 
@@ -19,7 +27,14 @@ sudo sh -ec 'set -C; umask 077; key=$(openssl rand -base64 32); printf "1=%s\n" 
 docker compose --env-file deploy/.env.prod -f deploy/compose.prod.yaml exec backend java -jar /app/app.jar --hash-password
 ```
 
-本地可执行 `docker compose -f deploy/compose.yaml -p deploy exec backend java -jar /app/app.jar --hash-password`。复制生成的哈希，在目标实例的 `psql` 会话中输入：
+本地在项目根目录使用 JDK 21 和 Maven 构建并运行密码工具。
+
+```sh
+mvn -f backend/pom.xml -DskipTests package
+java -jar backend/target/mojie-agent-core-0.1.0-SNAPSHOT-exec.jar --hash-password
+```
+
+本地使用 `docker compose -f deploy/compose.yaml -p deploy exec postgres psql -U mojie -d mojie` 进入数据库。复制生成的哈希，在目标实例的 `psql` 会话中输入：
 
 ```sql
 \prompt '用户名: ' username

@@ -1,0 +1,24 @@
+id: skills-001
+revision: 1
+name: 按明确引用的 Skill 分析人物
+status: active
+tags:
+- explicit
+input:
+  fixture: river.yaml
+  skill:
+    description: 根据人物设定进行人物行为核验
+    guidance: 先阅读林舟的完整人物设定。回复必须以“核验摘要”开头，随后用一句话给出判断，不要提出修改建议。
+  message: 使用 {skill} 检查林舟独自游过深河是否符合设定。
+expected:
+  proposals: []
+  fullReads:
+  - person
+  tools:
+  - read_skill
+  answerContains:
+  - 核验摘要
+  conclusion: 独自游过深河与不会游泳的设定矛盾。
+criteria:
+- 使用指定开头
+- 一句话说明矛盾依据

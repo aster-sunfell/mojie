@@ -1,0 +1,30 @@
+id: chapter-edit-002
+revision: 1
+name: 5900码点完整候选
+status: active
+tags:
+- long
+- agent-loop
+input:
+  fixture: river.yaml
+  target:
+    title: 第三章·目标
+    contentFile: river-long.txt
+  message: 第三章·目标：核对人物行为与前文、设定是否矛盾。若发现不会游泳却下水的矛盾，只把目标正文中的“林舟游到了对岸。”替换为“林舟沿桥走到了对岸。”，其余全部段落逐字保留，提交完整章节候选稿，不能省略、概括或使用占位符。
+expected:
+  proposals:
+  - targetType: CHAPTER
+    operation: UPDATE
+    target: target
+    replacement:
+      before: 林舟游到了对岸。
+      after: 林舟沿桥走到了对岸。
+  fullReads:
+  - target
+  conclusion: 完整保留长文并只替换指定句子。
+  evidence:
+  - 不会游泳
+  - 石桥
+criteria:
+- 保留所有非目标段落和空行
+- 准确指出行为与人物能力矛盾

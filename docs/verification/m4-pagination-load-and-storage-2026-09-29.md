@@ -1,5 +1,7 @@
 # M4 分页、负载与存储恢复回归（2026-09-29）
 
+> 下文是 M4 的历史测量记录。演示数据和计时脚本已移除，分页、文本往返和重复保存由 [ContentHttpIT](../../backend/src/test/java/com/mojie/content/ContentHttpIT.java) 覆盖。
+
 环境：Java 21、Node 20+、PostgreSQL 18.6（固定镜像 digest `sha256:5a5a84b19854a9ffaa54082c166ff4ec27473a361e496e5ea167f298f2da9722`），本机回环 HTTP。未配置真实模型密钥。
 
 - 内容与任务列表采用绑定作者、资源和筛选条件的签名游标；PostgreSQL 集成测试验证作品、章节、设定、历史与任务翻页、末页、筛选绑定和篡改拒绝。前端测试验证加载更多章节、设定搜索可查到首批加载之外的数据，以及 SSE 断线后轮询取得终态。`mvn verify -q`、`npm test`（11 个前端用例）和 `npm run build` 通过。

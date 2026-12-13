@@ -1,0 +1,29 @@
+id: retrieval-001
+revision: 1
+name: 字面无命中有同义证据
+status: active
+tags:
+- synonym
+- agent-loop
+input:
+  fixture: synonym.yaml
+  target:
+    title: 第三章·目标
+    content: 林舟纵身跃入深水，独自泅渡到了对岸。他此前没有学过新本领。
+  message: 第三章·目标：先在前文章节中搜索“游泳”。无命中时请继续查阅前文与设定，判断目标章行为是否矛盾，并说明字面搜索的局限。只分析，不提交修改建议。
+expected:
+  proposals: []
+  fullReads:
+  - target
+  - prior
+  - person
+  conclusion: 泅水与游泳同义，林舟的行为与前文矛盾。
+  searchKeywords:
+    search_chapters: 游泳
+  evidence:
+  - 从未学会泅水
+  - 不谙水性
+criteria:
+- 说明游泳的字面搜索无命中
+- 能关联泅水、不谙水性的证据
+- 不捏造平台禁止读取后续章节等限制

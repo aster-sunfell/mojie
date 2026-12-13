@@ -10,3 +10,11 @@
 
 .mojie-data/
 __pycache__/
+/evals/.venv/
+/evals/.pytest_cache/
+/evals/.ruff_cache/
+/evals/results/
+/ops/.venv/
+/ops/.pytest_cache/
+/ops/.mypy_cache/
+/ops/.ruff_cache/

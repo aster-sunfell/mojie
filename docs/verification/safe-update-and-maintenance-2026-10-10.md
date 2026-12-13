@@ -15,7 +15,7 @@
 | 独立入口实测 | 维护页面 GET 与作品创建 POST 均返回 503 / `Retry-After: 5`；写入响应包含 `MAINTENANCE_MODE` |
 | 工作流与配置 | `actionlint 1.7.12`、生产 Compose digest 覆盖配置、入口 Compose 配置和 Python 语法检查通过 |
 
-Docker 演练由 [check-safe-deployment.py](../../scripts/check-safe-deployment.py) 执行，机器结果见 [容器演练报告](assets/safe-update-2026-10-10/docker-report.json)，入口响应见 [维护入口报告](assets/safe-update-2026-10-10/gateway-maintenance-report.json)：
+Docker 演练由 [部署演练工具](../../ops/mojie_ops/verification.py) 执行，机器结果见 [容器演练报告](assets/safe-update-2026-10-10/docker-report.json)，入口响应见 [维护入口报告](assets/safe-update-2026-10-10/gateway-maintenance-report.json)：
 
 1. 独立入口提供维护页面和公开维护状态。
 2. 真实 V10 SQL 迁移失败后，回到未被迁移的 V9 环境，正文及旧环境内容摘要一致。
@@ -40,7 +40,7 @@ Docker 演练由 [check-safe-deployment.py](../../scripts/check-safe-deployment.
 故障与文件检查：
 
 ```bash
-python3 -m unittest discover -s scripts -p test_mojie_deploy.py -v
+(cd ops && uv run --locked pytest)
 ```
 
 浏览器测试使用 Java 21、专用可丢弃测试库和独立维护标记，环境变量示例见 [操作说明](../design/safe-update-operations.md#本地验证)。后端测试库与 Docker 演练的数据库均与现有应用数据隔离。
@@ -55,13 +55,7 @@ Docker 演练使用本地构建的以下夹具：
 | `mojie-rollback-verify-web:local` | 本次前端生产构建与生产 Nginx 配置 |
 | `mojie-rollback-verify-executor:local` | 本次执行协调器镜像 |
 
-准备这些镜像以及 Compose 中固定的运行时镜像后运行：
-
-```bash
-python3 scripts/check-safe-deployment.py --output /tmp/mojie-safe-deployment-report.json
-```
-
-脚本支持参数指定不同的本地镜像名，并在结束时删除自己生成的容器和数据卷；不清理现有项目。
+以上为当时的演练夹具。现行命令见 [ops 隔离演练说明](../../ops/README.md#隔离演练)，候选启动失败由程序注入，当前工具不依赖历史执行器镜像。
 
 ## 生产接入验收
 

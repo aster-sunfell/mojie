@@ -13,12 +13,12 @@ import com.mojie.common.pagination.Page;
 import com.fasterxml.jackson.databind.json.JsonMapper;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
-import org.postgresql.ds.PGSimpleDataSource;
+import javax.sql.DataSource;
 import java.sql.*;
 import java.time.Clock;
 import java.util.*;
+import static com.mojie.support.TestDatabase.withDatabase;
 import static org.junit.jupiter.api.Assertions.*;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class ContentServicesIT {
     @Test void editedSuggestionTextIsPersistedWithoutChangingTheOriginalCandidate() throws Exception {
@@ -124,7 +124,7 @@ class ContentServicesIT {
         });
     }
 
-    private static String proposal(PGSimpleDataSource source, String project, String chapter,
+    private static String proposal(DataSource source, String project, String chapter,
                                     int version, String proposed) throws Exception {
         var admission = TestServices.admission(source);
         var receipt = admission.create(new Request(project, chapter, version,
@@ -251,26 +251,5 @@ class ContentServicesIT {
                     .filter(tool -> tool.spec().name().equals("search_chapters")).findFirst().orElseThrow();
             assertTrue(search.execute(new JsonMapper().readTree("{\"keyword\":\"林舟\",\"scope\":\"ALL_CHAPTERS\"}"), context).success());
         });
-    }
-    private interface Work { void run(PGSimpleDataSource source) throws Exception; }
-    private static void withDatabase(Work work) throws Exception {
-        String url = System.getenv("MOJIE_TEST_JDBC_URL");
-        assumeTrue(url != null && !url.isBlank());
-        String user = System.getenv().getOrDefault("MOJIE_TEST_DB_USER", "postgres");
-        String password = System.getenv().getOrDefault("MOJIE_TEST_DB_PASSWORD", "");
-        String schema = "mojie_it_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
-        try (Connection admin = DriverManager.getConnection(url, user, password); Statement sql = admin.createStatement()) {
-            sql.execute("CREATE SCHEMA " + schema);
-        }
-        try {
-            PGSimpleDataSource source = new PGSimpleDataSource();
-            source.setURL(url + (url.contains("?") ? "&" : "?") + "currentSchema=" + schema);
-            source.setUser(user); source.setPassword(password);
-            work.run(source);
-        } finally {
-            try (Connection admin = DriverManager.getConnection(url, user, password); Statement sql = admin.createStatement()) {
-                sql.execute("DROP SCHEMA " + schema + " CASCADE");
-            }
-        }
     }
 }

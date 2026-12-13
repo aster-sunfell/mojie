@@ -1,0 +1,14 @@
+id: BC-005
+name: 工具预算耗尽只生成两份草稿
+status: investigating
+severity: high
+caseId: content-creation-001
+caseRevision: 1
+discovered:
+  date: 2026-10-12
+  model: deepseek-ai/DeepSeek-V3.2
+actual: 工具预算耗尽只生成两份草稿
+expected: 三份草稿内容完整
+evidence:
+- docs/verification/create-multiple-proposals-2026-10-12.md
+- docs/verification/create-multiple-proposals-live-partial-2026-10-12.json

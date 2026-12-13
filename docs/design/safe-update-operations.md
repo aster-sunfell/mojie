@@ -2,9 +2,7 @@
 
 **状态：2026-10-10 已完成生产接入，真实发布验签、完整更新和提交后恢复验证通过；自动更新定时器已启用。** 设计边界见 [安全更新与回退方案](safe-update-and-rollback.md)，实际结果见 [生产验收记录](../verification/safe-update-and-maintenance-2026-10-10.md#生产接入验收)。本文件适用于 Linux、Docker Engine、Compose v2 和 systemd。
 
-## 对象存储版本的首次升级
-
-新发布清单使用 `deploymentContract: 4`，包含 backend/web 两个 digest。首次切换需更新宿主机部署程序和生产 Compose，配置对象存储凭据，按[文件导入与新环境登记步骤](conversation-skills-operations.md)完成切换。后续更新使用契约 4 的隔离数据库卷和对象存储卷。
+发布清单使用 `deploymentContract: 4`，包含 backend 和 web 两个镜像的 digest。更新时，候选环境使用独立的数据库卷和对象存储卷。详见[存储备份与恢复](conversation-skills-operations.md)。
 
 ## 用户在维护期间看到什么
 
@@ -20,12 +18,32 @@
 
 - 安装 Docker、支持 `up --wait` 的 Compose v2、Python 3.9 或更新版本，以及支持 `gh attestation verify` 的 GitHub CLI。
 - 将经过审阅的本仓库文件安装到 `/opt/mojie`。它包含固定的部署程序、Compose 和入口资源；自动更新只下载发布清单和镜像，不执行下载的脚本，也不自动更新宿主机部署配置。
-- 保留 `/opt/mojie/web/public/maintenance.html`，独立入口通过 `deploy/compose.gateway.yaml` 中的相对路径挂载该文件；仅安装 `deploy/` 和 `scripts/` 不足以启动入口。
+- 保留 `/opt/mojie/web/public/maintenance.html`，独立入口通过 `deploy/compose.gateway.yaml` 中的相对路径挂载该文件；仅安装 `deploy/` 和 `ops/mojie_ops/` 不足以启动入口。
 - 当前镜像为 `linux/amd64`。确认服务器架构及足够的备份、候选数据和保留版本空间。
 - 仓库需要能够使用 GitHub artifact attestations。CI 的发布 job 必须成功生成并上传 `deployment-release`；若仓库套餐或权限不支持 attestations，先解决该能力，不能关闭验签来启用自动更新。
 - 生产入口继续放在受保护的 HTTPS 代理之后。默认部署端口仅监听回环地址。请按[账号与供应商指南](../user-guide/accounts-and-providers.md)预先安装密钥文件和 HTTPS 入口。
 
 以下安装命令由服务器管理员首次执行。既有生产环境切换前先按 [Skill 备份恢复说明](conversation-skills-operations.md) 备份，并确认稳定的数据库密码、`MOJIE_CURSOR_SIGNING_KEY` 和模型配置。不要用示例配置覆盖现有生产密钥。
+
+## 已登记环境迁移到 ops
+
+已有服务从旧脚本切换时，保留原有状态目录、生产配置、数据卷和维护目录。先暂停 `mojie-update.timer`，确认没有部署或恢复进程运行。将已审核的 `ops/mojie_ops/` 和 `deploy/systemd/` 同步到 `/opt/mojie/` 对应位置，确保只有管理员能修改这些代码。切换完成前保留旧脚本。
+
+```bash
+cd /opt/mojie/ops
+sudo /usr/bin/python3 -m mojie_ops status
+```
+
+确认阶段为 `COMMITTED` 或 `ROLLED_BACK` 后安装服务并恢复定时器。若显示中断阶段，先按下文恢复，确认服务正常后再继续。
+
+```bash
+cd /opt/mojie/ops
+sudo install -m 644 ../deploy/systemd/mojie-{recover,update}.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl start mojie-update.timer
+```
+
+已登记环境无需重新执行 `register`。两个服务都从 `/opt/mojie/ops` 运行系统 Python，主机无需安装 uv。自动发布应用镜像不会更新宿主机模块和服务文件。
 
 ## 安装并登记初始环境
 
@@ -54,9 +72,9 @@ MOJIE_IMAGE_TAG=包含本次维护支持且CI成功的完整提交SHA
 cd /opt/mojie
 sudo docker compose --env-file /etc/mojie/production.env -f deploy/compose.prod.yaml -p mojie-prod pull
 sudo docker compose --env-file /etc/mojie/production.env -f deploy/compose.prod.yaml -p mojie-prod up -d --no-build --wait --wait-timeout 180
-sudo python3 scripts/mojie_deploy.py register --project mojie-prod --port 18088
+(cd ops && sudo /usr/bin/python3 -m mojie_ops register --project mojie-prod --port 18088)
 sudo docker compose --env-file /etc/mojie/production.env -f deploy/compose.gateway.yaml -p mojie-gateway up -d
-sudo python3 scripts/mojie_deploy.py recover
+(cd ops && sudo /usr/bin/python3 -m mojie_ops recover)
 ```
 
 登记要求已有后端支持维护状态接口、挂载指定维护目录，并且运行中的前后端镜像有本仓库对应的 GHCR digest。初始 Compose 项目应使用默认的独立命名卷，不支持导入共享外部卷或共享外部网络。登记保存实际运行镜像和配置，并让写服务由部署程序负责开机恢复。
@@ -106,20 +124,22 @@ sudo systemctl enable --now mojie-update.timer
 
 当前内容摘要检查限定了自动迁移范围：已有作品名称、章节正文及版本、正文历史、设定、对话标题与消息、请求快照引用必须保持一致。计划改变这些内容格式的迁移需更新并审阅部署契约和验收逻辑，不能忽略检查失败继续发布。
 
-从 V17 升级到 V20 时，在合并发布分支前将该版本的 `scripts/mojie_deploy.py` 安装到宿主机。部署程序使用 V17 的任务表排空旧环境。对于尚未关联对话的历史任务，它按 V18 迁移规则计算预期的对话、提问和回答，与候选库逐项汇总的内容摘要核对后再切换入口。
+从 V17 升级到 V20 时，在合并发布分支前将该版本的 [运维模块](../../ops/README.md) 安装到宿主机。部署程序使用 V17 的任务表排空旧环境。对于尚未关联对话的历史任务，它按 V18 迁移规则计算预期的对话、提问和回答，与候选库逐项汇总的内容摘要核对后再切换入口。
 
 ## 状态、恢复与显式重试
 
 ```bash
-sudo python3 /opt/mojie/scripts/mojie_deploy.py status
+cd /opt/mojie/ops
+sudo /usr/bin/python3 -m mojie_ops status
 sudo journalctl -u mojie-update.service -u mojie-recover.service --since today
-sudo python3 /opt/mojie/scripts/mojie_deploy.py recover
+sudo /usr/bin/python3 -m mojie_ops recover
 ```
 
 显式部署或重试某次成功的 Actions run，仍执行验签和完整副本流程：
 
 ```bash
-sudo bash -c 'set -a; . /etc/mojie/github.env; set +a; python3 /opt/mojie/scripts/mojie_deploy.py deploy --run-id 替换为成功的ActionsRunID --retry'
+cd /opt/mojie/ops
+sudo bash -c 'set -a; . /etc/mojie/github.env; set +a; /usr/bin/python3 -m mojie_ops deploy --run-id 替换为成功的ActionsRunID --retry'
 ```
 
 `recover` 恢复本地已记录的阶段；它不是任意历史版本回退指令。重复或倒退的 run number 会被拒绝。
@@ -133,7 +153,7 @@ sudo bash -c 'set -a; . /etc/mojie/github.env; set +a; python3 /opt/mojie/script
 部署故障注入测试：
 
 ```bash
-python3 -m unittest discover -s scripts -p test_mojie_deploy.py -v
+(cd ops && uv run --locked pytest)
 ```
 
 维护浏览器回归需要专用可丢弃数据库，沿用 README 的浏览器测试环境，并给测试后端与测试进程传入同一个独立标记路径：
@@ -145,4 +165,4 @@ MOJIE_TEST_DB_USER=mojie MOJIE_TEST_DB_PASSWORD=替换为测试密码 \
 npm --prefix web run test:e2e -- maintenance.spec.js
 ```
 
-真实容器演练入口为 [check-safe-deployment.py](../../scripts/check-safe-deployment.py)，需要本地旧版、新版及故意迁移失败的后端夹具镜像。它只创建临时 Compose 项目和独立数据卷，检查真实迁移失败、切换后失败、成功迁移及保留新写入的恢复；不会验证 GitHub attestations，也不会连接生产环境。验证证据见 [实施验证记录](../verification/safe-update-and-maintenance-2026-10-10.md)。
+[容器演练](../../ops/README.md#隔离演练)使用本地后端及 Web 镜像、临时 Compose 项目和独立数据卷。演练分别注入候选容器启动失败和网关切换后失败，并检查成功发布、恢复后保留新写入、Skill 文件导出。演练不访问生产环境，也不验证 GitHub attestations。历史验证范围见[实施验证记录](../verification/safe-update-and-maintenance-2026-10-10.md)。

@@ -101,7 +101,8 @@ class SettingAssistantIT {
               Clock.systemUTC(),
               process,
               "test-cursor-key-123456".getBytes(),
-              true);
+              true,
+              RuntimeFixture.FAST_TIMING);
       agent.startup().start();
       try {
         var skills =

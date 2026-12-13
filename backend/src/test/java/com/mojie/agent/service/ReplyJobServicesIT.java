@@ -20,7 +20,6 @@ import com.mojie.agent.service.tool.ToolContext;
 import com.mojie.support.ContentFixture;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
-import org.postgresql.ds.PGSimpleDataSource;
 import com.sun.net.httpserver.HttpServer;
 import java.sql.*;
 import java.time.Clock;
@@ -37,8 +36,8 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Logger;
 import javax.sql.DataSource;
+import static com.mojie.support.TestDatabase.withDatabase;
 import static org.junit.jupiter.api.Assertions.*;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 class ReplyJobServicesIT {
     private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -366,6 +365,8 @@ class ReplyJobServicesIT {
                 Map<String,Object> trace = query.trace(replyJobId);
                 assertFalse(trace.toString().contains(hidden));
                 assertEquals("scripted", trace.get("modelId"));
+                assertTrue(trace.get("promptHash").toString().matches("[0-9a-f]{64}"));
+                assertTrue(trace.get("toolSchemaHash").toString().matches("[0-9a-f]{64}"));
                 Map<?,?> modelConfig = (Map<?,?>) trace.get("modelConfig");
                 assertEquals(Set.of("apiPath", "maxOutputTokens", "contextWindowTokens"), modelConfig.keySet());
                 assertEquals(100, ((com.fasterxml.jackson.databind.JsonNode) modelConfig.get("maxOutputTokens")).asInt());
@@ -388,7 +389,7 @@ class ReplyJobServicesIT {
                 + "\"finish_reason\":\"tool_calls\"}]}";
     }
 
-    private static Fixture fixtureAfterMigration(PGSimpleDataSource source, String name) throws SQLException {
+    private static Fixture fixtureAfterMigration(DataSource source, String name) throws SQLException {
         Flyway.configure().dataSource(source).load().migrate();
         return fixture(source, name);
     }
@@ -539,7 +540,7 @@ class ReplyJobServicesIT {
             var release = new CountDownLatch(1);
             var agent = com.mojie.config.AgentConfiguration.create(source, TestServices.transactions(source),
                     com.mojie.common.pagination.PageCursor.configured(), ReplyJobServicesIT::responseFor,
-                    Clock.systemUTC(), UUID.randomUUID(), "0123456789abcdef".getBytes(), true);
+                    Clock.systemUTC(), UUID.randomUUID(), "0123456789abcdef".getBytes(), true, RuntimeFixture.FAST_TIMING);
             agent.replyJobs().conversationRuntime((job, context, tools) -> {
                 preparing.countDown();
                 try { release.await(10, TimeUnit.SECONDS); }
@@ -572,6 +573,23 @@ class ReplyJobServicesIT {
                 assertEquals("CANCELLED", producer.cancel(fixture.project(), job).status());
                 assertEquals(1, count(source, "SELECT count(*) FROM tb_conversation_reply_attempt WHERE status='FAILED'"));
                 assertEquals(0, count(source, "SELECT count(*) FROM tb_project WHERE active_reply_job_id IS NOT NULL"));
+            }
+        });
+    }
+
+    @Test void providerBackoffPastTheJobDeadlineDoesNotScheduleAnotherAttempt() throws Exception {
+        withDatabase(source -> {
+            var calls = new AtomicInteger();
+            try (var worker = scheduler(source, request -> {
+                calls.incrementAndGet();
+                throw new ModelException("MODEL_RATE_LIMITED", "Retry later", 3600);
+            })) {
+                worker.start();
+                var fixture = fixture(source, "retry beyond deadline");
+                String job = worker.submit(fixture.request("backoff")).replyJobId();
+                await(() -> "FAILED".equals(status(source, job)));
+                assertEquals("MODEL_RATE_LIMITED", errorCode(source, job));
+                assertEquals(1, calls.get());
             }
         });
     }
@@ -1259,7 +1277,7 @@ class ReplyJobServicesIT {
         });
     }
 
-    private static void assertCandidateWasNotPublished(PGSimpleDataSource dataSource, Fixture fixture, String replyJobId)
+    private static void assertCandidateWasNotPublished(DataSource dataSource, Fixture fixture, String replyJobId)
             throws SQLException {
         Map<String,Object> detail = new QueryFixture(dataSource).detail(replyJobId);
         assertNull(detail.get("proposalId"));
@@ -1289,11 +1307,11 @@ class ReplyJobServicesIT {
         return new Response("分析完成", List.of(), FinishReason.FINAL, "script-2", "end_turn", null);
     }
 
-    private static RuntimeFixture scheduler(PGSimpleDataSource source, ModelGateway model) {
+    private static RuntimeFixture scheduler(DataSource source, ModelGateway model) {
         return new RuntimeFixture(source, model, Clock.systemUTC(), "system", "scripted", 100,
                 "0123456789abcdef0123456789abcdef".getBytes());
     }
-    private static DataSource failConnectionsWhen(PGSimpleDataSource source, AtomicBoolean unavailable) {
+    private static DataSource failConnectionsWhen(DataSource source, AtomicBoolean unavailable) {
         return new DataSource() {
             private void check() throws SQLException {
                 if (unavailable.get()) throw new SQLException("Simulated database outage");
@@ -1306,12 +1324,12 @@ class ReplyJobServicesIT {
             public void setLogWriter(PrintWriter writer) throws SQLException { source.setLogWriter(writer); }
             public void setLoginTimeout(int seconds) throws SQLException { source.setLoginTimeout(seconds); }
             public int getLoginTimeout() throws SQLException { return source.getLoginTimeout(); }
-            public Logger getParentLogger() { return source.getParentLogger(); }
+            public Logger getParentLogger() throws SQLFeatureNotSupportedException { return source.getParentLogger(); }
             public <T> T unwrap(Class<T> type) throws SQLException { return source.unwrap(type); }
             public boolean isWrapperFor(Class<?> type) throws SQLException { return source.isWrapperFor(type); }
         };
     }
-    private static void failAgentEventInsert(PGSimpleDataSource source, String eventType) throws SQLException {
+    private static void failAgentEventInsert(DataSource source, String eventType) throws SQLException {
         try (Connection connection = source.getConnection(); Statement sql = connection.createStatement()) {
             sql.execute("""
                     CREATE FUNCTION fail_selected_agent_event() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -1335,7 +1353,7 @@ class ReplyJobServicesIT {
                     label + " " + chapter, UUID.randomUUID().toString());
         }
     }
-    private static Fixture fixture(PGSimpleDataSource source, String name) throws SQLException {
+    private static Fixture fixture(DataSource source, String name) throws SQLException {
         String project = UUID.randomUUID().toString(), chapter = UUID.randomUUID().toString();
         try (Connection connection = source.getConnection(); Statement sql = connection.createStatement()) {
             sql.execute("INSERT INTO tb_project(id, name, next_chapter_order) VALUES ('" + project
@@ -1347,17 +1365,17 @@ class ReplyJobServicesIT {
         }
         return new Fixture(project, chapter);
     }
-    private static int count(PGSimpleDataSource source, String sql) throws SQLException {
+    private static int count(DataSource source, String sql) throws SQLException {
         try (Connection connection = source.getConnection(); Statement statement = connection.createStatement();
              ResultSet rows = statement.executeQuery(sql)) { rows.next(); return rows.getInt(1); }
     }
-    private static String status(PGSimpleDataSource source, String replyJobId) {
+    private static String status(DataSource source, String replyJobId) {
         try (Connection connection = source.getConnection(); Statement statement = connection.createStatement();
              ResultSet rows = statement.executeQuery("SELECT status FROM tb_conversation_reply_job WHERE id='" + replyJobId + "'")) {
             return rows.next() ? rows.getString(1) : "MISSING";
         } catch (SQLException e) { throw new IllegalStateException(e); }
     }
-    private static String errorCode(PGSimpleDataSource source, String replyJobId) {
+    private static String errorCode(DataSource source, String replyJobId) {
         try (Connection connection = source.getConnection(); Statement statement = connection.createStatement();
              ResultSet rows = statement.executeQuery("SELECT error_code FROM tb_conversation_reply_job WHERE id='" + replyJobId + "'")) {
             return rows.next() ? rows.getString(1) : null;
@@ -1370,24 +1388,5 @@ class ReplyJobServicesIT {
             Thread.sleep(20);
         }
         fail("Timed out waiting for job state");
-    }
-    private interface DatabaseWork { void run(PGSimpleDataSource source) throws Exception; }
-    private static void withDatabase(DatabaseWork work) throws Exception {
-        String baseUrl = System.getenv("MOJIE_TEST_JDBC_URL");
-        assumeTrue(baseUrl != null && !baseUrl.isBlank());
-        String user = System.getenv().getOrDefault("MOJIE_TEST_DB_USER", "postgres");
-        String password = System.getenv().getOrDefault("MOJIE_TEST_DB_PASSWORD", "");
-        String schema = "mojie_it_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
-        try (Connection admin = DriverManager.getConnection(baseUrl, user, password);
-             Statement sql = admin.createStatement()) { sql.execute("CREATE SCHEMA " + schema); }
-        try {
-            PGSimpleDataSource source = new PGSimpleDataSource();
-            source.setURL(baseUrl + (baseUrl.contains("?") ? "&" : "?") + "currentSchema=" + schema);
-            source.setUser(user); source.setPassword(password);
-            work.run(source);
-        } finally {
-            try (Connection admin = DriverManager.getConnection(baseUrl, user, password);
-                 Statement sql = admin.createStatement()) { sql.execute("DROP SCHEMA " + schema + " CASCADE"); }
-        }
     }
 }

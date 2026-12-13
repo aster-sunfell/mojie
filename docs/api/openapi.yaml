@@ -315,7 +315,7 @@ paths:
       operationId: getDevelopmentTrace
       parameters:
         - { name: X-Mojie-Diagnostic-Token, in: header, required: true, schema: { type: string } }
-      description: Requires MOJIE_DEV_TRACE=true, the configured MOJIE_DEV_TRACE_TOKEN and a session authorized for the job. Includes the reply job’s persisted modelId and an allowlisted modelConfig (apiPath, maxOutputTokens, contextWindowTokens, contextWindowSource, contextWindowFetchedAt); no API key or opaque reasoning content.
+      description: Requires MOJIE_DEV_TRACE=true, the configured MOJIE_DEV_TRACE_TOKEN and a session authorized for the job. Includes the reply job’s persisted modelId, promptHash, toolSchemaHash and an allowlisted modelConfig (apiPath, maxOutputTokens, contextWindowTokens, contextWindowSource, contextWindowFetchedAt); no API key or opaque reasoning content.
       responses:
         '200': { $ref: '#/components/responses/Data' }
         '404': { $ref: '#/components/responses/Error' }

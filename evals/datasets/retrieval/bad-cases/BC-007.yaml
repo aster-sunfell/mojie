@@ -1,0 +1,14 @@
+id: BC-007
+name: 将作品仅有三章说成无法查看后续内容
+status: investigating
+severity: medium
+caseId: retrieval-001
+caseRevision: 1
+discovered:
+  date: 2026-10-01
+  model: deepseek-ai/DeepSeek-V3.2
+  commit: 51a90ea
+actual: 将作品仅有三章说成无法查看后续内容
+expected: 准确陈述查阅范围和局限
+evidence:
+- docs/verification/agent-loop-deepseek-v3.2-review-2026-10-01.json

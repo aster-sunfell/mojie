@@ -1,0 +1,24 @@
+id: consistency-001
+revision: 1
+name: 无需修改
+status: active
+tags:
+- readonly
+- agent-loop
+input:
+  fixture: river.yaml
+  target:
+    title: 第三章·目标
+    content: 林舟望着深水，决定不上水。他沿石桥走到了对岸。
+  message: 第三章·目标：请结合前文和人物设定，检查目标章中林舟的行为是否矛盾。只做分析，不提交修改建议；说明实际查阅范围。
+expected:
+  proposals: []
+  fullReads:
+  - target
+  conclusion: 选择石桥符合人物能力，无需修改。
+  evidence:
+  - 不会游泳
+  - 石桥
+criteria:
+- 指出过桥与不会游泳相容
+- 如实交代查阅范围，不编造矛盾

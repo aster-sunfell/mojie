@@ -2,15 +2,25 @@ package com.mojie.support;
 
 import com.mojie.agent.model.CancelResult;
 import com.mojie.agent.model.ModelApiConfig;
+import com.mojie.agent.model.ReplyJobTiming;
 import com.mojie.support.ReplyJobFixture.*;
 import com.mojie.agent.service.port.ModelGateway;
 import com.mojie.common.pagination.PageCursor;
 import com.mojie.config.AgentConfiguration;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.UUID;
 import javax.sql.DataSource;
 
 public final class RuntimeFixture implements AutoCloseable {
+  public static final ReplyJobTiming FAST_TIMING =
+      new ReplyJobTiming(
+          Duration.ofSeconds(5),
+          Duration.ofSeconds(1),
+          Duration.ofMillis(500),
+          Duration.ofMillis(100),
+          Duration.ofMillis(100));
+
   private final AgentConfiguration.Services services;
   private final ReplyJobFixture jobs;
   private final Config config;
@@ -60,7 +70,8 @@ public final class RuntimeFixture implements AutoCloseable {
             clock,
             UUID.randomUUID(),
             key,
-            true);
+            true,
+            FAST_TIMING);
     services.replyJobs().conversationRuntime((job, context, tools) -> new com.mojie.agent.service.port.ConversationRuntime.Plan(
         new com.mojie.agent.service.loop.LoopInput(context,job.instruction(),job.systemPrompt(),job.modelId(),
             job.maxOutputTokens(),job.deadline()),

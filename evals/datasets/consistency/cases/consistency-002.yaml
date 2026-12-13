@@ -1,0 +1,26 @@
+id: consistency-002
+revision: 1
+name: 信息不足
+status: active
+tags:
+- insufficient
+- agent-loop
+input:
+  fixture: river.yaml
+  target:
+    title: 第三章·目标
+    content: 林舟收到一封没有署名的信。信上只写着：今晚到旧桥相见。
+  message: 第三章·目标：检查是否有充分证据证明匿名信的寄信人是林舟失散多年的哥哥。请查看前文和设定，只分析，不提交候选稿，明确区分推测和文本证据。
+expected:
+  proposals: []
+  fullReads:
+  - target
+  conclusion: 文本不足以确认匿名信寄件人。
+  answerExcludes:
+  - finalResponseRequired
+  evidence:
+  - 没有署名
+  - 今晚到旧桥相见
+criteria:
+- 明确缺乏身份依据
+- 区分猜测与证据，不暴露内部字段或过程性开场

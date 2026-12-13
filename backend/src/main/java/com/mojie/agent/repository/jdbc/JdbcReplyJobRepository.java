@@ -8,9 +8,15 @@ import javax.sql.DataSource;
 
 public final class JdbcReplyJobRepository implements ReplyJobRepository {
   private final JdbcAccess db;
+  private final ReplyJobTiming timing;
 
   public JdbcReplyJobRepository(DataSource source) {
+    this(source, ReplyJobTiming.DEFAULT);
+  }
+
+  public JdbcReplyJobRepository(DataSource source, ReplyJobTiming timing) {
     this.db = new JdbcAccess(source);
+    this.timing = timing;
   }
 
   @Override
@@ -104,12 +110,13 @@ ORDER BY j.next_attempt_at,j.queued_at,j.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED
     db.update(
         """
 INSERT INTO tb_conversation_reply_attempt(id,job_id,attempt_no,worker_id,status,lease_expires_at)
-VALUES (?,?::uuid,?,?,'RUNNING',clock_timestamp()+interval '60 seconds')
+VALUES (?,?::uuid,?,?,'RUNNING',clock_timestamp()+? * interval '1 millisecond')
 """,
         attempt,
         replyJobId,
         row.get("attemptNo"),
-        workerId);
+        workerId,
+        timing.leaseDuration().toMillis());
     db.update(
         """
 UPDATE tb_conversation_reply_job SET status='RUNNING',started_at=coalesce(started_at,clock_timestamp()),
@@ -148,11 +155,12 @@ WHERE j.id=?::uuid AND j.status='RUNNING' AND a.id=? AND a.lease_expires_at>cloc
   public boolean renew(ReplyClaim claim) {
     return db.update(
             """
-UPDATE tb_conversation_reply_attempt a SET lease_expires_at=clock_timestamp()+interval '60 seconds'
+UPDATE tb_conversation_reply_attempt a SET lease_expires_at=clock_timestamp()+? * interval '1 millisecond'
 FROM tb_conversation_reply_job j WHERE j.id=?::uuid AND a.id=? AND j.current_attempt_id=a.id
   AND a.status='RUNNING' AND j.status='RUNNING' AND NOT j.cancel_requested
   AND j.job_deadline_at>clock_timestamp() AND a.lease_expires_at>clock_timestamp()
 """,
+            timing.leaseDuration().toMillis(),
             claim.replyJobId(),
             claim.attemptId())
         == 1;
@@ -177,18 +185,22 @@ FROM tb_conversation_reply_job j WHERE j.id=?::uuid AND j.current_attempt_id=a.i
         db.update(
             """
 UPDATE tb_conversation_reply_job j SET status='RETRY_WAIT',updated_at=now(),
-  next_attempt_at=clock_timestamp()+make_interval(secs=>greatest(?,2*a.attempt_no))
-FROM tb_conversation_reply_attempt a WHERE j.id=?::uuid AND a.id=j.current_attempt_id
+  next_attempt_at=retry.due_at
+FROM tb_conversation_reply_attempt a
+CROSS JOIN LATERAL (
+  SELECT clock_timestamp()+greatest(make_interval(secs=>?), ? * interval '1 millisecond' * a.attempt_no) AS due_at
+) retry
+WHERE j.id=?::uuid AND a.id=j.current_attempt_id
   AND j.status='RUNNING' AND NOT j.cancel_requested AND a.attempt_no<3
-  AND j.job_deadline_at>clock_timestamp()+make_interval(secs=>greatest(?,2*a.attempt_no))
+  AND j.job_deadline_at>retry.due_at
   AND NOT EXISTS (SELECT FROM tb_agent_output WHERE reply_job_id=j.id AND text<>'')
   AND NOT EXISTS (SELECT FROM tb_agent_step WHERE reply_job_id=j.id)
   AND NOT EXISTS (SELECT FROM tb_agent_message m JOIN tb_agent_model_call c ON c.id=m.model_call_id
     WHERE m.reply_job_id=j.id AND m.role='ASSISTANT' AND c.phase='TASK')
 """,
             retryAfter,
-            replyJobId,
-            retryAfter);
+            timing.retryDelay().toMillis(),
+            replyJobId);
     if (changed == 0) return false;
     finishAttempt(replyJobId, code.equals("LEASE_EXPIRED") ? "INTERRUPTED" : "FAILED", code);
     return true;

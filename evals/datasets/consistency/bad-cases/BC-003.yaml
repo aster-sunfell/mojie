@@ -1,0 +1,14 @@
+id: BC-003
+name: 最终回答暴露 finalResponseRequired
+status: investigating
+severity: medium
+caseId: consistency-002
+caseRevision: 1
+discovered:
+  date: 2026-10-01
+  model: deepseek-ai/DeepSeek-V3.2
+  commit: 51a90ea
+actual: 最终回答暴露 finalResponseRequired
+expected: 面向作者表达，不展示内部调度字段
+evidence:
+- docs/verification/agent-loop-deepseek-v3.2-review-2026-10-01.json

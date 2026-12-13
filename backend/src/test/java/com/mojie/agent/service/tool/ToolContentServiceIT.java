@@ -19,7 +19,6 @@ import com.mojie.agent.service.tool.ContentTools;
 import com.mojie.agent.service.tool.ToolContext;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
-import org.postgresql.ds.PGSimpleDataSource;
 import java.sql.*;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
@@ -33,25 +32,13 @@ import java.util.concurrent.*;
 import java.util.logging.Logger;
 import javax.sql.DataSource;
 import static org.junit.jupiter.api.Assertions.*;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /** Opt-in PostgreSQL 18 integration check; each invocation owns an isolated schema. */
 class ToolContentServiceIT {
     @Test void migrationsAndVersionViewUseImmutableRevisions() throws Exception {
-        String baseUrl = System.getenv("MOJIE_TEST_JDBC_URL");
-        assumeTrue(baseUrl != null && !baseUrl.isBlank(), "Set MOJIE_TEST_JDBC_URL to job PostgreSQL integration tests");
-        String user = System.getenv().getOrDefault("MOJIE_TEST_DB_USER", "postgres");
-        String password = System.getenv().getOrDefault("MOJIE_TEST_DB_PASSWORD", "");
-        String schema = "mojie_it_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
-        try (Connection admin = DriverManager.getConnection(baseUrl, user, password);
-             Statement statement = admin.createStatement()) {
-            statement.execute("CREATE SCHEMA " + schema);
-        }
-        try {
-            PGSimpleDataSource dataSource = new PGSimpleDataSource();
-            dataSource.setURL(baseUrl + (baseUrl.contains("?") ? "&" : "?") + "currentSchema=" + schema);
-            dataSource.setUser(user);
-            dataSource.setPassword(password);
+        try (var database = new TestDatabase()) {
+            DataSource dataSource = database.source();
+            String schema = database.postgres().getCurrentSchema();
             assertEquals(23, Flyway.configure().dataSource(dataSource).schemas(schema).load().migrate().migrationsExecuted);
             try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
                 try (ResultSet rows = statement.executeQuery("SELECT count(*) FROM pg_tables WHERE schemaname = '" + schema + "' AND tablename LIKE 'tb_%'")) {
@@ -388,11 +375,6 @@ class ToolContentServiceIT {
                     null, firstReplyJobPage.nextCursor() + "tampered", 2));
             assertThrows(IllegalArgumentException.class, () -> replyJobQuery.page(admittedProject, null,
                     "FAILED", firstReplyJobPage.nextCursor(), 2));
-        } finally {
-            try (Connection admin = DriverManager.getConnection(baseUrl, user, password);
-                 Statement statement = admin.createStatement()) {
-                statement.execute("DROP SCHEMA " + schema + " CASCADE");
-            }
         }
     }
     private static void assertCount(Statement statement, String table, int expected) throws SQLException {
@@ -400,7 +382,7 @@ class ToolContentServiceIT {
             rows.next(); assertEquals(expected, rows.getInt(1), table);
         }
     }
-    private static DataSource loseFirstCommitAcknowledgement(PGSimpleDataSource delegate) {
+    private static DataSource loseFirstCommitAcknowledgement(DataSource delegate) {
         AtomicBoolean pending = new AtomicBoolean(true);
         return new DataSource() {
             @Override public Connection getConnection() throws SQLException {
@@ -450,7 +432,7 @@ class ToolContentServiceIT {
             sql.execute("UPDATE tb_conversation c SET active_reply_job_id=r.id FROM tb_conversation_reply_job r WHERE r.id='"+job+"' AND c.id=r.conversation_id");
     }
 
-    private static String insertReplyJob(PGSimpleDataSource dataSource, String project, String target,
+    private static String insertReplyJob(DataSource dataSource, String project, String target,
                                     String promptHash, String schemaHash) throws SQLException {
         String job = UUID.randomUUID().toString();
         try (Connection connection = dataSource.getConnection(); Statement sql = connection.createStatement()) {

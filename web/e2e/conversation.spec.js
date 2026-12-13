@@ -12,6 +12,7 @@ test('persistent conversations isolate history and manage complete Skills', asyn
   await page.getByRole('textbox', { name: '对话消息' }).fill('他为什么避开火光？')
   await page.getByRole('button', { name: '发送', exact: true }).click()
   await expect(page.locator('.workTabPanel:visible .assistantAnswer')).toHaveCount(2)
+  await expect(page.locator('.workTabPanel:visible .assistantAnswer').last()).toContainText('林舟怕火')
   await openChat(page, null)
   await expect(page.getByRole('textbox', { name: '对话消息' })).toHaveValue('')
   await page.getByRole('textbox', { name: '对话消息' }).fill('讨论大纲')
@@ -66,7 +67,7 @@ test('persistent conversations isolate history and manage complete Skills', asyn
 })
 
 
-test('context-only Skill guidance works with project reads and preserves unsupported files', async ({ page, request }) => {
+test('Skill analysis preserves the chapter until a follow-up edit is accepted', async ({ page, request }) => {
   const api = 'http://127.0.0.1:18080/api/v1'
   const project = (await (await request.post(`${api}/projects`, { data: { title: '上下文 Skill 验证' } })).json()).data
   const chapter = (await (await request.post(`${api}/projects/${project.id}/chapters`, { data: { title: '人物行为' } })).json()).data
@@ -74,7 +75,7 @@ test('context-only Skill guidance works with project reads and preserves unsuppo
   expect((await searchChapters('行为')).map(c => c.id)).toEqual([chapter.id])
   expect(await searchChapters('不存在')).toEqual([])
   const setting = (await (await request.post(`${api}/projects/${project.id}/settings`, { data: { type: 'CHARACTER', title: '林舟', content: '林舟不会游泳。' } })).json()).data
-  const content = '林舟沿桥走到了对岸。'
+  const content = '雨停了。林舟游到了对岸。'
   await request.put(`${api}/chapters/${chapter.id}/content`, { data: { content, expectedVersion: chapter.version } })
   const name = `context-${Date.now()}`
   const guide = readFileSync(new URL('../../docs/user-guide/skills.md', import.meta.url), 'utf8')
@@ -101,7 +102,8 @@ test('context-only Skill guidance works with project reads and preserves unsuppo
   expect(job.activities.filter(item => item.kind !== 'commentary').map(item => item.kind)).toEqual(['skill', 'readSettings', 'readChapter'])
   const resources = (await (await request.get(`${api}/conversation-reply-jobs/${job.id}/resources`)).json()).data
   expect(resources.skills).toContain(name)
-  const context = await request.get(`${api}/projects/${project.id}/context-usage?conversationId=${page.url().split('/').at(-1)}`)
+  const conversationId = page.url().split('/').at(-1)
+  const context = await request.get(`${api}/projects/${project.id}/context-usage?conversationId=${conversationId}`)
   expect(context.status()).toBe(200)
   const { data: preview } = await context.json()
   for (const key of ['system', 'skills', 'tools', 'resources', 'user', 'assistant'])
@@ -116,5 +118,19 @@ test('context-only Skill guidance works with project reads and preserves unsuppo
   await expect(meter.locator('details')).toHaveCount(0)
   await page.keyboard.press('Escape')
   expect((await (await request.get(`${api}/chapters/${chapter.id}`)).json()).data.content).toBe(content)
+
+  await page.getByRole('textbox', { name: '对话消息' }).fill(`E2E_EDIT TARGET=${chapter.id} 根据刚才的检查，把游泳改为过桥，保留其他原文。`)
+  const sent = page.waitForResponse(response => response.request().method() === 'POST'
+    && response.url().endsWith(`/conversations/${conversationId}/messages`))
+  await page.getByRole('button', { name: '发送', exact: true }).click()
+  const { replyJobId } = (await (await sent).json()).data
+  const editUrl = `${api}/conversation-reply-jobs/${replyJobId}`
+  await expect.poll(async () => (await (await request.get(editUrl)).json()).data.status).toBe('SUCCEEDED')
+  const { proposals } = (await (await request.get(editUrl)).json()).data
+  expect(proposals).toHaveLength(1)
+  expect(proposals[0]).toMatchObject({ targetChapterId: chapter.id, proposalStatus: 'PENDING' })
+  expect((await (await request.get(`${api}/chapters/${chapter.id}`)).json()).data.content).toBe(content)
+  expect((await request.post(`${api}/edit-proposals/${proposals[0].proposalId}/accept`)).ok()).toBe(true)
+  expect((await (await request.get(`${api}/chapters/${chapter.id}`)).json()).data.content).toBe('雨停了。林舟沿桥走到了对岸。')
   expect((await request.delete(`${api}/projects/${project.id}`)).status()).toBe(204)
 })

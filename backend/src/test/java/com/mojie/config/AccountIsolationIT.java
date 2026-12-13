@@ -15,7 +15,6 @@ import java.nio.file.Path;
 import java.util.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.postgresql.ds.PGSimpleDataSource;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -31,7 +30,7 @@ class AccountIsolationIT {
     try (var db = new TestDatabase();
         var http = HttpClient.newHttpClient()) {
       client = http;
-      var source = (PGSimpleDataSource) db.source();
+      var source = db.postgres();
       try (var app =
           (ServletWebServerApplicationContext)
               new SpringApplication(MojieApplication.class)
@@ -39,10 +38,7 @@ class AccountIsolationIT {
                       "--server.port=0",
                       "--server.address=127.0.0.1",
                       "--logging.level.root=ERROR",
-                      "--spring.datasource.url="
-                          + source.getURL()
-                          + "?currentSchema="
-                          + source.getCurrentSchema(),
+                      "--spring.datasource.url=" + source.getURL(),
                       "--spring.datasource.username=" + source.getUser(),
                       "--spring.datasource.password=" + source.getPassword(),
                       "--mojie.provider.key-file=" + TestAccount.keys(dir))) {

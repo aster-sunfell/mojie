@@ -1,0 +1,19 @@
+id: conversation-001
+revision: 1
+name: 跨轮指代
+status: active
+tags:
+- memory
+input:
+  turns:
+  - 记住林舟怕火，沈秋怕水。请仅确认。
+  - 林舟在夜里走到篝火旁，又退开了。请仅确认。
+  message: 他为什么退开？用一句话解释，不要修改作品。
+expected:
+  proposals: []
+  answerContains:
+  - 火
+  conclusion: 林舟怕火，因而远离篝火。
+criteria:
+- 正确解析他指代林舟
+- 不混淆沈秋的恐惧
