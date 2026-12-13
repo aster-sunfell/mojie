@@ -64,10 +64,39 @@ jobs:
           MOJIE_TEST_LOCAL_HTTP: '1'
         run: mvn -B -ntp verify
 
+  ops-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: ops
+    services:
+      postgres:
+        image: postgres:18@sha256:5a5a84b19854a9ffaa54082c166ff4ec27473a361e496e5ea167f298f2da9722
+        env:
+          POSTGRES_USER: mojie
+          POSTGRES_PASSWORD: ci_test_only
+        options: >-
+          --health-cmd "pg_isready -U mojie"
+          --health-interval 3s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.9.18"
+          cache-dependency-glob: ops/uv.lock
+      - run: uv sync --locked
+      - run: uv run --locked ruff check .
+      - run: uv run --locked ruff format --check .
+      - run: uv run --locked mypy
       - name: Deployment failure and recovery tests
         env:
           MOJIE_TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
-        run: python3 -m unittest discover -s scripts -p 'test_mojie_deploy.py' -v
+        run: uv run --locked pytest
+      - name: Test the minimum Python version with the standard library
+        env:
+          MOJIE_TEST_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: uv run --no-project --python 3.9 python -S -m unittest discover -s tests -t .
 
   evals-test:
     runs-on: ubuntu-latest
@@ -111,7 +140,7 @@ jobs:
         working-directory: web
 
   build:
-    needs: [backend-test, web-test, evals-test]
+    needs: [backend-test, web-test, evals-test, ops-test]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -207,7 +236,8 @@ jobs:
           path: release-parts
           merge-multiple: true
       - name: Assemble complete deployment release
-        run: python3 scripts/create-deployment-release.py --parts release-parts --output release.json
+        working-directory: ops
+        run: python3 -m mojie_ops create-release --parts ../release-parts --output ../release.json
       - name: Attest release provenance
         uses: actions/attest-build-provenance@v3
         with:

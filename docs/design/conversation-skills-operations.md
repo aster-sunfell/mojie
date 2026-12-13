@@ -9,16 +9,21 @@
 备份前先停止本机后端，保持 PostgreSQL 和 SeaweedFS 运行。使用 `deploy/compose.yaml` 时，脚本会在操作期间占用回环端口 8080，端口已被占用则退出。
 
 ```sh
-python3 scripts/backup-conversation-skills.py --compose-file deploy/compose.yaml \
-  --env-file deploy/.env --project deploy --output <新的私有备份目录>
+cd ops
+python3 -m mojie_ops backup --compose-file ../deploy/compose.yaml \
+  --env-file ../deploy/.env --project deploy --output "$HOME/mojie-backup-$(date +%Y%m%d-%H%M%S)"
 ```
 
 ## 生产备份与恢复演练
 
+手动备份前确认自动更新没有运行，操作期间暂停定时更新。先核对活动项目名和生产环境文件。下例在宿主机的受信任目录执行，将 `PROJECT` 设为当前 Compose 项目名。已登记环境的项目名见 `/var/lib/mojie-deploy/state.json` 中的 `current.project`。
+
 ```sh
-python3 scripts/backup-conversation-skills.py --compose-file deploy/compose.prod.yaml \
-  --env-file deploy/.env.prod --project <活动项目> --output <新的私有备份目录>
-python3 scripts/check-skill-restore.py --backup <备份目录> --env-file deploy/.env.prod
+cd /opt/mojie/ops
+BACKUP="/var/backups/mojie/$(date +%Y%m%d-%H%M%S)"
+sudo python3 -m mojie_ops backup --env-file /etc/mojie/production.env \
+  --project "${PROJECT:?请先设置活动项目名}" --output "$BACKUP"
+sudo python3 -m mojie_ops verify-restore --backup "$BACKUP" --env-file /etc/mojie/production.env
 ```
 
 生产备份会暂停后端写入，记录 `postgres.dump`、桶对象 `objects.zip` 及带大小和 SHA-256 的 `manifest.json`，校验可用 Skill 的所有引用后写入 `complete.json`（版本 3）。恢复演练使用随机项目名和空卷，逐个对象读回校验后清理演练环境。自动更新对候选环境执行相同校验。生产备份应复制到另一台机器，单节点磁盘和本机备份具有同一故障域。

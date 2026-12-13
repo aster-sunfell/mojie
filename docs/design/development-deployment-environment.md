@@ -26,7 +26,9 @@ V8 数据库迁移移除作者身份，保留历史内容并改为实例范围�
 
 评测 job 在独立的 uv 环境检查样本、版本变更和评测程序，离线运行，不调用模型。
 
-三个测试 job 全部通过后，只对 `main` 发布镜像。构建 job 使用现有 Dockerfile 并行发布 `backend` 和 `web`，平台为 `linux/amd64`，使用 GitHub Actions 缓存。ARM 服务器需先调整构建平台。CI 使用自带的 `GITHUB_TOKEN`；镜像发布增加 `packages: write`，清单证明 job 使用 `id-token: write` 和 `attestations: write`，无需服务器 SSH 密钥。
+运维 job 在独立的 PostgreSQL 18 容器中验证数据迁移，并在 Python 3.12 和 3.9 上运行运维测试。详见[运维模块](../../ops/README.md#开发与测试)。
+
+四个测试 job 全部通过后，只对 `main` 发布镜像。构建 job 使用现有 Dockerfile 并行发布 `backend` 和 `web`，平台为 `linux/amd64`，使用 GitHub Actions 缓存。ARM 服务器需先调整构建平台。CI 使用自带的 `GITHUB_TOKEN`；镜像发布增加 `packages: write`，清单证明 job 使用 `id-token: write` 和 `attestations: write`，无需服务器 SSH 密钥。
 
 | 镜像 | 内容 |
 | --- | --- |

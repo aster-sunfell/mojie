@@ -24,7 +24,7 @@
 | [后端启动流程](../../backend/src/main/java/com/mojie/config/StartupLifecycle.java) 执行 Flyway，并标记旧进程的活动任务失败 | 启动候选镜像就可能修改数据库，不能把启动视为无副作用的检查 |
 | [V8 迁移](../../backend/src/main/resources/db/migration/V8__single_author.sql) 删除 owner_id，并聚合配额 | 属于破坏性变更；重新加列不能恢复原归属关系，需要迁移前数据 |
 | [Skill 启动逻辑](../../backend/src/main/java/com/mojie/config/ConversationConfiguration.java) 执行恢复和维护 | 会修改上传、执行状态，并可能清理文件；数据库和文件卷必须一起保护 |
-| [备份脚本](../../scripts/backup-conversation-skills.py) 停止写服务后导出数据库和文件，随后在 finally 中启动服务 | 部署使用时需支持备份后保持停止，否则冻结结束后会重新产生写入 |
+| [备份模块](../../ops/mojie_ops/backup.py) 停止写服务后导出数据库和文件，随后在 finally 中启动服务 | 部署流程使用 `keep_stopped=True` 持续冻结写入 |
 | 多个实例共享回复任务队列，执行尝试通过租约交接 | 复制数据库前等待活动任务完成。V20 修改数据库列名和 SSE 协议，切换时一起更新前后端 |
 
 `restart: always` 只负责容器重启，不会获取新镜像。Watchtower 追踪 `latest` 无法完整处理多个镜像协同、数据库迁移和活动任务，不作为本项目的默认发布方式。
@@ -94,12 +94,12 @@ flowchart TD
 验收至少包含：
 
 - 数据库实际恢复成功，Flyway 历史和迁移结果符合预期。
-- 文件通过 [对象校验代码](../../scripts/object_backup.py) 的路径、大小和哈希检查。
+- 文件通过 [对象校验代码](../../ops/mojie_ops/storage.py) 的路径、大小和哈希检查。
 - 后端响应中的 `status` 为 `UP`，执行器健康，前端及经代理的 API 可用。健康接口可能返回 HTTP 200 和 `DEGRADED`，只检查 HTTP 状态码不够。
 - 已有章节、对话、固定 Skill 版本和有效产物能读取，关键计数及业务关系符合冻结时点的数据。
 - 写入检查使用专用测试数据，并验证读取结果；不调用真实模型或触发外部副作用。
 
-候选启动会执行恢复和文件维护，这些影响限制在候选副本内。健康检查通过不能替代业务验收。现有 [恢复检查脚本](../../scripts/check-skill-restore.py) 主要检查恢复和文件，并未实现生产切换或完整 API 恢复验收。
+候选启动会执行恢复和文件维护，这些影响限制在候选副本内。健康检查通过不能替代业务验收。现有 [恢复演练](../../ops/mojie_ops/verification.py) 主要检查恢复和文件，并未实现生产切换或完整 API 恢复验收。
 
 ### 5. 切换入口并提交发布
 

@@ -6,7 +6,8 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 /opt/mojie/scripts/mojie_deploy.py --config /etc/mojie/deploy.json recover
+WorkingDirectory=/opt/mojie/ops
+ExecStart=/usr/bin/python3 -m mojie_ops --config /etc/mojie/deploy.json recover
 RemainAfterExit=yes
 TimeoutStartSec=30min
 UMask=0077

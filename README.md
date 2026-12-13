@@ -38,3 +38,6 @@ docker compose -f deploy/compose.yaml -p deploy stop nginx postgres seaweedfs
 
 - [测试说明](docs/testing.md)介绍后端集成测试、浏览器回归、任务取消和进程重启测试。
 - [模型评测](evals/README.md)介绍独立的 uv 工程、分功能样本、Bad Cases 和版本比较。
+- [运维工具](ops/README.md)提供部署、恢复、备份和隔离演练命令，生产环境直接使用系统 Python。
+- [存储备份与恢复](docs/design/conversation-skills-operations.md)说明如何备份 PostgreSQL 和 SeaweedFS 并演练恢复。
+- [自动更新与回退](docs/design/safe-update-operations.md)说明生产部署和故障演练流程。
