@@ -16,7 +16,6 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
-import org.postgresql.ds.PGSimpleDataSource;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
 
@@ -28,8 +27,8 @@ class ConversationStreamingIT {
 
   @Test void publicDraftsAreDurableReplayableAndNeverPublishedOnCancellationOrTruncation() throws Exception {
     try (var database = new TestDatabase(); var provider = new Provider()) {
-      var source = (PGSimpleDataSource) database.source();
-      String jdbc = source.getURL() + (source.getURL().contains("?") ? "&" : "?") + "currentSchema=" + source.getCurrentSchema();
+      var source = database.postgres();
+      String jdbc = source.getURL();
       try (var context = (ServletWebServerApplicationContext) new SpringApplication(MojieApplication.class).run(
           "--server.port=0", "--MOJIE_DEV_TRACE=true", "--MOJIE_DEV_TRACE_TOKEN=integration-diagnostic", "--mojie.provider.key-file="+com.mojie.support.TestAccount.keys(temp), "--server.address=127.0.0.1",
           "--spring.datasource.url=" + jdbc, "--spring.datasource.username=" + source.getUser(),

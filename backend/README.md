@@ -18,6 +18,8 @@ MOJIE_TEST_DB_USER=postgres MOJIE_TEST_DB_PASSWORD=your_test_password mvn verify
 
 The integration tests create and drop their own random schemas. They apply the current migration sequence through Flyway and verify chapter view pinning, trace atomicity, terminal success, proposal publication and adoption, idempotent admission, bounded scheduling, cancellation and timeout precedence.
 
+Reply workers use the `mojie.reply-jobs` settings `lease-duration` (60s), `heartbeat-interval` (15s), `sweep-interval` (2s), `poll-interval` (250ms) and `retry-delay` (2s). The first heartbeat runs after at most one second. Provider retry delays, job deadlines and the three-attempt limit still apply.
+
 Both model adapters have opt-in local HTTP tests:
 
 ```bash

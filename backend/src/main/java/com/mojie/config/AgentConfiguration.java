@@ -1,6 +1,7 @@
 package com.mojie.config;
 
 import com.mojie.agent.api.sse.ReplyJobEventStream;
+import com.mojie.agent.model.ReplyJobTiming;
 import com.mojie.agent.repository.ModelMetadataRepository;
 import com.mojie.agent.repository.jdbc.*;
 import com.mojie.agent.service.*;
@@ -22,7 +23,9 @@ import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.annotation.*;
+import org.springframework.core.env.Environment;
 
 @Configuration
 @EnableConfigurationProperties({ModelMetadataProperties.class, ModelStreamingProperties.class})
@@ -46,8 +49,9 @@ public class AgentConfiguration {
       Clock clock,
       UUID processId,
       byte[] cursorKey,
-      boolean traceEnabled) {
-    var replyJobRepository = new JdbcReplyJobRepository(source);
+      boolean traceEnabled,
+      ReplyJobTiming timing) {
+    var replyJobRepository = new JdbcReplyJobRepository(source, timing);
     var traceRepository = new JdbcReplyJobTraceRepository(source);
     var eventRepository = new JdbcReplyJobEventRepository(source);
     var query =
@@ -69,7 +73,7 @@ public class AgentConfiguration {
             transactions);
     var tools = ContentTools.all(toolContent, cursorKey);
     var runner = new AgentRunner(completion, query, model, trace, tools, clock);
-    var executor = new ReplyWorkers(lifecycle, replyJobRepository, runner, processId);
+    var executor = new ReplyWorkers(lifecycle, replyJobRepository, runner, processId, timing);
     var replyJobs = new ReplyJobService(lifecycle, query, executor, runner);
     var startup = new StartupLifecycle(Flyway.configure().dataSource(source).load(), executor);
     return new Services(
@@ -95,6 +99,13 @@ public class AgentConfiguration {
   }
 
   @Bean
+  ReplyJobTiming replyJobTiming(Environment environment) {
+    return Binder.get(environment)
+        .bind("mojie.reply-jobs", ReplyJobTiming.class)
+        .orElse(ReplyJobTiming.DEFAULT);
+  }
+
+  @Bean
   Services agentServices(
       DataSource source,
       TransactionRunner transactions,
@@ -102,6 +113,7 @@ public class AgentConfiguration {
       ModelGateway model,
       Clock clock,
       UUID processId,
+      ReplyJobTiming timing,
       @Value("${MOJIE_DEV_TRACE:false}") boolean traceEnabled) {
     String secret =
         System.getenv()
@@ -114,7 +126,8 @@ public class AgentConfiguration {
         clock,
         processId,
         secret.getBytes(StandardCharsets.UTF_8),
-        traceEnabled);
+        traceEnabled,
+        timing);
   }
 
   @Bean

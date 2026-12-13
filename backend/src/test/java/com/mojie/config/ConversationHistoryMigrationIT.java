@@ -40,7 +40,7 @@ class ConversationHistoryMigrationIT {
       var cursor = PageCursor.configured();
       var agent = AgentConfiguration.create(source, tx, cursor, gateway,
           Clock.systemUTC(), process,
-          "test-cursor-key-123456".getBytes(), true);
+          "test-cursor-key-123456".getBytes(), true, RuntimeFixture.FAST_TIMING);
       try {
         var skills = new SkillService(new JdbcSkillRepository(source), new ObjectSkillStorage(objects),
             tx, cursor);

@@ -1,6 +1,7 @@
 package com.mojie.infrastructure.runtime;
 
 import com.mojie.agent.model.ReplyClaim;
+import com.mojie.agent.model.ReplyJobTiming;
 import com.mojie.agent.repository.ReplyJobRepository;
 import com.mojie.agent.service.AgentRunner;
 import com.mojie.agent.service.ReplyJobLifecycleService;
@@ -19,26 +20,38 @@ public final class ReplyWorkers implements ReplyJobExecutor, AutoCloseable {
   private final ReplyJobRepository jobs;
   private final AgentRunner runner;
   private final UUID workerId;
+  private final ReplyJobTiming timing;
   private volatile boolean started;
 
   public ReplyWorkers(
-      ReplyJobLifecycleService lifecycle, ReplyJobRepository jobs, AgentRunner runner, UUID workerId) {
+      ReplyJobLifecycleService lifecycle,
+      ReplyJobRepository jobs,
+      AgentRunner runner,
+      UUID workerId,
+      ReplyJobTiming timing) {
     this.lifecycle = lifecycle;
     this.jobs = jobs;
     this.runner = runner;
     this.workerId = workerId;
+    this.timing = timing;
   }
 
   public void start() {
     started = true;
     for (int i = 0; i < 2; i++)
-      workers.scheduleWithFixedDelay(() -> safely(this::poll), 0, 250, TimeUnit.MILLISECONDS);
-    maintenance.scheduleWithFixedDelay(() -> safely(this::heartbeat), 1, 15, TimeUnit.SECONDS);
+      workers.scheduleWithFixedDelay(
+          () -> safely(this::poll), 0, timing.pollInterval().toMillis(), TimeUnit.MILLISECONDS);
+    long heartbeatMillis = timing.heartbeatInterval().toMillis();
+    maintenance.scheduleWithFixedDelay(
+        () -> safely(this::heartbeat),
+        Math.min(1000, heartbeatMillis),
+        heartbeatMillis,
+        TimeUnit.MILLISECONDS);
     maintenance.scheduleWithFixedDelay(
         () -> safely(() -> lifecycle.sweepTimeouts().forEach(this::signalCancel)),
         0,
-        2,
-        TimeUnit.SECONDS);
+        timing.sweepInterval().toMillis(),
+        TimeUnit.MILLISECONDS);
   }
 
   private void safely(Runnable work) {

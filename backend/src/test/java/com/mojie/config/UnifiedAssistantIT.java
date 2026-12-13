@@ -60,7 +60,8 @@ class UnifiedAssistantIT {
           };
       UUID process = UUID.randomUUID();
       var agent = AgentConfiguration.create(
-          source, tx, PageCursor.configured(), gateway, Clock.systemUTC(), process, "test-cursor-key-123456".getBytes(), true);
+          source, tx, PageCursor.configured(), gateway, Clock.systemUTC(), process,
+          "test-cursor-key-123456".getBytes(), true, RuntimeFixture.FAST_TIMING);
       agent.startup().start();
       try {
         var skills = new SkillService(
@@ -188,7 +189,8 @@ class UnifiedAssistantIT {
               Clock.systemUTC(),
               process,
               "test-cursor-key-123456".getBytes(),
-              true);
+              true,
+              RuntimeFixture.FAST_TIMING);
       agent.startup().start();
       try {
         var skills =

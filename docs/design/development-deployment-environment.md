@@ -18,7 +18,7 @@
 
 V8 数据库迁移移除作者身份，保留历史内容并改为实例范围的任务幂等约束；历史请求键冲突时迁移回滚。升级时先停止旧后端，再启动新版本执行迁移。V9 新增模型元数据缓存。
 
-生产配置在 PostgreSQL 健康后启动后端，后端健康后再开放 Nginx。后端启动时由 `StartupLifecycle.start()` 执行 Flyway 迁移和旧进程任务清理。[健康接口](../../backend/src/main/java/com/mojie/system/api/SystemController.java) 在调度器为 `DEGRADED` 时仍返回 HTTP 200，因此容器健康检查解析响应体，只接受 `UP`。Compose 的 `depends_on` 处理初次启动顺序，不能代替运行期健康监控；`restart: always` 只会重启已退出的容器。
+生产配置在 PostgreSQL 健康后启动后端，后端健康后再开放 Nginx。后端启动时由 `StartupLifecycle.start()` 执行 Flyway 迁移并启动回复工作线程，按租约过期时间处理被中断的任务。[健康接口](../../backend/src/main/java/com/mojie/system/api/SystemController.java) 在调度器为 `DEGRADED` 时仍返回 HTTP 200，因此容器健康检查解析响应体，只接受 `UP`。Compose 的 `depends_on` 处理初次启动顺序，不能代替运行期健康监控；`restart: always` 只会重启已退出的容器。
 
 ## CI 构建与 GHCR 发布
 
@@ -106,4 +106,4 @@ curl --fail http://127.0.0.1:8088/api/v1/health
 4. 单个生产容器意外退出及宿主机重启后，三个常驻服务恢复；数据库未向主机发布端口。验证服务健康状态，而不只验证容器进程存在。
 5. 部署更新与重启后，数据库内容及 `MOJIE_CURSOR_SIGNING_KEY` 保持稳定；备份可恢复。
 
-当前调度器按单后端实例设计，启动时会清理旧进程任务；远程部署保持一个后端副本，不采用多副本滚动更新。当前 API 没有完整鉴权，若入口可从公网访问，须先增加受保护的访问入口，不能直接公开现有写接口。
+当前调度器按单后端实例设计，旧进程的任务在租约过期后按恢复规则处理；远程部署保持一个后端副本，不采用多副本滚动更新。当前 API 没有完整鉴权，若入口可从公网访问，须先增加受保护的访问入口，不能直接公开现有写接口。
