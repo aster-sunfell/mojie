@@ -70,7 +70,7 @@ For example, `PUT /api/v1/chapters/{id}/content` binds a `ChapterController.Save
 
 Run `mvn -Dtest=LayerRulesTest,ModuleRulesTest test` from `backend` to check the architecture. ArchUnit locates HTTP controllers by `@RestController` across the application. The cycle check groups business code by the first package below `com.mojie`, covering account, agent, content, conversation, proposal, provider, skill and system. It includes module-root classes. HTTP entry points may coordinate several modules, so the cycle check covers the code outside their `api` packages. The separate layer checks cover HTTP dependencies and the boundaries of `common`. Spring wiring and infrastructure live outside the business graph. [Layer rules](src/test/java/com/mojie/architecture/LayerRulesTest.java) · [Module rules](src/test/java/com/mojie/architecture/ModuleRulesTest.java)
 
-PostgreSQL tests cover transaction propagation, independent read-only repeatable-read snapshots, multiple-proposal rollback and concurrent saves, as well as all migrated cancellation, timeout, capacity and fault assertions. The repeatable baseline/candidate HTTP comparison is `scripts/check-backend-refactor-contract.py`. See [the refactoring verification](../docs/verification/backend-three-layer-refactoring-2026-10-02.md) for commands and actual counts.
+PostgreSQL tests cover transaction propagation, independent read-only repeatable-read snapshots, multiple-proposal rollback and concurrent saves, as well as all migrated cancellation, timeout, capacity and fault assertions. The [refactoring verification](../docs/verification/backend-three-layer-refactoring-2026-10-02.md) records the historical comparison of two backend JARs.
 
 ## HTTP service
 

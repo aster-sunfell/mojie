@@ -8,7 +8,7 @@
 
 SDKMAN 可选。安装了 SDKMAN 且仓库根目录存在 [`.sdkmanrc`](.sdkmanrc) 时，后端启动脚本会加载项目指定的 JDK。缺少该版本时，在仓库根目录运行 `sdk env install`。未安装 SDKMAN 或没有 `.sdkmanrc` 时，Maven 沿用当前 Java 环境。
 
-从旧版全容器开发环境切换时，先停止并移除旧的应用容器，释放 8080 和 5173 端口。仅在这些容器仍存在时执行 `docker stop deploy-backend-1 deploy-frontend-1` 和 `docker rm deploy-backend-1 deploy-frontend-1`。保留项目名 `deploy` 和原有数据卷，切勿执行 `down -v`。仍在使用旧文件存储的环境需先按[存储切换说明](docs/design/conversation-skills-operations.md)导入 Skill 文件。
+从旧版全容器开发环境切换时，先停止并移除旧的应用容器，释放 8080 和 5173 端口。仅在这些容器仍存在时执行 `docker stop deploy-backend-1 deploy-frontend-1` 和 `docker rm deploy-backend-1 deploy-frontend-1`。保留项目名 `deploy` 和原有数据卷，切勿执行 `down -v`。
 
 在仓库根目录执行以下命令。已有的 `deploy/.env` 会保留。
 

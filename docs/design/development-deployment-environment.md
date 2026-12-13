@@ -8,7 +8,7 @@
 
 本地以 Compose 运行 PostgreSQL、SeaweedFS 和 Nginx 三个基础服务。Spring Boot 和 Vite 在同一 Linux 或 WSL 环境中各自前台运行，可分别停止。后端从本机回环地址连接 PostgreSQL（5432）和 SeaweedFS（8333）。Nginx 通过回环端口 8080 和 5173 转发 API 与前端请求；浏览器入口为 `http://127.0.0.1:8088`，支持 HMR 和 SSE。启停命令见[项目 README](../../README.md)。
 
-开发和生产各有数据库卷和 SeaweedFS 数据卷。后端通过 S3 API 写入私有桶，备份和首次切换见[存储运维说明](conversation-skills-operations.md)。
+开发和生产各有数据库卷和 SeaweedFS 数据卷。后端通过 S3 API 写入私有桶，备份和恢复见[存储运维说明](conversation-skills-operations.md)。
 
 生产拉取 CI 发布的 backend/web 镜像，通过 Compose 内部网络连接 `postgres:5432` 和 `backend:8080`。生产 Nginx 提供静态页面，SSE 路由关闭代理缓冲。对外使用 HTTPS 入口及 Secure Cookie，数据库和后端仅在容器网络开放。开发和生产各自提供供应商主密钥。本地 Java 进程直接读取密钥文件，生产容器通过只读挂载读取。
 
