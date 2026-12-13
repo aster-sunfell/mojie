@@ -1,5 +1,6 @@
-package com.mojie.account;
+package com.mojie.account.api;
 
+import com.mojie.account.service.AccountService;
 import com.mojie.common.security.UserScope;
 import jakarta.servlet.*;
 import jakarta.servlet.http.*;
@@ -11,9 +12,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @Component
 public final class AccountFilter extends OncePerRequestFilter {
   static final String COOKIE = "mojie_session";
-  private final Accounts accounts;
+  private final AccountService accounts;
 
-  public AccountFilter(Accounts accounts) {
+  public AccountFilter(AccountService accounts) {
     this.accounts = accounts;
   }
 

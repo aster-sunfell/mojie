@@ -10,7 +10,7 @@ import com.mojie.agent.service.port.ModelGateway.*;
 import com.mojie.common.error.BusinessException;
 import com.mojie.common.pagination.PageCursor;
 import com.mojie.common.repository.jdbc.JdbcAccess;
-import com.mojie.conversation.model.ConversationModels.*;
+import com.mojie.conversation.model.*;
 import com.mojie.infrastructure.skill.*;
 import com.mojie.skill.repository.jdbc.JdbcSkillRepository;
 import com.mojie.skill.service.SkillService;
@@ -130,7 +130,7 @@ class ConversationHistoryMigrationIT {
         } while (next != null);
         assertEquals(List.of(legacy, recent, archived), ids);
         assertEquals("old-model", db.first("SELECT model_id FROM tb_conversation WHERE id=?::uuid", legacy).get("modelId"));
-        var receipt = service.send(archived, new Send("继续旧讨论", UUID.randomUUID().toString(),
+        var receipt = service.send(archived, new SendMessageCommand("继续旧讨论", UUID.randomUUID().toString(),
             2L, List.of()));
         long end = System.nanoTime() + 10_000_000_000L;
         while (System.nanoTime() < end

@@ -1,6 +1,7 @@
-package com.mojie.provider;
+package com.mojie.infrastructure.provider;
 
 import com.mojie.common.error.BusinessException;
+import com.mojie.provider.service.port.ProviderSecrets;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -13,7 +14,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 @Component
-public final class ProviderVault {
+public final class ProviderVault implements ProviderSecrets {
   private final TreeMap<Integer, SecretKeySpec> keys = new TreeMap<>();
   private final SecureRandom random = new SecureRandom();
 
@@ -33,12 +34,14 @@ public final class ProviderVault {
     if (keys.isEmpty()) throw new IllegalStateException("Empty provider key file");
   }
 
-  int version() {
+  @Override
+  public int version() {
     if (keys.isEmpty()) throw new BusinessException("SERVICE_UNAVAILABLE", "请先配置服务器密钥文件");
     return keys.lastKey();
   }
 
-  byte[] encrypt(UUID user, UUID id, String origin, String secret) {
+  @Override
+  public byte[] encrypt(UUID user, UUID id, String origin, String secret) {
     byte[] nonce = new byte[12];
     random.nextBytes(nonce);
     byte[] ciphertext =
@@ -53,7 +56,8 @@ public final class ProviderVault {
     return ByteBuffer.allocate(12 + ciphertext.length).put(nonce).put(ciphertext).array();
   }
 
-  String decrypt(int version, UUID user, UUID id, String origin, byte[] sealed) {
+  @Override
+  public String decrypt(int version, UUID user, UUID id, String origin, byte[] sealed) {
     if (sealed == null || sealed.length < 28)
       throw new BusinessException("SERVICE_UNAVAILABLE", "供应商密文无效");
     byte[] clear =

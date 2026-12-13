@@ -4,7 +4,7 @@ import styles from './Tooltip.module.css'
 
 export const TOOLTIP_DELAY = 500
 
-export function Tooltip({ label, placement = 'top', className, children }) {
+export function Tooltip({ label, placement = 'top', className, compact = false, children }) {
   const [show, setShow] = useState(false)
   const [position, setPosition] = useState(null)
   const timer = useRef(null)
@@ -58,7 +58,7 @@ export function Tooltip({ label, placement = 'top', className, children }) {
   return <span ref={anchor} className={[styles.wrap, className].filter(Boolean).join(' ')}
     onMouseEnter={open} onMouseLeave={close} onFocus={open} onBlur={close}>
     {trigger}
-    {show && createPortal(<span ref={bubble} id={id} className={styles.tooltip}
+    {show && createPortal(<span ref={bubble} id={id} className={compact ? styles.tooltip + ' ' + styles.compact : styles.tooltip}
       role="tooltip" data-placement={position?.placement || placement}
       style={{ left: position?.left ?? -10000, top: position?.top ?? -10000,
         '--arrow-left': `${position?.arrow ?? 0}px` }}>{label}</span>, document.body)}

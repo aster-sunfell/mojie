@@ -93,5 +93,6 @@ test('deleting a conversation discards its pending proposals and preserves accep
   await (await openDelete(history.locator(`[data-conversation-id="${other.id}"]`))).getByRole('button', { name: '确认删除' }).click()
   await expect(page).toHaveURL(/\?draft=1$/)
   await page.reload()
-  await expect(page.locator('.conversationName')).toHaveText('新对话')
+  await expect(page.getByRole('tab', { name: '新对话', selected: true })).toBeVisible()
+  await expect(page.getByRole('heading', { name: '想聊聊作品的哪一部分？' })).toBeVisible()
 })

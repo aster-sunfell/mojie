@@ -1,45 +1,30 @@
-package com.mojie.config;
+package com.mojie.conversation.service;
 
 import com.mojie.agent.service.port.ModelGateway.*;
 import com.mojie.common.error.BusinessException;
 import com.mojie.common.security.UserScope;
 import com.mojie.common.transaction.TransactionRunner;
-import com.mojie.conversation.repository.jdbc.JdbcTitleJobRepository;
+import com.mojie.conversation.repository.TitleJobRepository;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.*;
-import org.slf4j.LoggerFactory;
 
-/** Runs title generation independently of the reply executor and its project slots. */
-public final class ConversationTitleWorker implements AutoCloseable {
+public final class TitleJobService {
   @FunctionalInterface
-  interface Generator {
-    Response call(JdbcTitleJobRepository.Input input, Request request) throws ModelException;
+  public interface Generator {
+    Response call(TitleJobRepository.Input input, Request request) throws ModelException;
   }
 
-  private final ScheduledExecutorService timer = Executors.newSingleThreadScheduledExecutor(
-      Thread.ofPlatform().daemon().name("conversation-title").factory());
-  private final JdbcTitleJobRepository jobs;
+  private final TitleJobRepository jobs;
   private final TransactionRunner tx;
   private final Generator model;
 
-  ConversationTitleWorker(JdbcTitleJobRepository jobs, TransactionRunner tx, Generator model) {
+  public TitleJobService(TitleJobRepository jobs, TransactionRunner tx, Generator model) {
     this.jobs = jobs;
     this.tx = tx;
     this.model = model;
   }
 
-  public void start() {
-    timer.scheduleWithFixedDelay(() -> {
-      try {
-        runNext();
-      } catch (RuntimeException e) {
-        LoggerFactory.getLogger(getClass()).warn("Title job processing interrupted", e);
-      }
-    }, 0, 1, TimeUnit.SECONDS);
-  }
-
-  void runNext() {
+  public void runNext() {
     UserScope.runMaintenance(() -> {
       var job = jobs.claim();
       if (job == null) return;
@@ -63,7 +48,7 @@ public final class ConversationTitleWorker implements AutoCloseable {
     });
   }
 
-  private String generate(JdbcTitleJobRepository.Input input) throws ModelException {
+  private String generate(TitleJobRepository.Input input) throws ModelException {
     Request request = new Request(
         "Generate a short plain-text conversation title in the author's language based on the first message. Return only the title, within 40 characters.",
         List.of(Message.user(input.content())), List.of(), input.modelId(), 128, 30000);
@@ -76,14 +61,10 @@ public final class ConversationTitleWorker implements AutoCloseable {
     return title.substring(0, title.offsetByCodePoints(0, length));
   }
 
-  private void finish(JdbcTitleJobRepository.Claim job, String title, String code, String detail) {
+  private void finish(TitleJobRepository.Claim job, String title, String code, String detail) {
     tx.required(() -> {
       jobs.finish(job, title, code, detail);
       return null;
     });
-  }
-
-  public void close() {
-    timer.shutdownNow();
   }
 }

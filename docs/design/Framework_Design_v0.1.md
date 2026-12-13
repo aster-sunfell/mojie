@@ -73,7 +73,7 @@ mojie/
 
 ### 3.1 包布局
 
-根包 `com.mojie`。内容、Agent、建议和系统模块内部使用 `api / service / repository` 三层；`model` 存放 record 与纯规则，JDBC 实现在 `repository.jdbc`，技术支撑集中在 `infrastructure`，构造与启动由 `config` 完成。
+根包 `com.mojie`。账户、供应商、内容、Agent、建议、系统、会话和 Skill 模块内部使用 `api / service / repository` 三层；`model` 存放 record 与纯规则，JDBC 实现在 `repository.jdbc`，技术支撑集中在 `infrastructure`，构造与启动由 `config` 完成。
 
 ```text
 com.mojie
@@ -86,32 +86,37 @@ com.mojie
 │   ├── model/                   # 内容、历史、分页投影、纯规则
 │   └── repository/jdbc/         # 接口在 repository；SQL 与行映射在 jdbc
 ├── agent/
-│   ├── api/sse/                 # 任务/事件路由、RunEventStream
+│   ├── api/sse/                 # 任务/事件路由、ReplyJobEventStream
 │   ├── service/                 # 受理、生命周期、完成、轨迹、查询、AgentRunner
 │   │   ├── loop/                # 纯 Java AgentLoop 及契约
 │   │   ├── tool/                # 七工具、ToolContext、ToolContentReader、ToolContentService
-│   │   └── port/                # ModelGateway、RunExecutor、RuntimeStatus
+│   │   └── port/                # ModelGateway、ReplyJobExecutor、RuntimeStatus
 │   ├── model/                   # 运行命令、快照、轨迹投影、固定章节视图
 │   └── repository/jdbc/         # 任务、消息/调用/步骤、事件、章节视图
+├── account/                     # AccountFilter、AccountController、AccountService、会话 Repository
+├── provider/                    # ProviderController、ProviderService、供应商 Repository
+├── conversation/                # api、service、model、repository/jdbc
+├── skill/                       # api、service、model、repository/jdbc
 ├── proposal/                    # api、service、model、repository/jdbc
 ├── system/                      # api、service、model、repository/jdbc
 └── infrastructure/
     ├── transaction/             # SpringTransactionRunner
-    ├── runtime/                 # BoundedRunExecutor、RunRegistry、RunHandle、TimeoutSweeper
-    └── model/                   # anthropic、openai 协议适配器
+    ├── runtime/                 # ReplyWorkers、ConversationTitleWorker
+    ├── provider/                # ProviderVault 密钥加解密
+    └── model/                   # ProviderRuntime、anthropic、openai 协议适配器
 ```
 
 ### 3.2 依赖方向（ArchUnit 强制）
 
 `api → service → repository 接口`。Controller 不接触 SQL、事务设施或运行资源实现；Service 不导入 JDBC 实现或 infrastructure 实现。Repository 查询返回有类型的 record，SQL、行映射、条件更新和数据库超时由 JDBC 实现处理。
 
-`proposal.service → content.service`；Agent 工具通过 `ToolContentService` 和 `ContentReadService` 读取内容。`content.service` 不反向依赖 proposal 或 Agent。章节路由明确允许调用 `proposal.service.ChapterSaveCoordinator` 来协调一次保存。模型、执行器与运行状态通过业务能力接口注入；基础设施可以回调业务流程。
+`proposal.service → content.service`；Agent 工具通过 `ToolContentService` 和 `ContentReadService` 读取内容。`content.service` 不反向依赖 proposal 或 Agent。章节路由调用 `proposal.service.ChapterSaveCoordinator` 来协调一次保存。模型、执行器与运行状态通过业务能力接口注入；基础设施可以回调业务流程。
 
-`architecture.LayerRulesTest` 检查接口层、Service、Repository、纯算法和 SDK 边界，`architecture.ModuleRulesTest` 检查业务模块无环、内容无反向依赖，以及正式正文与历史仅由 `ChapterService` 发起写入。两者没有遗留豁免。事务传播、锁序和释放次数由真实 PostgreSQL 与并发测试补充验证。
+ArchUnit 按 `@RestController` 检查 HTTP 入口的包位置，并检查接口层、Service、Repository、算法和 SDK 的依赖边界。无环检查按业务顶层包自动分组，包含模块根包的类。HTTP 入口可以组合多个模块的用例，单独受接口层规则约束。内容层反向依赖、公共包边界以及章节正文与历史的写入入口也由测试检查。[分层规则](../../backend/src/test/java/com/mojie/architecture/LayerRulesTest.java) · [模块规则](../../backend/src/test/java/com/mojie/architecture/ModuleRulesTest.java)
 
 ### 3.3 模块内部约定
 
-- Controller 负责参数绑定、格式校验、DTO 转换与 HTTP/SSE；作者由 `ActorProvider` 注入，业务归属和状态在 Service 校验。
+- Controller 负责参数绑定、格式校验、DTO 转换与 HTTP/SSE；账户由 `AccountFilter` 从登录会话解析并绑定到 `UserScope`，业务归属和状态在 Service 校验。
 - Service 管理业务规则及短事务。章节、历史、审核和版本关联加入同一 REQUIRED 事务；一致快照使用独立只读 REPEATABLE READ。模型请求、正文扫描和 SSE 发送不在事务内。
 - Repository 接口不暴露 JDBC 对象；实现使用事务绑定连接，不自行 commit、rollback 或 setAutoCommit。存储异常与稳定业务错误分别由 `StorageException`、`BusinessException` 表达。
 - `model`、循环与工具契约保持纯 Java；提供方 SDK 限于对应适配器。配置、线程池与启动资源经 `config` 装配，不在 Service 中创建实现。

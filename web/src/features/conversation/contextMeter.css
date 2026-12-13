@@ -1,0 +1,47 @@
+.contextMeter {
+  display: flex; align-items: center; justify-content: center; gap: 5px;
+  min-width: 40px; min-height: 40px; padding: 0 5px; background: transparent;
+  color: var(--meter-color); font: 500 12px/1 var(--font-sans); font-variant-numeric: tabular-nums;
+}
+.contextMeter:hover { background: transparent; }
+.contextMeter svg { transition: transform 150ms ease-out, filter 150ms ease-out; }
+@media (hover: hover) {
+  .contextMeter:hover svg { filter: brightness(.9); transform: scale(1.08); }
+}
+.contextMeter:active svg { transform: scale(.96); }
+@media (prefers-reduced-motion: reduce) {
+  .contextMeter:is(:hover, :active) svg, .contextMeter svg { transform: none; transition: none; }
+}
+.usagePanel {
+  position: fixed; inset: var(--panel-top) var(--panel-right) var(--panel-bottom) auto;
+  width: min(352px, 100vw - 24px); max-width: none; max-height: min(85dvh, var(--panel-height));
+  overflow: auto; overscroll-behavior: contain; margin: 0; padding: 14px 18px 18px;
+  box-shadow: 0 8px 36px #1b3f3321; border: 1px solid var(--color-border); border-radius: 16px;
+  background: white; color: var(--color-text); font-size: 14px; line-height: 1.65;
+  font-variant-numeric: tabular-nums;
+}
+.usagePanel::backdrop { background: #203d310a; }
+.usagePanel h3 { margin: 0; font-size: 16px; }
+.usagePanel header, .usageNumbers { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.usageTotal { margin: 8px 0; color: #53675d; }
+.usageTotal strong { font-size: 18px; color: var(--color-primary); }
+.usageBar { background: #edf1eb; overflow: hidden; border-radius: 8px; height: 6px; margin-bottom: 12px; }
+.usageBar i { display: block; height: 100%; background: var(--color-primary); }
+.usageGroups { margin: 0; padding-top: 8px; border-top: 1px solid var(--color-border); }
+.usageGroups dt { color: #53675d; }
+.usageGroups dd { margin: 0; font-weight: 500; }
+.usageGroups .usageNumbers { padding: 3px 0; }
+.usageRemaining { margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--color-border); color: var(--color-primary); }
+.usageWarning { margin: 8px 0 0; padding: 6px 10px; background: #fff4df; color: #845418; border-radius: 6px; }
+@media(min-width:641px) {
+  .usagePanel.usageCentered { inset-block: 0; margin-block: auto; max-height: 86dvh; }
+}
+@media(max-width:640px) {
+  .usagePanel { inset: auto 0 0; width: 100%; max-height: 85dvh; border-radius: 18px 18px 0 0; padding-bottom: max(18px,env(safe-area-inset-bottom)); }
+  .usagePanel::backdrop { background: #19352852; }
+  .contextMeter { min-height: 44px; min-width: 44px; }
+  .assistantInputTools .assistantContext { gap: 2px; }
+  .assistantInputTools .composerModel { max-width: calc(100% - 42px); }
+  .assistantInputTools .composerModelButton { gap: 4px; padding-inline: 4px; }
+}
+@media(max-width:360px) { .contextMeter span { display: none; } }

@@ -1,5 +1,8 @@
-package com.mojie.provider;
+package com.mojie.provider.api;
 
+import com.mojie.provider.model.ProviderSettings;
+import com.mojie.provider.service.ProviderService;
+import com.mojie.provider.service.port.ProviderConnectionTester;
 import java.util.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -7,12 +10,12 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/v1/providers")
 public final class ProviderController {
-  private final Providers providers;
-  private final ProviderRuntime runtime;
+  private final ProviderService providers;
+  private final ProviderConnectionTester connectionTester;
 
-  public ProviderController(Providers providers, ProviderRuntime runtime) {
+  public ProviderController(ProviderService providers, ProviderConnectionTester connectionTester) {
     this.providers = providers;
-    this.runtime = runtime;
+    this.connectionTester = connectionTester;
   }
 
   @GetMapping
@@ -21,12 +24,12 @@ public final class ProviderController {
   }
 
   @PostMapping
-  public Object create(@RequestBody Providers.Input input) {
+  public Object create(@RequestBody ProviderSettings input) {
     return Map.of("data", providers.save(null, input));
   }
 
   @PutMapping("/{id}")
-  public Object update(@PathVariable UUID id, @RequestBody Providers.Input input) {
+  public Object update(@PathVariable UUID id, @RequestBody ProviderSettings input) {
     return Map.of("data", providers.save(id, input));
   }
 
@@ -39,7 +42,7 @@ public final class ProviderController {
   @PostMapping("/{id}/test")
   @ResponseStatus(HttpStatus.NO_CONTENT)
   public void test(@PathVariable UUID id) {
-    runtime.test(id);
+    connectionTester.test(id);
   }
 
   @DeleteMapping("/{id}")

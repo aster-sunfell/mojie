@@ -49,13 +49,28 @@ Only a committed reply job can be claimed. `ConversationService` commits the use
 
 ## Backend layers
 
-Business modules use `api`, `service`, `model` and `repository`; SQL implementations live in `repository.jdbc`. Controllers receive concrete services. The signed-in account scopes API and worker queries through PostgreSQL row-level security. Service rules and short transactions depend on repository interfaces and `TransactionRunner`; repositories use `DataSourceUtils` through `JdbcAccess` and never commit or roll back on their own. Queries cross the repository boundary as typed records; service response maps preserve the existing JSON fields, nulls and time strings.
+Each business module has its HTTP controllers in `api`, its business logic in `service`, and its SQL implementations in `repository.jdbc`. Repository contracts return typed records. Provider settings use the tenant-scoped data source and update inside a service transaction. Session lookups run through the maintenance pool so the account filter can establish the user scope before tenant queries. [Account repository](src/main/java/com/mojie/account/repository/jdbc/JdbcAccountRepository.java) · [Provider service](src/main/java/com/mojie/provider/service/ProviderService.java)
 
-`ChapterSaveCoordinator` joins chapter content, immutable history, proposal decisions and revision links in one REQUIRED transaction. It locks project, proposals in stable ID order, then chapter. `ProposalService` uses the same content writer for adoption and returns a committed conflict result for HTTP 409. `ContentReadService` provides tool reads; `ToolContentService` pins and commits a chapter view before scanning history.
+For new or revised types, use the business module and the type's caller to choose its name and package.
+
+- Keep a request used by one controller in that controller. Give HTTP-specific types names such as `SaveChapterContentRequest` or `XxxResponse`. Place HTTP types shared by several controllers in the module's `api.dto` package. A service result such as a message `Receipt` can also serve as the response when its fields match the public contract.
+- Use business names for rules and results in `model`. Both `ProjectRepository.lockVisible` and `ChapterRepository.lockVisible` return a view of the locked row, named `LockedProject` and `LockedChapter` respectively.
+- Name use-case entry points `XxxService` and cross-service coordinators for the operation they coordinate. Pair a repository contract such as `ChapterRepository` with its SQL implementation `JdbcChapterRepository`.
+- Use `XxxConfiguration` for Spring bean assembly and `XxxProperties` for configuration binding. Name runtime components for the work they perform.
+
+A conversation message enters as a `SendMessageRequest`. The controller converts it to a `SendMessageCommand` and returns the resulting `Receipt`. Skill package versions and uploads have independent model types. Author-facing replies use `AuthorReplyDetail` and `AuthorReplySummary`. The query service projects stored reply data into those results. [Conversation API](src/main/java/com/mojie/conversation/api/ConversationController.java) · [Reply query](src/main/java/com/mojie/agent/service/ReplyJobQueryService.java)
+
+`ConversationTitleWorker` schedules the next attempt. `TitleJobService` claims the job through `TitleJobRepository`, binds the account, calls the selected model and writes the result in a transaction. The JDBC adapter checks the attempt number and the current title source before applying a generated title. [Worker](src/main/java/com/mojie/infrastructure/runtime/ConversationTitleWorker.java) · [Title job service](src/main/java/com/mojie/conversation/service/TitleJobService.java)
+
+For example, `PUT /api/v1/chapters/{id}/content` binds a `ChapterController.SaveChapterContentRequest`. The controller converts the optional proposal reviews to business commands. `ChapterSaveCoordinator.saveChapter` opens a REQUIRED transaction and locks the project, the proposals in stable ID order, then the chapter. When the text changes, `ChapterService.persist` writes the content through `ChapterRepository.updateContentIfVersionMatches` and records the revision in the same transaction. [Controller](src/main/java/com/mojie/content/api/ChapterController.java) · [Coordinator](src/main/java/com/mojie/proposal/service/ChapterSaveCoordinator.java) · [Chapter service](src/main/java/com/mojie/content/service/ChapterService.java)
+
+`ProposalService` uses the same content writer for adoption and returns a committed conflict result for HTTP 409. `ContentReadService` provides tool reads; `ToolContentService` pins and commits a chapter view before scanning history.
 
 `agent.service.loop` and the tool contracts remain portable Java. Model ports live in `agent.service.port`; protocol implementations and local worker resources live in `infrastructure`. `config` constructs these components, and the Spring-managed SSE adapter lives in `agent.api.sse`.
 
-ArchUnit's `LayerRulesTest` and `ModuleRulesTest` have no legacy exclusions. PostgreSQL tests cover transaction propagation, independent read-only repeatable-read snapshots, multiple-proposal rollback and concurrent saves, as well as all migrated cancellation, timeout, capacity and fault assertions. The repeatable baseline/candidate HTTP comparison is `scripts/check-backend-refactor-contract.py`. See [the refactoring verification](../docs/verification/backend-three-layer-refactoring-2026-10-02.md) for commands and actual counts.
+Run `mvn -Dtest=LayerRulesTest,ModuleRulesTest test` from `backend` to check the architecture. ArchUnit locates HTTP controllers by `@RestController` across the application. The cycle check groups business code by the first package below `com.mojie`, covering account, agent, content, conversation, proposal, provider, skill and system. It includes module-root classes. HTTP entry points may coordinate several modules, so the cycle check covers the code outside their `api` packages. The separate layer checks cover HTTP dependencies and the boundaries of `common`. Spring wiring and infrastructure live outside the business graph. [Layer rules](src/test/java/com/mojie/architecture/LayerRulesTest.java) · [Module rules](src/test/java/com/mojie/architecture/ModuleRulesTest.java)
+
+PostgreSQL tests cover transaction propagation, independent read-only repeatable-read snapshots, multiple-proposal rollback and concurrent saves, as well as all migrated cancellation, timeout, capacity and fault assertions. The repeatable baseline/candidate HTTP comparison is `scripts/check-backend-refactor-contract.py`. See [the refactoring verification](../docs/verification/backend-three-layer-refactoring-2026-10-02.md) for commands and actual counts.
 
 ## HTTP service
 
@@ -102,3 +117,22 @@ The merged migration sequence keeps upstream V6/V7 for conversations and Skills,
 V11 removes `tb_conversation.status` and its check constraint. Active and previously archived conversations appear together, ordered by creation time; IDs, messages, run references, timestamps and original model configurations remain intact. The list endpoint no longer filters by status, and PATCH accepts title, discoveryEnabled and expectedVersion. Conversation responses no longer contain status; message and run statuses are unchanged. Previously issued conversation-list cursors must be discarded and the list reloaded.
 
 Back up the database before release and stop the old backend before applying V11. Deploy the frontend, backend and schema together. An older backend cannot use the schema after V11; rolling back requires the matching pre-migration database backup. V17 uses the current account default for the next turn, and preserves the model selection recorded on historical runs.
+
+## Local context counts
+
+The workspace estimates the next input using eight category totals. The displayed input budget subtracts the configured maximum output and a 4,096-token reserve from the model window. The existing byte and character checks still apply when sending. Provider framing can change actual counts. Unsent drafts and quoted passages are estimated in the browser.
+
+JTokkit ships with the backend. GPT-4o and GPT-4.1 use `o200k_base`, while GPT-4 and GPT-3.5 Turbo use `cl100k_base`. An OpenAI-compatible API alone does not determine a model's vocabulary. Without a default model, the most recent task's model ID can still select a tokenizer for the conversation. The panel omits the budget whenever the current window is unavailable.
+
+To add a local Hugging Face tokenizer, set `MOJIE_TOKENIZER_DIR` to a server directory containing `registry.json` and the corresponding trusted, version-matched tokenizer files. For a container, mount that directory read-only at the configured path. Use the exact model ID from the provider settings as the key.
+
+```json
+{
+  "Qwen/Qwen3-8B": {
+    "type": "huggingface",
+    "path": "qwen3-8b/tokenizer.json"
+  }
+}
+```
+
+The backend reads the registry at startup and caches each local tokenizer on first use. Restart after changing files. DJL needs a writable native library cache, which can be set with `DJL_CACHE_DIR`. No model weights or remote token-counting requests are needed. Unknown models and unavailable files fall back to the browser's character estimate of one token per four ASCII characters or one non-ASCII code point.

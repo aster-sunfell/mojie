@@ -3,7 +3,7 @@ package com.mojie.infrastructure.skill;
 import static com.mojie.common.model.JsonSupport.*;
 
 import com.mojie.common.error.BusinessException;
-import com.mojie.skill.model.SkillModels.*;
+import com.mojie.skill.model.*;
 import com.mojie.skill.service.port.SkillStorage;
 import java.io.*;
 import java.nio.*;
@@ -100,7 +100,7 @@ public final class ObjectSkillStorage implements SkillStorage {
     }
   }
 
-  public Published publish(String upload, String version, Map<String, byte[]> input) {
+  public PublishedSkillPackage publish(String upload, String version, Map<String, byte[]> input) {
     UUID.fromString(upload);
     UUID.fromString(version);
     if (input.isEmpty() || input.size() > 500) throw limit();
@@ -163,7 +163,7 @@ public final class ObjectSkillStorage implements SkillStorage {
     String digest = hash(encode(manifest.stream()
         .map(f -> Map.of("path", f.path(), "hash", f.hash(), "size", f.bytes().length))
         .toList()));
-    return new Published(version, digest, total, metadata, List.copyOf(manifest));
+    return new PublishedSkillPackage(version, digest, total, metadata, List.copyOf(manifest));
   }
 
   public static String utf8(byte[] bytes) {
@@ -214,7 +214,7 @@ public final class ObjectSkillStorage implements SkillStorage {
     }
   }
 
-  public byte[] read(Version version, FileEntry file) {
+  public byte[] read(SkillVersion version, SkillFileEntry file) {
     if (!file.versionId().equals(version.id()) || !"READY".equals(version.status())) throw unavailable();
     if ("inode/directory".equals(file.mime())) return new byte[0];
     if (file.sizeBytes() < 0 || file.sizeBytes() > FILE_LIMIT) throw unavailable();
@@ -238,11 +238,11 @@ public final class ObjectSkillStorage implements SkillStorage {
     });
   }
 
-  public void verify(Version v, List<FileEntry> files) {
+  public void verify(SkillVersion v, List<SkillFileEntry> files) {
     for (var f : files) read(v, f);
   }
 
-  public byte[] export(Version version, List<FileEntry> files) {
+  public byte[] export(SkillVersion version, List<SkillFileEntry> files) {
     try {
       ByteArrayOutputStream out = new ByteArrayOutputStream();
       try (ZipOutputStream zip = new ZipOutputStream(out)) {

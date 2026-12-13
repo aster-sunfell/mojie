@@ -135,6 +135,8 @@ def scenario(name, port, jar):
                     str(session), base, provider_origin], env=dict(env, MOJIE_TEST_JDBC_URL=jdbc), check=True)
     cookie, = json.loads(session.read_text())['cookies']
     session_headers['Cookie'] = cookie['name'] + '=' + cookie['value']
+    capture('currentUser', 'GET', '/auth/me')
+    capture('providers', 'GET', '/providers')
     capture('health', 'GET', '/health')
     capture('capabilities', 'GET', '/system/capabilities')
     project = capture('createProject', 'POST', '/projects', {'title': '契约作品'})['id']

@@ -1,14 +1,14 @@
 package com.mojie.skill.service.port;
 
-import com.mojie.skill.model.SkillModels.*;
+import com.mojie.skill.model.*;
 import java.util.*;
 
 public interface SkillStorage {
-  Published publish(String uploadId, String versionId, Map<String, byte[]> input);
+  PublishedSkillPackage publish(String uploadId, String versionId, Map<String, byte[]> input);
 
-  byte[] read(Version version, FileEntry file);
+  byte[] read(SkillVersion version, SkillFileEntry file);
 
-  byte[] export(Version version, List<FileEntry> files);
+  byte[] export(SkillVersion version, List<SkillFileEntry> files);
 
   Map<String, byte[]> unpack(byte[] bytes);
 
@@ -16,5 +16,5 @@ public interface SkillStorage {
 
   void cleanup(Set<String> versions);
 
-  void verify(Version version, List<FileEntry> files);
+  void verify(SkillVersion version, List<SkillFileEntry> files);
 }

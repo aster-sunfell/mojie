@@ -76,7 +76,7 @@ function RunningIndicator() {
   return <i className="toolRunning" role="img" aria-label="正在回复" title="正在回复"><Icon name="loading" size={14} /></i>
 }
 
-export function ConversationHistory({ projectId, selectedId, revision, onSelect, onNew, onRename, onDelete }) {
+export function ConversationHistory({ projectId, selectedId, revision, visible = true, onSelect, onNew, onRename, onDelete }) {
   const [items, setItems] = useState([]), [keyword, setKeyword] = useState('')
   const [error, setError] = useState(''), [loading, setLoading] = useState(true)
   const [retry, setRetry] = useState(0), [editing, setEditing] = useState(null)
@@ -112,6 +112,7 @@ export function ConversationHistory({ projectId, selectedId, revision, onSelect,
     return { ...page, items: page.items.map(item => ({ ...item, title: conversationTitle(item) })) }
   }
   useEffect(() => {
+    if (!visible) return
     let alive = true, timer
     ++generation.current
     paging.current = false
@@ -137,7 +138,7 @@ export function ConversationHistory({ projectId, selectedId, revision, onSelect,
     }
     refresh(true)
     return () => { alive = false; generation.current++; clearTimeout(timer) }
-  }, [projectId, query, revision, retry])
+  }, [projectId, query, revision, retry, visible])
   async function more() {
     if (!cursor || paging.current) return
     const token = generation.current

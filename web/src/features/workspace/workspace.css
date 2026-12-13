@@ -23,25 +23,11 @@
 .sidebar {
   flex: 1;
   min-height: 0;
-  background: #e9eee8;
-  border-right: 1px solid #d9e1d8;
-  padding: 24px 14px;
+  padding: 0 6px;
   overflow: auto;
+  font-size: 14px;
 }
-
-.sidebar h1 {
-  font-size: 21px;
-  padding: 16px 10px 20px;
-  border-bottom: 1px solid #d7dfd4;
-}
-
-.sidebar .sectionTitle {
-  padding: 0 10px;
-}
-
-.sidebar h2 {
-  font-size: 15px;
-}
+.chapterList small { color: #708278; font-size: 12px; }
 
 .chapterList {
   display: flex;

@@ -1,6 +1,8 @@
 # HTTP 与 SSE 契约 v0.1
 
-所有路径以 `/api/v1` 为前缀。成功 JSON 使用 `{ "data": ... }`；删除成功返回 204、无正文。失败 JSON 使用 `{ "code": "...", "message": "...", "requestId": "...", "details": {} }`。客户端应按 HTTP 状态和 `code` 处理错误，不解析服务端堆栈。
+所有路径以 `/api/v1` 为前缀。成功 JSON 使用 `{ "data": ... }`。删除成功返回 204，响应正文为空。业务错误包含 `code`、`message`、`requestId` 和 `details`。账户过滤器拒绝请求时返回 `code` 和 `message`。客户端按 HTTP 状态和 `code` 处理错误。
+
+`POST /auth/login` 成功后设置 `mojie_session` Cookie。包括登录在内的写请求都需带上 `X-Mojie-Request: 1`。登录后的会话用于访问 `/providers` 等账户资源。[路由与请求格式](openapi.yaml) · [账户入口](../../backend/src/main/java/com/mojie/account/api/AccountController.java) · [供应商入口](../../backend/src/main/java/com/mojie/provider/api/ProviderController.java)
 
 ## 作者可见的回复
 

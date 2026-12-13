@@ -8,7 +8,7 @@ import com.mojie.agent.service.port.ModelGateway;
 import com.mojie.agent.service.port.ModelGateway.*;
 import com.mojie.common.error.BusinessException;
 import com.mojie.common.pagination.PageCursor;
-import com.mojie.conversation.model.ConversationModels.*;
+import com.mojie.conversation.model.*;
 import com.mojie.infrastructure.skill.*;
 import com.mojie.skill.repository.jdbc.JdbcSkillRepository;
 import com.mojie.skill.service.SkillService;
@@ -128,7 +128,7 @@ class SettingAssistantIT {
             (String)
                 content.settings().createSetting(project, "CHARACTER", "林舟", "林舟不会游泳。").get("id"));
         var conversation = service.create(project);
-        Send first = send("EDIT", 0);
+        SendMessageCommand first = send("EDIT", 0);
         var receipt = service.send(conversation.id(), first);
         var snapshot = await(agent, receipt.replyJobId());
         var target = tree(encode(snapshot.get("proposals"))).get(0);
@@ -202,7 +202,7 @@ class SettingAssistantIT {
                     () ->
                         service.send(
                             conversation.id(),
-                            new Send(
+                            new SendMessageCommand(
                                 "改为修改人物设定",
                                 onlyInput.clientRequestId(),
                                 onlyInput.expectedConversationSeq(),
@@ -226,8 +226,8 @@ class SettingAssistantIT {
     }
   }
 
-  private static Send send(String content, long seq) {
-    return new Send(
+  private static SendMessageCommand send(String content, long seq) {
+    return new SendMessageCommand(
         content,
         UUID.randomUUID().toString(),
         seq,

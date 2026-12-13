@@ -19,7 +19,7 @@ export function ComposerModel({ capabilities, navigate, visible }) {
     return () => { alive = false; document.removeEventListener('pointerdown', outside) }
   }, [open, capabilities])
   if (capabilities?.agentConfigured === false) return <RouteLink className="composerModelButton" href="/settings/providers" onNavigate={navigate}>
-    <Icon name="server" size={15} />配置模型供应商</RouteLink>
+    <Icon name="server" size={15} />配置默认模型</RouteLink>
   const model = capabilities?.modelId || '默认模型'
   return <div ref={root} className="composerModel" onBlur={event => {
     if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false)

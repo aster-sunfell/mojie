@@ -79,6 +79,8 @@ export async function mockWorkspace(page, { history = true,
 }
 
 export async function showAssistant(page) {
+  const menu = page.getByRole('button', { name: '作品导航', exact: true })
+  if (await menu.isVisible()) await menu.click()
   const button = page.getByRole('button', { name: '写作助手', exact: true })
   if (await button.getAttribute('aria-expanded') !== 'true') await button.click()
   return page.getByRole('complementary', { name: '对话导航' })

@@ -1,42 +1,31 @@
-package com.mojie.provider;
+package com.mojie.provider.service;
 
 import com.mojie.agent.model.ModelApiConfig;
 import com.mojie.common.error.BusinessException;
 import com.mojie.common.security.UserScope;
+import com.mojie.provider.model.ProviderSettings;
+import com.mojie.provider.repository.ProviderRepository.SettingsWrite;
+import com.mojie.provider.repository.ProviderRepository.Stored;
+import com.mojie.provider.repository.ProviderRepository;
+import com.mojie.provider.service.port.ProviderSecrets;
 import java.util.*;
-import javax.sql.DataSource;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 @Service
-public class Providers {
-  public record Input(
-      String name,
-      String baseUrl,
-      String apiPath,
-      String modelId,
-      Integer contextTokens,
-      String apiKey,
-      Long revision) {
-    @Override
-    public String toString() {
-      return "Provider input [redacted]";
-    }
-  }
-
+public class ProviderService {
   public record Selection(UUID id, long revision, ModelApiConfig config, Integer contextTokens) {}
 
-  private final JdbcTemplate db;
-  private final ProviderVault vault;
+  private final ProviderRepository providers;
+  private final ProviderSecrets vault;
   private final Set<String> origins = new TreeSet<>();
 
-  public Providers(
-      DataSource source,
-      ProviderVault vault,
+  public ProviderService(
+      ProviderRepository providers,
+      ProviderSecrets vault,
       @Value("${mojie.provider.allowed-origins:}") String custom) {
-    db = new JdbcTemplate(source);
+    this.providers = providers;
     this.vault = vault;
     origins.addAll(
         List.of(
@@ -49,23 +38,12 @@ public class Providers {
   }
 
   public Map<String, Object> list() {
-    var rows =
-        db.queryForList(
-            """
-SELECT id,name,base_url AS "baseUrl",api_path AS "apiPath",model_id AS "modelId",
-       context_tokens AS "contextTokens",is_default AS "isDefault",revision,updated_at AS "updatedAt"
-FROM tb_provider ORDER BY is_default DESC,name,id
-""");
-    return Map.of("items", rows, "origins", origins);
-  }
-
-  private void lockOwner() {
-    db.queryForList("SELECT pg_advisory_xact_lock(hashtextextended(mojie_owner()::text, 0))");
+    return Map.of("items", providers.list(), "origins", origins);
   }
 
   @Transactional
-  public UUID save(UUID id, Input input) {
-    lockOwner();
+  public UUID save(UUID id, ProviderSettings input) {
+    providers.lockOwner();
     String origin = ModelApiConfig.normalizeBaseUrl(input.baseUrl());
     if (!origins.contains(origin)) throw new IllegalArgumentException("供应商地址尚未由管理员启用");
     if (!Set.of(ModelApiConfig.MESSAGES, ModelApiConfig.CHAT_COMPLETIONS)
@@ -92,79 +70,30 @@ FROM tb_provider ORDER BY is_default DESC,name,id
       throw new IllegalArgumentException("API Key 格式有误");
     if (id == null) id = UUID.randomUUID();
     byte[] sealed = vault.encrypt(UserScope.id(), id, origin, secret);
-    if (old == null) {
-      db.update(
-          """
-INSERT INTO tb_provider(id,name,base_url,api_path,model_id,context_tokens,secret,key_version,is_default)
-VALUES(?,?,?,?,?,?,?,?,NOT EXISTS(SELECT FROM tb_provider WHERE is_default))
-""",
-          id,
-          input.name().trim(),
-          origin,
-          input.apiPath(),
-          input.modelId().trim(),
-          input.contextTokens(),
-          sealed,
-          vault.version());
-    } else {
-      db.update(
-          """
-          UPDATE tb_provider SET name=?,base_url=?,api_path=?,model_id=?,context_tokens=?,secret=?,
-          key_version=?,revision=revision+1,updated_at=now() WHERE id=?
-          """,
-          input.name().trim(),
-          origin,
-          input.apiPath(),
-          input.modelId().trim(),
-          input.contextTokens(),
-          sealed,
-          vault.version(),
-          id);
-    }
+    var settings = new SettingsWrite(id, input.name().trim(), origin, input.apiPath(),
+        input.modelId().trim(), input.contextTokens(), vault.version(), sealed);
+    if (old == null) providers.insert(settings);
+    else providers.update(settings);
     return id;
   }
 
   @Transactional
   public void activate(UUID id) {
-    lockOwner();
-    db.update("UPDATE tb_provider SET is_default=false WHERE is_default");
-    if (db.update("UPDATE tb_provider SET is_default=true WHERE id=?", id) != 1) throw missing();
+    providers.lockOwner();
+    providers.clearDefault();
+    if (providers.setDefault(id) != 1) throw missing();
   }
 
   @Transactional
   public void remove(UUID id) {
-    lockOwner();
-    if (db.update("DELETE FROM tb_provider WHERE id=?", id) != 1) throw missing();
+    providers.lockOwner();
+    if (providers.delete(id) != 1) throw missing();
   }
 
-  private record Stored(
-      UUID id,
-      long revision,
-      String origin,
-      String path,
-      String model,
-      Integer contextTokens,
-      int keyVersion,
-      byte[] ciphertext) {}
-
   private Stored stored(UUID id) {
-    String where = id == null ? "is_default" : "id=?";
-    var rows =
-        db.query(
-            "SELECT * FROM tb_provider WHERE " + where,
-            (rs, n) ->
-                new Stored(
-                    rs.getObject("id", UUID.class),
-                    rs.getLong("revision"),
-                    rs.getString("base_url"),
-                    rs.getString("api_path"),
-                    rs.getString("model_id"),
-                    rs.getObject("context_tokens", Integer.class),
-                    rs.getInt("key_version"),
-                    rs.getBytes("secret")),
-            id == null ? new Object[0] : new Object[] {id});
-    if (id != null && rows.isEmpty()) throw missing();
-    return rows.isEmpty() ? null : rows.getFirst();
+    var row = providers.find(id);
+    if (id != null && row == null) throw missing();
+    return row;
   }
 
   private String decrypt(Stored row) {

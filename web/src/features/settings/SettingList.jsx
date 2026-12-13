@@ -63,8 +63,8 @@ export function SettingList({ projectId, revision, selectedId, onSelect, onAdd, 
           </p>}
           {cursor && <button className="secondary settingsLoadMore" disabled={loading || busy} onClick={() => load(cursor)}>加载更多设定</button>}
         </ScrollArea>
-        <div className="settingsNavigationFooter">
+        {onAdd && <div className="settingsNavigationFooter">
           <button className="settingsAdd" disabled={disabled || busy} onClick={onAdd}><Icon name="plus" size={17} />新增设定</button>
-        </div>
+        </div>}
       </section>
 }

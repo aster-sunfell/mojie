@@ -1,5 +1,6 @@
-package com.mojie.account;
+package com.mojie.account.api;
 
+import com.mojie.account.service.AccountService;
 import jakarta.servlet.http.*;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
@@ -9,16 +10,16 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/v1/auth")
 public final class AccountController {
-  private final Accounts accounts;
+  private final AccountService accounts;
   private final boolean secure;
 
   public AccountController(
-      Accounts accounts, @Value("${mojie.session.secure:true}") boolean secure) {
+      AccountService accounts, @Value("${mojie.session.secure:true}") boolean secure) {
     this.accounts = accounts;
     this.secure = secure;
   }
 
-  public record Login(String username, String password) {
+  public record LoginRequest(String username, String password) {
     @Override
     public String toString() {
       return "Login[redacted]";
@@ -27,7 +28,7 @@ public final class AccountController {
 
   @PostMapping("/login")
   public Map<String, Object> login(
-      @RequestBody Login input, HttpServletRequest request, HttpServletResponse response) {
+      @RequestBody LoginRequest input, HttpServletRequest request, HttpServletResponse response) {
     String token = accounts.login(input.username(), input.password());
     String previous = AccountFilter.token(request);
     if (previous != null) accounts.logout(previous);

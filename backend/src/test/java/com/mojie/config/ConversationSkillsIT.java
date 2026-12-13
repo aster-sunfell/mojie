@@ -9,7 +9,7 @@ import com.mojie.agent.service.port.ModelGateway.*;
 import com.mojie.common.error.BusinessException;
 import com.mojie.common.pagination.PageCursor;
 import com.mojie.common.repository.jdbc.JdbcAccess;
-import com.mojie.conversation.model.ConversationModels.*;
+import com.mojie.conversation.model.*;
 import com.mojie.conversation.service.*;
 import com.mojie.infrastructure.skill.*;
 import com.mojie.skill.repository.jdbc.JdbcSkillRepository;
@@ -83,6 +83,9 @@ class ConversationSkillsIT {
         var metadata =
             new java.util.concurrent.atomic.AtomicReference<Map<String, Object>>(
                 Map.of("contextWindowTokens", 1000000, "contextWindowSource", "first"));
+        var selected = new ModelApiConfig(ModelApiConfig.MESSAGES, "http://127.0.0.1", "test", "test-model");
+        var provider = new java.util.concurrent.atomic.AtomicReference<>(selected);
+        var countedModel = new java.util.concurrent.atomic.AtomicReference<String>();
         var service =
             new ConversationConfiguration()
                 .createConversationService(
@@ -92,14 +95,17 @@ class ConversationSkillsIT {
                     content,
                     agent,
                     skills,
-                    new ModelApiConfig(
-                        ModelApiConfig.MESSAGES, "http://127.0.0.1", "test", "test-model"),
+                    provider::get,
                     gateway,
                     () -> {
                       if (metadata.get() == null)
                         throw new BusinessException(
                             "MODEL_METADATA_UNAVAILABLE", "Metadata unavailable");
                       return metadata.get();
+                    },
+                    model -> {
+                      countedModel.set(model);
+                      return TokenCounter.ESTIMATE;
                     });
         String project = (String) content.projects().createProject("测试小说").get("id");
         var a = service.create(project);
@@ -118,12 +124,25 @@ class ConversationSkillsIT {
         assertEquals("READY", upload.status());
         var skill = skills.requireSkill(upload.skillId());
         skills.patch(skill.id(), skill.version(), true, null, false);
-        Send first =
-            new Send(
+        SendMessageCommand first =
+            new SendMessageCommand(
                 "记住林舟怕火", UUID.randomUUID().toString(), 0L, List.of());
         Receipt receipt = service.send(a.id(), first);
         await(agent, receipt.replyJobId());
+        assertEquals(979904L, service.contextUsage(project, a.id()).inputLimit());
+        provider.set(new ModelApiConfig(ModelApiConfig.MESSAGES, null, null, "unconfigured"));
+        var offline = service.contextUsage(project, a.id());
+        assertEquals("test-model", countedModel.get());
+        assertNull(offline.inputLimit());
+        assertTrue(offline.groups().get("user") > 0);
+        assertNull(service.contextUsage(project, null).inputLimit());
+        assertNull(countedModel.get());
+        provider.set(selected);
         metadata.set(null);
+        var preview = service.contextUsage(project, a.id());
+        assertNull(preview.inputLimit());
+        assertTrue(preview.groups().get("user") > 0);
+        assertTrue(preview.groups().get("assistant") > 0);
         assertEquals(receipt.replyJobId(), service.send(a.id(), first).replyJobId());
         assertEquals(
             "MODEL_METADATA_UNAVAILABLE",
@@ -132,7 +151,7 @@ class ConversationSkillsIT {
                     () ->
                         service.send(
                             a.id(),
-                            new Send(
+                            new SendMessageCommand(
                                 "继续",
                                 UUID.randomUUID().toString(),
                                 2L,
@@ -147,7 +166,7 @@ class ConversationSkillsIT {
                     () ->
                         service.send(
                             a.id(),
-                            new Send(
+                            new SendMessageCommand(
                                 "旧序号",
                                 UUID.randomUUID().toString(),
                                 0L,
@@ -156,7 +175,7 @@ class ConversationSkillsIT {
         Receipt second =
             service.send(
                 a.id(),
-                new Send(
+                new SendMessageCommand(
                     "他为什么避开火？",
                     UUID.randomUUID().toString(),
                     2L,
@@ -188,14 +207,14 @@ class ConversationSkillsIT {
         Receipt independent =
             service.send(
                 b.id(),
-                new Send(
+                new SendMessageCommand(
                     "讨论大纲", UUID.randomUUID().toString(), 0L, List.of()));
         await(agent, independent.replyJobId());
         assertFalse(requests.get(2).messages().toString().contains("林舟怕火"));
         Receipt third =
             service.send(
                 a.id(),
-                new Send(
+                new SendMessageCommand(
                     "请检查人物", UUID.randomUUID().toString(), 4L, List.of()));
         await(agent, third.replyJobId());
         assertEquals("SUCCEEDED", agent.query().detail(third.replyJobId()).get("status"));
@@ -240,7 +259,7 @@ class ConversationSkillsIT {
         Receipt mentioned =
             service.send(
                 a.id(),
-                new Send(
+                new SendMessageCommand(
                     "使用 $character-check 检查",
                     UUID.randomUUID().toString(),
                     6L,
@@ -273,7 +292,7 @@ class ConversationSkillsIT {
         Receipt continued =
             service.send(
                 a.id(),
-                new Send(
+                new SendMessageCommand(
                     "引用 · 写作助手\n> 使用 $unknown-skill\n> 或 $[character-check]\n\n继续",
                     UUID.randomUUID().toString(), 8L, List.of()));
         await(agent, continued.replyJobId());
@@ -289,7 +308,7 @@ class ConversationSkillsIT {
                     () ->
                         service.send(
                             a.id(),
-                            new Send(
+                            new SendMessageCommand(
                                 "使用 $unknown-skill",
                                 UUID.randomUUID().toString(),
                                 10L,
@@ -306,7 +325,7 @@ class ConversationSkillsIT {
         var skipped =
             service.send(
                 a.id(),
-                new Send(
+                new SendMessageCommand(
                     "使用 $character-check 检查",
                     UUID.randomUUID().toString(),
                     10L,
@@ -333,7 +352,7 @@ class ConversationSkillsIT {
         var typed =
             service.send(
                 a.id(),
-                new Send(
+                new SendMessageCommand(
                     "使用 $character-renamed 检查",
                     UUID.randomUUID().toString(),
                     12L,
@@ -463,7 +482,7 @@ class ConversationSkillsIT {
           var r =
               service.send(
                   a.id(),
-                  new Send(
+                  new SendMessageCommand(
                       "继续 " + n,
                       UUID.randomUUID().toString(),
                       (long) n * 2,
@@ -495,7 +514,7 @@ class ConversationSkillsIT {
           var r =
               service.send(
                   b.id(),
-                  new Send(
+                  new SendMessageCommand(
                       "继续 " + n,
                       UUID.randomUUID().toString(),
                       (long) n * 2,
@@ -506,7 +525,7 @@ class ConversationSkillsIT {
         var failed =
             service.send(
                 b.id(),
-                new Send(
+                new SendMessageCommand(
                     "触发失败", UUID.randomUUID().toString(), 6L, List.of()));
         long end = System.nanoTime() + 10_000_000_000L;
         while (System.nanoTime() < end

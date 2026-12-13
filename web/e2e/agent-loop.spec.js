@@ -271,7 +271,8 @@ test('reconnection does not let a delayed running snapshot replace the terminal 
   })
   try {
     await page.context().setOffline(true)
-    await expect(page.locator('.assistantStatus')).toContainText('连接中断')
+    // The service check can temporarily hide the workspace while the browser is offline.
+    await expect(page.locator('.workTabBar').getByRole('status', { includeHidden: true })).toContainText('连接中断')
     await page.context().setOffline(false)
     await expect(page.locator('.conversationMessage.assistant')).toContainText('已核对目标章完整正文', { timeout: 30_000 })
     expect(heldRoute).toBeTruthy()

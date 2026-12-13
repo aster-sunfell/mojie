@@ -8,7 +8,7 @@ import com.mojie.agent.service.port.ModelGateway;
 import com.mojie.agent.service.port.ModelGateway.*;
 import com.mojie.common.pagination.PageCursor;
 import com.mojie.common.repository.jdbc.JdbcAccess;
-import com.mojie.conversation.model.ConversationModels.Send;
+import com.mojie.conversation.model.SendMessageCommand;
 import com.mojie.infrastructure.skill.*;
 import com.mojie.skill.repository.jdbc.JdbcSkillRepository;
 import com.mojie.skill.service.SkillService;
@@ -130,7 +130,7 @@ class CreateProposalsIT {
         var receipt =
             conversations.send(
                 conversation.id(),
-                new Send(
+                new SendMessageCommand(
                     "创建任务、世界观、写作约束和两章",
                     UUID.randomUUID().toString(),
                     0L,
@@ -283,7 +283,7 @@ class CreateProposalsIT {
         var updates =
             conversations.send(
                 conversation.id(),
-                new Send(
+                new SendMessageCommand(
                     "修改两条设定和两章",
                     UUID.randomUUID().toString(),
                     updatedConversation.lastSeq(),

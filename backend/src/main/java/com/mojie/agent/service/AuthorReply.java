@@ -1,61 +1,24 @@
 package com.mojie.agent.service;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.MissingNode;
 import com.mojie.agent.model.*;
+import com.mojie.agent.model.AuthorReplyDetail.*;
 import com.mojie.common.model.JsonSupport;
 import com.mojie.proposal.service.ProposalReviewService;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.*;
 
-/** Explicit wire types for author clients. Raw protocol objects never enter these records. */
+/** Projects stored reply data into author-visible activities and results. */
 public final class AuthorReply {
   private AuthorReply() {}
-
-  public record Snapshot(
-      String id,
-      String status,
-      boolean cancelRequested,
-      long lastEventSeq,
-      String analysis,
-      String finishedAt,
-      String failureMessage,
-      Long processDurationMs,
-      List<Activity> activities,
-      Draft output,
-      List<Proposal> proposals) {}
-
-  public record Draft(String id, String text) {}
-
-  @JsonInclude(JsonInclude.Include.NON_EMPTY)
-  public record Activity(
-      String id, String kind, String status, String text, List<String> details) {}
-
-  public record Proposal(
-      String proposalId,
-      String targetType,
-      String targetTitle,
-      String operation,
-      String targetChapterId,
-      String targetSettingId,
-      String proposalStatus,
-      Long remainingItemCount) {}
-
-  public record Summary(
-      String id,
-      String status,
-      String instruction,
-      String createdAt,
-      String proposalId,
-      String failureMessage) {}
 
   static String publicId(String job, String key) {
     return JsonSupport.hash(job + "/" + key).substring(0, 32);
   }
 
-  static Snapshot project(
+  static AuthorReplyDetail project(
       ReplyJobSnapshot job,
       List<ReplyJobActivity> comments,
       List<ReplyJobStep> steps,
@@ -104,7 +67,7 @@ public final class AuthorReply {
               .toMillis();
       if (ms >= 0) duration = ms;
     }
-    return new Snapshot(
+    return new AuthorReplyDetail(
         job.id(),
         job.status(),
         job.cancelRequested(),
