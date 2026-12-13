@@ -1,5 +1,7 @@
 # AC-14/15：真实 HTTP 任务取消
 
+> 下文记录当时的测试。当前取消测试已移至 [ReplyJobProcessIT](../../backend/src/test/java/com/mojie/config/ReplyJobProcessIT.java)，运行方式见[测试说明](../testing.md)。
+
 `scripts/check-http-cancel.mjs` 启动真实 Java 21 服务进程、一个本地模拟 Anthropic Messages 服务，并连接专用可丢弃 PostgreSQL 18.6 数据库。模拟模型保持请求未完成，脚本通过 `/api/v1` 创建作品、章节和任务，再从 HTTP 取消任务；所有数据库访问都经过真实服务接口。测试结束后删除作品、停止 Java 进程并删除专用数据库。
 
 运行中取消：首个模型请求保持未完成时，取消接口返回处理中或已取消状态；模型迟到响应释放后，任务最终为 `CANCELLED`，没有工具步骤、来源或建议，正文和版本保持不变。SSE 从 `afterSeq=0` 重放 `run.cancelled`。本次实际回执为 `RUNNING`，最终为 `CANCELLED`。

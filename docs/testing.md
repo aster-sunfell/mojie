@@ -22,3 +22,30 @@ MOJIE_TEST_LOCAL_HTTP=1 mvn -f backend/pom.xml verify
 npm --prefix web ci
 npm --prefix web test
 ```
+
+`mvn verify` 包含 [ContentHttpIT](../backend/src/test/java/com/mojie/content/ContentHttpIT.java)。测试登录临时账号，通过 HTTP 创建 100 章和 200 条设定，逐页核对全部 ID，并检查中文、Emoji、换行和重复保存后的历史版本。未设置测试数据库时，依赖 PostgreSQL 的用例会跳过。
+
+## 回复任务进程测试
+
+[ReplyJobProcessIT](../backend/src/test/java/com/mojie/config/ReplyJobProcessIT.java) 随 `mvn verify` 和后端 CI 一起运行。仅筛选这组集成测试时，在配置好上面的隔离环境后执行以下命令。
+
+```bash
+mvn -f backend/pom.xml -Dit.test=ReplyJobProcessIT verify
+```
+
+Maven 在集成测试前打包后端。每个用例通过 JDK 21 启动独立的后端进程，使用临时密钥、测试账号和本地模拟模型。
+
+- 取消用例在模型请求阻塞时取消任务，再占满两个工作线程，确认排队任务取消后不会调用模型。两种情况都检查 SSE 终态回放。
+- 重启用例先确认心跳已续约，再强制终止自己的后端进程并重启。它等待租约自然过期，只读查询执行记录，确认首次执行因 `LEASE_EXPIRED` 中断、重试成功且只发布一条回复。已完成任务、待采纳建议和原文版本应保持不变。
+
+进程测试和使用 [RuntimeFixture](../backend/src/test/java/com/mojie/support/RuntimeFixture.java) 短时间配置的服务测试采用下表中的测试值。日常开发和生产使用默认值。
+
+| 参数 | 默认值 | 测试值 |
+| --- | ---: | ---: |
+| 任务租约 | 60 秒 | 5 秒 |
+| 心跳间隔 | 15 秒 | 1 秒 |
+| 过期扫描间隔 | 2 秒 | 500 毫秒 |
+| 空闲线程轮询间隔 | 250 毫秒 | 100 毫秒 |
+| 重试基础间隔 | 2 秒 | 100 毫秒 |
+
+心跳间隔必须短于租约。重试等待时间取基础间隔乘以当前尝试次数和供应商 `Retry-After` 两者中的较大值。任务截止时间和最多三次尝试的限制保持不变。

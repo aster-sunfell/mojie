@@ -33,3 +33,7 @@ PostgreSQL 保存账号、作品、对话和 Skill 文件清单，SeaweedFS 保�
 ```bash
 docker compose -f deploy/compose.yaml -p deploy stop nginx postgres seaweedfs
 ```
+
+## 测试与运维
+
+- [测试说明](docs/testing.md)介绍后端集成测试、浏览器回归、任务取消和进程重启测试。
