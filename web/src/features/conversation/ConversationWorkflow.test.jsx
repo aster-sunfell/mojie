@@ -108,6 +108,7 @@ function assistant() {
 }
 function tab(name) { fireEvent.click(screen.getByRole('tab', { name })) }
 async function openChat() {
+  await screen.findByRole('button', { name: '写作助手', exact: true })
   if (screen.queryByRole('textbox', { name: '对话消息' })) return
   const id = localStorage.getItem('mojie:conversation:p')
   if (id) await select(id)
@@ -119,6 +120,7 @@ async function ready(text = '核对前文') {
   await waitFor(() => expect(send().disabled).toBe(false))
 }
 async function select(id) {
+  await screen.findByRole('button', { name: '写作助手', exact: true })
   assistant()
   await waitFor(() => expect(document.querySelector(`[data-conversation-id="${id}"]`)).not.toBeNull())
   fireEvent.click(document.querySelector(`[data-conversation-id="${id}"]`))
@@ -397,11 +399,12 @@ test('whitespace and over-limit text are blocked while Unicode code points count
 })
 
 test('missing model metadata recovers without losing the input', async () => {
-  vi.useFakeTimers()
   let available = false
-  await act(async () => { setup({ capabilities: () => ({ modelMetadataAvailable: available }) }) })
-  await openChat()
-  await act(async () => {})
+  setup({ capabilities: () => ({ modelMetadataAvailable: available }) })
+  await screen.findByRole('button', { name: '写作助手', exact: true })
+  const newChat = assistant().getByRole('button', { name: '新对话' })
+  vi.useFakeTimers()
+  await act(async () => { fireEvent.click(newChat) })
   expect(screen.getByText('模型信息暂不可用，请稍后重试；章节和设定仍可编辑。')).toBeTruthy()
   fireEvent.change(input(), { target: { value: '恢复后发送' } }); expect(send().disabled).toBe(true)
   available = true

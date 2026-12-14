@@ -67,7 +67,7 @@ function setup({ beforeSave, content = base } = {}) {
   return { chapter, proposal, writes }
 }
 async function open() {
-  fireEvent.click(screen.getByRole('button', { name: '写作助手', exact: true }))
+  fireEvent.click(await screen.findByRole('button', { name: '写作助手', exact: true }))
   fireEvent.click(await screen.findByRole('button', { name: '打开对话：历史任务' }))
   fireEvent.click(await screen.findByRole('button', { name: '审阅', exact: true }))
   await screen.findByRole('textbox', { name: '修改 1 建议（应用前可编辑）' })

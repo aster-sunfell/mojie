@@ -4,11 +4,11 @@
 
 ## 修改入口
 
-- [应用入口](src/app/App.jsx)挂载[工作台](src/features/workspace/Workspace.jsx)和[应用设置](src/features/preferences/AppPreferences.jsx)。[作品设定](src/features/settings/ProjectSettings.jsx)属于工作台。命名见[术语表](../docs/glossary.md)。跨功能请求使用[共享客户端](src/shared/api/client.js)。
+- [应用入口](src/app/App.jsx)按路径加载[工作台](src/features/workspace/Workspace.jsx)和[应用设置](src/features/preferences/AppPreferences.jsx)。[作品设定](src/features/settings/ProjectSettings.jsx)属于工作台。命名见[术语表](../docs/glossary.md)。跨功能请求使用[共享客户端](src/shared/api/client.js)。
 - [回复订阅](src/features/agent/useReplyJob.js)管理任务快照、流式更新和断线恢复。公开事件见[接口契约](../docs/subsystems/http-sse.md#任务事件)。
 - [建议审阅](src/features/proposals/)和[编辑器](src/features/editor/)共享作者正在修改的正文。改动保存流程时检查[审阅回归](src/features/proposals/ProposalPersistence.test.jsx)。
 - [Skill 指南组件](src/features/skills/SkillGuide.jsx)直接导入[用户指南](../docs/user/skills.md)。镜像从仓库根目录构建，以便 [Dockerfile](Dockerfile) 能访问该文件。
 
 ## 验证
 
-在仓库根目录运行 `npm --prefix web test` 和 `npm --prefix web run build`。跨前后端流程按[浏览器回归说明](../docs/testing.md#浏览器回归)使用可丢弃数据库和测试桶。
+在仓库根目录运行 `npm --prefix web test` 和 `npm --prefix web run build`。涉及按需加载时按[前端设计规则](../docs/core-guidelines/frontend.md)核对生产构建的请求和草稿保留。跨前后端流程按[浏览器回归说明](../docs/testing.md#浏览器回归)使用可丢弃数据库和测试桶。

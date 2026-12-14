@@ -1,8 +1,20 @@
-import React, { useLayoutEffect, useRef, useState } from 'react'
+import React, { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react'
 import { isPreferencesPath, useNavigation } from './useNavigation.js'
 import { ProjectHome } from '../features/projects/ProjectHome.jsx'
-import { Workspace } from '../features/workspace/Workspace.jsx'
-import { AppPreferences } from '../features/preferences/AppPreferences.jsx'
+
+function lazyPage(load) {
+  return lazy(() => load().catch(() => ({ default: PageLoadError })))
+}
+
+function PageLoadError({ onReturn, navigate }) {
+  return <main role="alert">
+    <p>页面加载失败。请先返回并保存草稿，再刷新页面。</p>
+    <button type="button" onClick={onReturn || (() => navigate('/'))}>返回</button>
+  </main>
+}
+
+const Workspace = lazyPage(() => import('../features/workspace/Workspace.jsx'))
+const AppPreferences = lazyPage(() => import('../features/preferences/AppPreferences.jsx'))
 
 export default function App() {
   const { path, index, settingsFrom, previousPath, navigate, leaveGuard } = useNavigation()
@@ -33,11 +45,15 @@ export default function App() {
   return <>
     {originView && <div hidden={preferencesOpen}>
       {projectId
-        ? <Workspace key={projectId} projectId={projectId} path={originView} leaveGuard={leaveGuard} navigate={navigate}
-          preferencesOpen={preferencesOpen} skillRevision={skillRevision} />
+        ? <Suspense fallback={<p role="status">正在加载工作台…</p>}>
+          <Workspace key={projectId} projectId={projectId} path={originView} leaveGuard={leaveGuard} navigate={navigate}
+            preferencesOpen={preferencesOpen} skillRevision={skillRevision} />
+        </Suspense>
         : <ProjectHome open={id => navigate(`/projects/${id}`)} onSettings={navigate} />}
     </div>}
-    {preferencesOpen && <AppPreferences key={path.split(/[?#]/)[0]} path={path} previousPath={previousPath} navigate={navigate} leaveGuard={leaveGuard}
-      returnPath={settingsFrom?.path} onReturn={returnFromPreferences} onSkillsChange={() => setSkillRevision(value => value + 1)} />}
+    {preferencesOpen && <Suspense fallback={<p role="status">正在加载设置…</p>}>
+      <AppPreferences key={path.split(/[?#]/)[0]} path={path} previousPath={previousPath} navigate={navigate} leaveGuard={leaveGuard}
+        returnPath={settingsFrom?.path} onReturn={returnFromPreferences} onSkillsChange={() => setSkillRevision(value => value + 1)} />
+    </Suspense>}
   </>
 }

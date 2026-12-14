@@ -32,7 +32,7 @@ function routeTab(path, restored) {
   return restored ? tabFor('conversations', restored) : tabFor('drafts')
 }
 
-export function Workspace({ projectId, path, navigate, leaveGuard, preferencesOpen, skillRevision }) {
+export default function Workspace({ projectId, path, navigate, leaveGuard, preferencesOpen, skillRevision }) {
   const base = '/projects/' + projectId
   const storageKey = useConversationStorageKey(projectId)
   const [restored, setRestored] = useState(() => localStorage.getItem(storageKey))

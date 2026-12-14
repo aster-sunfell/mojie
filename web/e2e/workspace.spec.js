@@ -196,6 +196,19 @@ test('resizing to a narrow workspace uses a single pane instead of a stacked spl
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(900)
 })
 
+test('a failed preferences download allows returning to the unsaved chapter', async ({ page }) => {
+  const { saves } = await mockWorkspace(page)
+  await page.route('**/AppPreferences.jsx*', route => route.abort())
+  await page.goto('/projects/p/chapters/c')
+  const editor = page.getByRole('textbox', { name: '章节正文', exact: true })
+  await editor.fill('正在修改的段落')
+  await page.getByRole('button', { name: '应用设置' }).click()
+  const error = page.getByRole('alert').filter({ hasText: '页面加载失败' })
+  await error.getByRole('button', { name: '返回', exact: true }).click()
+  await expect(editor).toHaveValue('正在修改的段落')
+  expect(saves).toHaveLength(0)
+})
+
 test('workspace navigation keeps a light hover and shares the settings return control', async ({ page }) => {
   await mockWorkspace(page)
   await page.goto('/projects/p/chapters/c')

@@ -14,7 +14,7 @@ const sections = [
   { path: '/settings/account', name: '我的账户', icon: 'user' },
 ]
 
-export function AppPreferences({ path, previousPath, navigate, leaveGuard, returnPath, onReturn, onSkillsChange }) {
+export default function AppPreferences({ path, previousPath, navigate, leaveGuard, returnPath, onReturn, onSkillsChange }) {
   const [busy, setBusy] = useState(false), [dirty, setDirty] = useState(false), [error, setError] = useState('')
   const account = useContext(AccountContext)
   const mobile = useMediaQuery('(max-width: 640px)')
