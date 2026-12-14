@@ -14,7 +14,7 @@ public interface ReplyJobReadRepository {
 
   List<ReplyJobActivity> listActivities(String replyJobId);
 
-  ReplyJobOutput latestOutput(String replyJobId);
+  ReplyDraftRow latestReplyDraft(String replyJobId);
 
   List<TraceSource> listSourcesDetailed(String replyJobId);
 

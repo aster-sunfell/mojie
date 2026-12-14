@@ -64,7 +64,7 @@ for (const width of [1280, 390]) {
     expect(withBadge).toEqual(withoutBadge)
     await archive.click()
     await expect(page).toHaveURL(/conversations\/d$/)
-    await expect(page.locator('.assistantAnswer')).toContainText(state.replyJobs[0].analysis)
+    await expect(page.locator('.assistantAnswer')).toContainText(state.replyJobs[0].answer)
     const tab = page.getByRole('tab', { name: '很早的情节检查', exact: true })
     if (width > 960) {
       await expect(tab.locator(badge)).toHaveCount(0)

@@ -61,13 +61,13 @@ for (const mobile of [false, true]) {
   test(`Markdown replies contain wide content on ${mobile ? 'mobile' : 'desktop'}`, async ({ page }) => {
     if (mobile) await page.setViewportSize({ width: 390, height: 844 })
     const longText = '核对人物经历与设定的一致性'.repeat(12)
-    const analysis = '**简要分析：**\n\n第二章末句与人物设定存在明确冲突。\n\n'
+    const answer = '**简要分析：**\n\n第二章末句与人物设定存在明确冲突。\n\n'
       + '- **角色档案（林舟）**：林舟不会游泳。\n- 第一章设定：遇到急流会走桥。\n\n'
       + '> 建议安全走到对岸。\n\n'
       + `| 查阅来源 | 设定内容 |\n| --- | --- |\n| 人物档案 | ${longText} |\n\n`
       + `\`\`\`text\n${longText}\n\`\`\`\n\n`
       + `<https://example.com/${'long-path-'.repeat(30)}>`
-    await mockWorkspace(page, { analysis }); await page.goto('/projects/p/chapters/c')
+    await mockWorkspace(page, { answer }); await page.goto('/projects/p/chapters/c')
     await openChat(page)
     const result = page.locator('.conversationMessage.assistant')
     await expect(result.locator('strong').first()).toHaveText('简要分析：')
@@ -152,8 +152,8 @@ test('sending with unsaved text leaves the chapter draft private and unsaved', a
 })
 
 test('focus switching restores independent reading positions and has no height controls', async ({ page }) => {
-  const analysis = Array.from({ length: 40 }, (_, index) => `第 ${index + 1} 项：检查人物经历、时间顺序与章节中的线索。`).join('\n\n')
-  await mockWorkspace(page, { analysis }); await page.goto('/projects/p/chapters/c')
+  const answer = Array.from({ length: 40 }, (_, index) => `第 ${index + 1} 项：检查人物经历、时间顺序与章节中的线索。`).join('\n\n')
+  await mockWorkspace(page, { answer }); await page.goto('/projects/p/chapters/c')
   const messages = page.locator('.conversationMessages')
   await page.locator('.editorArea').evaluate(element => { element.scrollTop = 120 })
   await openChat(page)

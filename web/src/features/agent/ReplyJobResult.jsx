@@ -15,7 +15,7 @@ export function ReplyJobResult({ task, review, compact = false }) {
       ? '事件连接中断，正在重连并查询状态…'
       : task.cancelRequested ? '正在停止…' : '正在处理，页面关闭后任务继续运行。'}</p>}
     {job.status === 'FAILED' && <p className="error">{job.failureMessage}</p>}
-    {!compact && job.analysis && <section className="analysis"><h3>最终分析</h3><Markdown content={job.analysis} /></section>}
+    {!compact && job.answer && <section className="answer"><h3>正式回答</h3><Markdown content={job.answer} /></section>}
     {!compact && job.status === 'SUCCEEDED' && job.proposals?.length > 0 && <section className="proposal">
       <h3>修改建议 {review?.proposal && <span className="badge">{proposalStatusName(review.proposal.status)}</span>}</h3>
       {review?.proposal && <><Markdown className="proposalReason" content={review.proposal.reason} />

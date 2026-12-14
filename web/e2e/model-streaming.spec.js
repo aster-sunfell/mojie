@@ -15,8 +15,8 @@ test('upstream text is visible before completion, survives reload, and becomes o
   const { replyJobId } = await start(page, request, 'E2E_STREAM 讨论大纲')
   const running = (await (await request.get(`http://127.0.0.1:18080/api/v1/conversation-reply-jobs/${replyJobId}`)).json()).data
   expect(running.status).toBe('RUNNING')
-  expect(running.output.text).toBe('可以一起讨')
-  expect(running.analysis).toBeNull()
+  expect(running.replyDraft.text).toBe('可以一起讨')
+  expect(running.answer).toBeNull()
   await page.reload()
   await expect(page.locator('.conversationMessages')).toContainText('可以一起讨')
   await expect(page.locator('.assistantAnswer')).toHaveText('可以一起讨论大纲。')
@@ -33,7 +33,7 @@ test('stopping a live model stream retains an unfinished draft without publishin
   await expect(page.locator('.assistantAnswer')).toHaveCount(0)
   const job = (await (await request.get(`http://127.0.0.1:18080/api/v1/conversation-reply-jobs/${replyJobId}`)).json()).data
   expect(job.status).toBe('CANCELLED')
-  expect(job.analysis).toBeNull()
+  expect(job.answer).toBeNull()
 })
 
 test('an upstream stream ending early displays its partial draft and a retry action', async ({ page, request }) => {
@@ -44,5 +44,5 @@ test('an upstream stream ending early displays its partial draft and a retry act
   await expect(page.locator('.assistantAnswer')).toHaveCount(0)
   const job = (await (await request.get(`http://127.0.0.1:18080/api/v1/conversation-reply-jobs/${replyJobId}`)).json()).data
   expect(job.status).toBe('FAILED')
-  expect(job.analysis).toBeNull()
+  expect(job.answer).toBeNull()
 })

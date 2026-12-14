@@ -4,7 +4,7 @@ import com.mojie.agent.service.tool.ToolContext.Candidate;
 
 public sealed interface LoopOutcome {
   record Completed(
-      String analysis,
+      String answer,
       int modelCalls,
       int toolCalls,
       int toolTextCodePoints,
@@ -19,13 +19,13 @@ public sealed interface LoopOutcome {
     }
 
     public Completed(
-        String analysis,
+        String answer,
         Candidate candidate,
         int modelCalls,
         int toolCalls,
         int toolTextCodePoints) {
       this(
-          analysis,
+          answer,
           modelCalls,
           toolCalls,
           toolTextCodePoints,

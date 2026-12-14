@@ -60,7 +60,7 @@ uv run mojie-evals run --output results/baseline
 
 ## 结果与复核
 
-默认使用 `results/<UTC 时间与随机后缀>/`，也可通过 `--output` 指定一个尚不存在的目录。
+默认使用 `results/<UTC 时间与随机后缀>/`，也可通过 `--output` 指定一个尚不存在的目录。逐轮结果用 `answer` 记录[正式回答](../docs/glossary.md#草稿与保存)。运行评测请使用同版本后端。评分器要求逐轮结果包含 `answer`，旧格式报告保留作历史证据。
 
 | 文件 | 内容 |
 | --- | --- |

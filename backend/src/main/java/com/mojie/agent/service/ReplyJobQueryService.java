@@ -76,7 +76,7 @@ public final class ReplyJobQueryService {
     return transactions.readSnapshot(() -> {
       var job = reads.scoped(id);
       if (job == null) throw new BusinessException("RESOURCE_NOT_FOUND", "Reply unavailable");
-      return AuthorReply.project(job, reads.listActivities(id), reads.listSteps(id), reads.latestOutput(id),
+      return AuthorReply.project(job, reads.listActivities(id), reads.listSteps(id), reads.latestReplyDraft(id),
           "SUCCEEDED".equals(job.status()) ? reads.listProposals(id) : List.of());
     });
   }
@@ -95,7 +95,7 @@ public final class ReplyJobQueryService {
           job.put("proposals", fields(reads.listProposals(replyJobId)));
           job.put("steps", fields(reads.listSteps(replyJobId)));
           job.put("activities", fields(reads.listActivities(replyJobId)));
-          job.put("output", fields(reads.latestOutput(replyJobId)));
+          job.put("replyDraft", fields(reads.latestReplyDraft(replyJobId)));
           job.put("sources", fields(reads.listSources(replyJobId)));
           return job;
         });

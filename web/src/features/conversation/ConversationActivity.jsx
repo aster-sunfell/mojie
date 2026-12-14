@@ -20,8 +20,8 @@ export function ConversationActivity({ job, connection, cancelRequested }) {
   if (!job) return null
   const completed = job.status === 'SUCCEEDED'
   const timeline = job.activities || []
-  const draft = !completed && job.output?.text && !timeline.some(item => item.id === job.output.id)
-    ? job.output : null
+  const replyDraft = !completed && job.replyDraft?.text && !timeline.some(item => item.id === job.replyDraft.id)
+    ? job.replyDraft : null
   const processing = active(job.status)
   const runningTool = timeline.some(item => item.status === 'STARTED')
   const status = job.status === 'RETRY_WAIT' ? '正在等待重试…' : cancelRequested ? '正在停止…' : connection === 'reconnecting' ? '连接中断，正在重连并查询状态…'
@@ -40,9 +40,9 @@ export function ConversationActivity({ job, connection, cancelRequested }) {
         {timeline.map(item => item.kind === 'commentary'
           ? <Markdown key={item.id} className="conversationMarkdown assistantCommentary" content={item.text} />
           : <ToolActivity key={item.id} activity={item} />)}
-        {draft && <div className="assistantDraft" key={draft.id}>
+        {replyDraft && <div className="assistantDraft" key={replyDraft.id}>
           <small className="assistantDraftLabel">{processing ? '生成中' : '未完成的回复'}</small>
-          <Markdown className="conversationMarkdown assistantCommentary" content={draft.text} />
+          <Markdown className="conversationMarkdown assistantCommentary" content={replyDraft.text} />
         </div>}
         {processing && (!runningTool || cancelRequested || connection === 'reconnecting') && <div className="assistantProgress" role="status">
           <Icon name="loading" size={16} />{status}</div>}

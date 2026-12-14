@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { api, readableError } from '../../shared/api/client.js'
 import { AccountContext } from '../account/AccountBoundary.jsx'
-import { useReplyJob } from '../agent/useReplyJob.js'
+import { loadReplyJob, useReplyJob } from '../agent/useReplyJob.js'
 import { active } from '../agent/status.js'
 import { cp } from '../../shared/utils/text.js'
 
@@ -90,7 +90,7 @@ export function useConversation({ projectId, capabilities, initialId, draftKey, 
     const ids = [...new Set(all.map(m => m.replyJobId).filter(Boolean))]
     // Published proposals can change after the reply has finished.
     const snapshots = await Promise.allSettled(ids.filter(key => !replyJobCache.current[key] || active(replyJobCache.current[key].status) || replyJobCache.current[key].proposals?.length)
-      .map(key => api(`/conversation-reply-jobs/${key}`)))
+      .map(loadReplyJob))
     if (!mounted.current || scope.current !== currentId || counter.current !== token) return
     const pending = draftRef.current.pending
     if (!submitting.current && pending && all.some(m => m.clientRequestId === pending.clientRequestId))

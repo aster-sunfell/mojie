@@ -51,7 +51,7 @@ def proposal_checks(sample, ids, proposals):
 def grade(sample: Sample, ids, turn, mention):
     expected = sample.case.expected
     checks = proposal_checks(sample, ids, turn["proposals"])
-    answer = turn["analysis"] or ""
+    answer = turn["answer"] or ""
     checks["hasAnswer"] = bool(answer.strip())
     for name in expected.fullReads:
         kind = "FULL_CHAPTER" if name in sample.work.chapters else "FULL_SETTING"

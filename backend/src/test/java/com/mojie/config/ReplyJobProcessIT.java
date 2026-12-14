@@ -109,7 +109,7 @@ class ReplyJobProcessIT {
       blocked.exchange().close();
       model.next().text("恢复完成。");
       var recovered = awaitStatus(api, active, "SUCCEEDED");
-      assertEquals("恢复完成。", recovered.required("analysis").asText());
+      assertEquals("恢复完成。", recovered.required("answer").asText());
       assertTrue(recovered.required("proposals").isEmpty());
       var attempts =
           sql.queryForList(

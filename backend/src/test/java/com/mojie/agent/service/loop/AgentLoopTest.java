@@ -88,11 +88,11 @@ class AgentLoopTest {
         Script model = new Script(List.of(
                 response("premature answer", List.of(call("r", "read_chapter", "{\"chapterId\":\"target\"}"),
                         call("p", "propose_chapter_edit", "{\"proposedContent\":\"新版😀\",\"reason\":\"修正\"}")), FinishReason.TOOL_CALLS),
-                response("最终分析", List.of(), FinishReason.FINAL)));
+                response("正式回复", List.of(), FinishReason.FINAL)));
         LoopOutcome outcome = loop(model, LoopLimits.defaults()).run(input());
         assertInstanceOf(LoopOutcome.Completed.class, outcome);
         LoopOutcome.Completed completed = (LoopOutcome.Completed) outcome;
-        assertEquals("最终分析", completed.analysis());
+        assertEquals("正式回复", completed.answer());
         assertNull(completed.candidate());
         assertTrue(((TextPart) model.requests.getFirst().messages().getFirst().content().getFirst()).text()
                 .equals("检查设定"));
@@ -173,7 +173,7 @@ class AgentLoopTest {
         }
     }
 
-    @Test void providerErrorsHaveOneAttemptAndBlankFinalAnalysisFails() {
+    @Test void providerErrorsHaveOneAttemptAndBlankFinalAnswerFails() {
         for (String code : List.of("MODEL_AUTH_ERROR", "MODEL_NETWORK_ERROR", "MODEL_TIMEOUT")) {
             AtomicInteger attempts = new AtomicInteger();
             ModelGateway failed = request -> {
@@ -189,7 +189,7 @@ class AgentLoopTest {
                 response("  ", List.of(), FinishReason.FINAL)));
         LoopOutcome.Failed outcome = (LoopOutcome.Failed) loop(blank, LoopLimits.defaults()).run(input());
         assertEquals("INVALID_MODEL_RESPONSE", outcome.code());
-        assertEquals("Empty final analysis", outcome.detail());
+        assertEquals("Empty final answer", outcome.detail());
         assertEquals(2, blank.requests.size());
     }
 
@@ -280,7 +280,7 @@ class AgentLoopTest {
                 response("", List.of(call("r", "read_chapter", "{\"chapterId\":\"target\"}"),
                         call("unknown", "missing_tool", "{}")), FinishReason.TOOL_CALLS),
                 response("", List.of(call("p", "propose_chapter_edit", "{\"proposedContent\":\"新版\",\"reason\":\"修正\"}")), FinishReason.TOOL_CALLS),
-                response("最终分析", List.of(), FinishReason.FINAL)));
+                response("正式回复", List.of(), FinishReason.FINAL)));
         LoopOutcome.Completed done = (LoopOutcome.Completed) loop(model,
                 new LoopLimits(3, 3, 30_000, 200_000, 60_000)).run(input());
         assertEquals(3, done.modelCalls());
@@ -331,7 +331,7 @@ class AgentLoopTest {
         assertEquals(1, model.requests.size());
     }
 
-    @Test void exactlyTwelfthToolMayBeFollowedByFinalAnalysis() {
+    @Test void exactlyTwelfthToolMayBeFollowedByFinalAnswer() {
         List<Response> turns = new ArrayList<>();
         turns.add(response("", List.of(call("read", "read_chapter", "{\"chapterId\":\"target\"}")), FinishReason.TOOL_CALLS));
         for (int round = 2; round <= 6; round++) turns.add(response("", List.of(

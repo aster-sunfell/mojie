@@ -8,23 +8,23 @@ afterEach(cleanup)
 
 test('streamed text is visible while running and is replaced by committed commentary without duplication', () => {
   const job = { id: 'job', status: 'RUNNING', activities: [],
-    output: { id: 'block-1', text: '我会先查阅作品信息。' } }
+    replyDraft: { id: 'block-1', text: '我会先查阅作品信息。' } }
   const { rerender } = render(<ConversationActivity job={job} />)
   expect(screen.getByText('我会先查阅作品信息。')).toBeTruthy()
   expect(screen.getByText('生成中')).toBeTruthy()
-  rerender(<ConversationActivity job={{ ...job, output: job.output,
-    activities: [{ kind: 'commentary', id: 'block-1', text: job.output.text }] }} />)
+  rerender(<ConversationActivity job={{ ...job, replyDraft: job.replyDraft,
+    activities: [{ kind: 'commentary', id: 'block-1', text: job.replyDraft.text }] }} />)
   expect(screen.getAllByText('我会先查阅作品信息。')).toHaveLength(1)
   expect(screen.queryByText('生成中')).toBeNull()
 })
 
 test('unfinished drafts remain marked after failure and disappear when the final answer succeeds', () => {
   const job = { id: 'job', status: 'FAILED', activities: [],
-    output: { id: 'block-2', text: '尚未完成的分析' } }
+    replyDraft: { id: 'block-2', text: '尚未完成的分析' } }
   const { rerender } = render(<ConversationActivity job={job} />)
   expect(screen.getByText('尚未完成的分析')).toBeTruthy()
   expect(screen.getByText('未完成的回复')).toBeTruthy()
-  rerender(<ConversationActivity job={{ ...job, status: 'SUCCEEDED', analysis: '正式回答' }} />)
+  rerender(<ConversationActivity job={{ ...job, status: 'SUCCEEDED', answer: '正式回答' }} />)
   expect(screen.queryByText('尚未完成的分析')).toBeNull()
   expect(screen.queryByText('未完成的回复')).toBeNull()
   expect(screen.queryByRole('button')).toBeNull()

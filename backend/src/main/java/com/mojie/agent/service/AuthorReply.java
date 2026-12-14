@@ -22,7 +22,7 @@ public final class AuthorReply {
       ReplyJobSnapshot job,
       List<ReplyJobActivity> comments,
       List<ReplyJobStep> steps,
-      ReplyJobOutput latest,
+      ReplyDraftRow latest,
       List<ReplyJobProposal> proposals) {
     var byCall = new TreeMap<Integer, List<Activity>>();
     for (var comment : comments) {
@@ -54,11 +54,11 @@ public final class AuthorReply {
       byCall.computeIfAbsent(step.modelCallIndex(), ignored -> new ArrayList<>()).add(activity);
     }
     var activities = byCall.values().stream().flatMap(List::stream).toList();
-    Draft draft = null;
+    ReplyDraft replyDraft = null;
     if (!"SUCCEEDED".equals(job.status())
         && latest != null
         && comments.stream().noneMatch(c -> c.modelCallIndex() == latest.modelCallIndex()))
-      draft = new Draft(publicId(job.id(), "text/" + latest.modelCallIndex()), latest.text());
+      replyDraft = new ReplyDraft(publicId(job.id(), "text/" + latest.modelCallIndex()), latest.text());
     Long duration = null;
     if (!activities.isEmpty() && job.startedAt() != null && job.finalAnswerStartedAt() != null) {
       long ms =
@@ -72,12 +72,12 @@ public final class AuthorReply {
         job.status(),
         job.cancelRequested(),
         job.lastEventSeq(),
-        job.analysis(),
+        job.answer(),
         job.finishedAt(),
         failure(job.status(), job.errorCode()),
         duration,
         activities,
-        draft,
+        replyDraft,
         proposals.stream()
             .map(
                 p ->

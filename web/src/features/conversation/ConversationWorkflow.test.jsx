@@ -67,7 +67,7 @@ function setup({ initial = [], initialMessages = {}, result = 'SUCCEEDED', befor
         if (!receipt) {
           const replyJobId = `r${Object.keys(replyJobs).length + 1}`, seq = ++c.lastSeq
           replyJobs[replyJobId] = { id: replyJobId, conversationId: id, taskType: 'ASSISTANT', contextChapterId: body.contextChapterId, contextVersion: body.contextVersion,
-            status: result, baseVersion: body.contextVersion, instruction: body.content, lastEventSeq: 1, steps: [], sources: [], analysis: result === 'SUCCEEDED' ? '已核对正文' : null }
+            status: result, baseVersion: body.contextVersion, instruction: body.content, lastEventSeq: 1, steps: [], sources: [], answer: result === 'SUCCEEDED' ? '已核对正文' : null }
           records[id].push({ id: `u${replyJobId}`, seq, role: 'USER', content: body.content, clientRequestId: body.clientRequestId, replyJobId, status: result })
           if (result === 'SUCCEEDED') records[id].push({ id: `a${replyJobId}`, seq: ++c.lastSeq, role: 'ASSISTANT', content: '已核对正文', replyJobId, status: result })
           else c.activeReplyJobId = replyJobId
@@ -314,15 +314,15 @@ test('assistant commentary and tools stay in one assistant region as the final r
   ])
   const tool = assistant.querySelector('.conversationToolActivity')
   expect(tool.querySelector('summary')).toBeNull()
-  job.status = 'SUCCEEDED'; job.analysis = '人物动机有一处需要补充。'; job.lastEventSeq = 3
+  job.status = 'SUCCEEDED'; job.answer = '人物动机有一处需要补充。'; job.lastEventSeq = 3
   state.conversations.d1.activeReplyJobId = null; state.conversations.d1.lastSeq = 2
   state.records.d1[0].status = 'SUCCEEDED'
-  state.records.d1.push({ id: 'a-r1', seq: 2, role: 'ASSISTANT', content: job.analysis, replyJobId: 'r1', status: 'SUCCEEDED' })
+  state.records.d1.push({ id: 'a-r1', seq: 2, role: 'ASSISTANT', content: job.answer, replyJobId: 'r1', status: 'SUCCEEDED' })
   await act(async () => { FakeEventSource.instances.get('r1').dispatchEvent(new MessageEvent('reply.finished', { data: JSON.stringify({ schemaVersion: 3, replyJobId: 'r1', seq: 3 }) })) })
-  await screen.findByText(job.analysis)
+  await screen.findByText(job.answer)
   expect(document.querySelector('.conversationMessage.assistant')).toBe(assistant)
   expect(assistant.querySelector('.conversationToolActivity')).toBe(tool)
-  expect(screen.getAllByText(job.analysis)).toHaveLength(1)
+  expect(screen.getAllByText(job.answer)).toHaveLength(1)
   expect(assistant.querySelector('.assistantProgress')).toBeNull()
   expect(screen.queryByText('执行详情')).toBeNull()
   expect(assistant.textContent).not.toMatch(/模型 \d|工具 \d/)

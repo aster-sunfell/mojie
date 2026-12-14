@@ -24,7 +24,7 @@ SELECT r.id, r.project_id, m.content AS instruction,
          WHERE r.status='SUCCEEDED' AND mc.reply_job_id=r.id AND mc.phase='TASK'
            AND mc.status='SUCCEEDED' AND mc.finish_reason='FINAL'
          ORDER BY mc.call_index DESC LIMIT 1) AS final_answer_started_at,
-       a.content AS analysis, r.error_code, r.error_detail, r.model_call_count,
+       a.content AS answer, r.error_code, r.error_detail, r.model_call_count,
        r.tool_call_count, r.tool_text_codepoints, r.last_event_seq,
        p.id AS proposal_id,r.conversation_id,r.config_snapshot
   FROM tb_conversation_reply_job r JOIN tb_conversation_message m ON m.id=r.trigger_message_id
@@ -107,9 +107,9 @@ SELECT r.id, r.project_id, m.content AS instruction,
   }
 
   @Override
-  public ReplyJobOutput latestOutput(String replyJobId) {
+  public ReplyDraftRow latestReplyDraft(String replyJobId) {
     return db.firstRecord(
-        ReplyJobOutput.class,
+        ReplyDraftRow.class,
         """
         SELECT o.call_index AS model_call_index, o.text, o.last_event_seq, m.status, m.finish_reason
           FROM tb_agent_output o JOIN tb_agent_model_call m
@@ -183,7 +183,7 @@ SELECT r.id, r.project_id, m.content AS instruction,
 """
 SELECT r.id, r.project_id, m.content AS instruction,
        r.status, r.cancel_requested, r.queued_at, r.started_at, r.finished_at,
-       a.content AS analysis, r.error_code, r.error_detail, r.last_event_seq, p.id AS proposal_id,
+       a.content AS answer, r.error_code, r.error_detail, r.last_event_seq, p.id AS proposal_id,
        r.queued_at AS created_at
   FROM tb_conversation_reply_job r JOIN tb_conversation_message m ON m.id=r.trigger_message_id
   JOIN tb_conversation c ON c.id=r.conversation_id AND c.deleted_at IS NULL

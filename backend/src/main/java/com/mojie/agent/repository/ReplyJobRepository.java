@@ -35,7 +35,7 @@ public interface ReplyJobRepository {
 
   List<ActiveReplyJob> overdue();
 
-  int updateTerminal(String replyJobId, String status, String analysis, String code, String detail);
+  int updateTerminal(String replyJobId, String status, String answer, String code, String detail);
 
   TerminalResult existingTerminal(String replyJobId, String status);
 }
