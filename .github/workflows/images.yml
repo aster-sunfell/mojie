@@ -15,6 +15,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  doc-sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check Agent Notes and frozen archive
+        env:
+          NOTES_ARCHIVE_BASE_REF: ${{ github.event.pull_request.base.sha || github.event.before || github.sha }}
+        run: |
+          if [[ "$NOTES_ARCHIVE_BASE_REF" == 0000000000000000000000000000000000000000 ]]; then
+            export NOTES_ARCHIVE_BASE_REF="$GITHUB_SHA"
+          fi
+          node scripts/verify-notes.mjs
+
   backend-test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -140,7 +160,7 @@ jobs:
         working-directory: web
 
   build:
-    needs: [backend-test, web-test, evals-test, ops-test]
+    needs: [doc-sync, backend-test, web-test, evals-test, ops-test]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30

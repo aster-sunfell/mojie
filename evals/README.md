@@ -38,7 +38,7 @@ uv run pytest
 **运行会创建测试数据并可能产生费用。** 请使用独立的后端实例、空测试库、测试桶和专用测试账号。每次尝试都会新建作品与会话，保留建议草稿和失败任务供排查。评测程序不会采纳建议。Skill 场景会临时导入、启用一个随机命名的 Skill，结束时删除该项。测试账号原有的已启用 Skill 会影响模型输入，建议从空账号开始。
 
 1. 在隔离后端启用 `MOJIE_DEV_TRACE=true`，设置 `MOJIE_DEV_TRACE_TOKEN`。诊断接口仅供受控环境使用。
-2. 用[测试账号](../docs/user-guide/accounts-and-providers.md)登录并配置默认供应商。模型密钥由后端管理。
+2. 用[测试账号](../docs/cookbook/accounts-and-https.md#直接在-postgresql-开户)登录并[配置默认供应商](../docs/user/accounts-and-providers.md)。模型密钥由后端管理。
 3. 在评测终端通过环境变量提供 `MOJIE_SESSION_TOKEN`（仅 `mojie_session` 的值）和同一个 `MOJIE_DEV_TRACE_TOKEN`。不要提交令牌。
 
 在 `evals/` 下按需选择一条运行命令。以下地址和模型是示例。也可通过 `--base-url` 和 `--model` 指定。

@@ -78,7 +78,7 @@ test('Skill analysis preserves the chapter until a follow-up edit is accepted', 
   const content = '雨停了。林舟游到了对岸。'
   await request.put(`${api}/chapters/${chapter.id}/content`, { data: { content, expectedVersion: chapter.version } })
   const name = `context-${Date.now()}`
-  const guide = readFileSync(new URL('../../docs/user-guide/skills.md', import.meta.url), 'utf8')
+  const guide = readFileSync(new URL('../../docs/user/skills.md', import.meta.url), 'utf8')
   const template = guide.match(/```markdown\n([\s\S]*?)\n```/)[1].replace('name: 人物一致性审稿', `name: ${name}`)
   const form = new FormData()
   for (const [path, text] of [['SKILL.md', template], ['scripts/check.py', "raise Exception('must never run')"], ['references/r.md', '人物行为检查清单']]) {
