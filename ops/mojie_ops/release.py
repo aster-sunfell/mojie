@@ -95,7 +95,7 @@ def download_verified_release(config, run_id, destination):
 
 def create_release(parts: Path, output: Path) -> None:
     images = {}
-    for name in ("backend", "web"):
+    for name in SERVICES:
         part = json.loads((parts / (name + ".json")).read_text())
         if set(part) != {name}:
             raise ValueError("Unexpected image artifact")

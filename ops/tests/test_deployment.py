@@ -224,36 +224,9 @@ class DeploymentTest(unittest.TestCase):
                     pass
         self.assertEqual([], driver.calls)
 
-    def test_candidate_does_not_share_resolved_network_names_or_mutate_host_config(self):
-        config = {"root": str(self.root)}
-        driver = DockerDriver(config)
-        spec = {
+    def storage_spec(self):
+        return {
             "name": "live",
-            "volumes": {"mojie_objects": {"name": "live_files"}},
-            "networks": {"default": {"name": "live_default"}},
-            "services": {
-                "postgres": {},
-                "seaweedfs": {},
-                "backend": {"environment": {}, "volumes": []},
-                "nginx": {},
-            },
-        }
-        saved = copy.deepcopy(spec)
-        candidate = driver.make_record(spec, "candidate", 18089, RELEASE["images"], "test")
-        output = read_json(candidate["compose"])
-        self.assertEqual(spec, saved)
-        self.assertNotIn("name", output["networks"]["default"])
-        self.assertEqual({}, output["volumes"]["mojie_objects"])
-        self.assertTrue(all(service["restart"] == "no" for service in output["services"].values()))
-        with patch.object(driver, "command", return_value=MagicMock()) as command:
-            with patch.object(driver, "verify", return_value=None):
-                driver.resume(candidate)
-            command.assert_called_once_with(
-                candidate, "start", "postgres", "seaweedfs", "backend", "nginx"
-            )
-
-    def test_initial_registration_rejects_shared_or_remapped_data(self):
-        spec = {
             "volumes": {
                 name: {"name": "live_" + name} for name in ("mojie_objects", "mojie_pgdata")
             },
@@ -265,6 +238,64 @@ class DeploymentTest(unittest.TestCase):
                 ]
             },
         }
+
+    def application_spec(self):
+        spec = self.storage_spec()
+        spec["networks"] = {"default": {"name": "live_default"}}
+        spec["services"]["backend"] = {
+            "environment": {"MOJIE_MAINTENANCE_FILE": "/run/control/maintenance"},
+            "volumes": [
+                {
+                    "source": str(self.root / "control"),
+                    "type": "bind",
+                    "target": "/run/control",
+                    "read_only": True,
+                }
+            ],
+        }
+        spec["services"]["nginx"] = {
+            "ports": [
+                {"host_ip": "127.0.0.1", "target": 80, "published": "18089", "protocol": "tcp"}
+            ]
+        }
+        return spec
+
+    def test_candidate_rejects_unsafe_mounts_and_exposed_ports(self):
+        driver = DockerDriver({"root": str(self.root)})
+        for change in ({"read_only": False}, {"source": "/unrelated"}, {"type": "volume"}):
+            spec = self.application_spec()
+            spec["services"]["backend"]["volumes"][0].update(change)
+            with self.assertRaisesRegex(RuntimeError, "control"):
+                driver.make_record(spec, "candidate", 18089, RELEASE["images"], "test")
+        for change in ({"host_ip": "0.0.0.0"}, {"published": "18090"}):
+            spec = self.application_spec()
+            spec["services"]["nginx"]["ports"][0].update(change)
+            with self.assertRaisesRegex(RuntimeError, "loopback"):
+                driver.make_record(spec, "candidate", 18089, RELEASE["images"], "test")
+
+    def test_candidate_does_not_share_resolved_network_names_or_mutate_host_config(self):
+        driver = DockerDriver({"root": str(self.root)})
+        spec = self.application_spec()
+        saved = copy.deepcopy(spec)
+        candidate = driver.make_record(spec, "candidate", 18089, RELEASE["images"], "test")
+        output = read_json(candidate["compose"])
+        self.assertEqual(spec, saved)
+        self.assertEqual(
+            output["services"]["backend"]["volumes"], saved["services"]["backend"]["volumes"]
+        )
+        self.assertEqual(output["services"]["nginx"]["ports"], saved["services"]["nginx"]["ports"])
+        self.assertNotIn("name", output["networks"]["default"])
+        self.assertEqual({}, output["volumes"]["mojie_objects"])
+        self.assertTrue(all(service["restart"] == "no" for service in output["services"].values()))
+        with patch.object(driver, "command", return_value=MagicMock()) as command:
+            with patch.object(driver, "verify", return_value=None):
+                driver.resume(candidate)
+            command.assert_called_once_with(
+                candidate, "start", "postgres", "seaweedfs", "backend", "nginx"
+            )
+
+    def test_initial_registration_rejects_shared_or_remapped_data(self):
+        spec = self.storage_spec()
         validate_initial_storage(spec, "live")
         for options in (
             {"external": True},

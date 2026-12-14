@@ -2,14 +2,14 @@
 
 import argparse
 import json
-import re
 import tempfile
 from pathlib import Path
 
 from .backup import backup, local_backend_stopped
 from .common import ROOT, read_json
+from .config import DEFAULT_PROJECT, PRODUCTION_COMPOSE, compose_command, load_config
 from .deployment import STABLE_PHASES, Deployment, deployment_lock
-from .docker import DockerDriver, compose_command, register
+from .docker import DockerDriver, register
 from .release import create_release, download_verified_release, pending_run
 from .verification import verify_deployment, verify_restore
 
@@ -21,8 +21,10 @@ def main(argv=None) -> None:
     )
     commands = parser.add_subparsers(dest="command", required=True)
     initial = commands.add_parser("register", help="Register the existing initial project")
-    initial.add_argument("--project", default="mojie-prod")
-    initial.add_argument("--port", type=int, default=18088)
+    initial.add_argument("--project", default=DEFAULT_PROJECT)
+    initial.add_argument(
+        "--port", type=int, help="Initial application port (first configured port by default)"
+    )
     deploy = commands.add_parser("deploy", help="Deploy a verified GitHub Actions run")
     deploy.add_argument("--run-id", type=int, required=True)
     deploy.add_argument("--retry", action="store_true")
@@ -33,7 +35,7 @@ def main(argv=None) -> None:
     commands.add_parser("status", help="Read the current deployment phase")
 
     save = commands.add_parser("backup", help="Stop writers and snapshot PostgreSQL and SeaweedFS")
-    save.add_argument("--project", default="mojie-prod")
+    save.add_argument("--project", default=DEFAULT_PROJECT)
     save.add_argument("--database", default="mojie")
     save.add_argument("--db-user", default="mojie")
     save.add_argument("--output", type=Path, required=True)
@@ -45,7 +47,7 @@ def main(argv=None) -> None:
     )
     restore.add_argument("--backup", type=Path, required=True)
     for command in (save, restore):
-        command.add_argument("--compose-file", type=Path, default=ROOT / "deploy/compose.prod.yaml")
+        command.add_argument("--compose-file", type=Path, default=PRODUCTION_COMPOSE)
         command.add_argument("--env-file", type=Path, default=ROOT / "deploy/.env.prod")
     drill = commands.add_parser(
         "verify-deployment", help="Exercise failure recovery with local images"
@@ -73,17 +75,12 @@ def main(argv=None) -> None:
 
 
 def run_deployment(args: argparse.Namespace) -> None:
-    config = read_json(args.config)
-    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", config["repository"]):
-        raise ValueError("Invalid configured repository")
-    for key in ("root", "composeFile", "envFile"):
-        if not Path(config[key]).is_absolute():
-            raise ValueError("Host paths must be absolute")
+    config = load_config(args.config, resolve_gateway=args.command != "status")
     driver = DockerDriver(config)
     with deployment_lock(config["root"]):
         deployment = Deployment(config["root"], driver)
         if args.command == "register":
-            register(config, driver, args.project, args.port)
+            register(driver, args.project, args.port)
         elif args.command == "status":
             state = read_json(deployment.state_path)
             print(

@@ -34,7 +34,18 @@ class CommandTest(unittest.TestCase):
             main([*self.args, "status"])
         self.assertEqual(json.loads(output.getvalue()), public)
 
-    def test_poll_recovers_interruption_before_looking_for_new_work(self):
+    @patch(
+        "mojie_ops.config.resolve_config",
+        return_value={
+            "services": {
+                "gateway": {
+                    "container_name": "fixture",
+                    "environment": {"MOJIE_GATEWAY_PORT": "18080"},
+                }
+            }
+        },
+    )
+    def test_poll_recovers_interruption_before_looking_for_new_work(self, resolve):
         path = self.root / "state.json"
         write_json(path, {"phase": "FROZEN"})
         recovered = {"phase": "ROLLED_BACK", "failedReleases": ["42-1"]}
@@ -46,6 +57,7 @@ class CommandTest(unittest.TestCase):
             patch("mojie_ops.cli.download_verified_release") as download,
         ):
             main([*self.args, "poll"])
+        resolve.assert_called_once()
         recover.assert_called_once()
         pending.assert_called_once_with("owner/mojie", recovered)
         download.assert_not_called()

@@ -60,8 +60,10 @@ mojie/
 │   ├── run-events.schema.json   # SSE 事件 payload，schemaVersion=1
 │   └── error-codes.yaml         # 统一错误码表，前后端各自生成常量
 ├── deploy/
-│   ├── compose.yaml             # postgres:18@sha256:… + 可选 app
-│   └── nginx.prod.conf          # 同源反代；/api/v1/agent/runs/*/events 关闭缓冲
+│   ├── compose.yaml             # 本地开发依赖
+│   ├── compose.prod.yaml        # 生产应用及数据服务
+│   ├── compose.gateway.yaml     # 独立维护网关
+│   └── nginx/prod.conf          # 同源反代；/api/v1/agent/runs/*/events 关闭缓冲
 ├── docs/                        # prd / adr / design / reference / verification
 ├── reference/                   # 上游 OpenFic 副本（.gitignore 已排除）
 └── README.md

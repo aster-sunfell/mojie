@@ -13,23 +13,19 @@ from pathlib import Path
 
 from . import backup, database, storage
 from .common import atomic_write, execute, read_json, write_json
+from .config import compose_command, resolve_config
 from .release import DIGEST, SERVICES, release_id
 
-
-def compose_command(compose_file, env_file, project=None) -> list[str]:
-    command = ["docker", "compose", "--env-file", str(env_file), "-f", str(compose_file)]
-    if project is not None:
-        command.extend(["-p", project])
-    return command
-
-
-def resolve_config(command: list[str], env=None) -> dict:
-    return json.loads(execute([*command, "config", "--format", "json"], env=env).stdout)
+# These are the mounts the updater is allowed to copy and restore.
+DATA_MOUNTS = {
+    "postgres": ("/var/lib/postgresql", "mojie_pgdata"),
+    "seaweedfs": ("/data", "mojie_objects"),
+}
 
 
 def validate_initial_storage(resolved, project):
     volumes = resolved.get("volumes", {})
-    if set(volumes) != {"mojie_pgdata", "mojie_objects"}:
+    if set(volumes) != {name for _, name in DATA_MOUNTS.values()}:
         raise RuntimeError("Initial environment must use the two default data volumes")
     for name, volume in volumes.items():
         if (
@@ -39,10 +35,7 @@ def validate_initial_storage(resolved, project):
             or volume.get("name", project + "_" + name) != project + "_" + name
         ):
             raise RuntimeError("Initial environment must use independent default local volumes")
-    for service, destination, volume in (
-        ("postgres", "/var/lib/postgresql", "mojie_pgdata"),
-        ("seaweedfs", "/data", "mojie_objects"),
-    ):
+    for service, (destination, volume) in DATA_MOUNTS.items():
         mounts = [
             v
             for v in resolved["services"][service].get("volumes", [])
@@ -66,7 +59,17 @@ class DockerDriver:
         self.config = config
         self.root = Path(config["root"])
         self.control = self.root / "control"
-        self.gateway = config.get("gatewayContainer", "mojie-gateway")
+
+    def application_env(self, port: int) -> dict:
+        return dict(
+            os.environ,
+            MOJIE_CONTROL_DIR=str(self.control),
+            MOJIE_HTTP_PORT=str(port),
+            MOJIE_HTTP_BIND="127.0.0.1",
+        )
+
+    def next_port(self, current: dict) -> int:
+        return next(p for p in self.config["applicationPorts"] if p != current["port"])
 
     def compose(self, record):
         return ["docker", "compose", "-f", record["compose"], "-p", record["project"]]
@@ -99,14 +102,18 @@ class DockerDriver:
             0o644,
         )
 
-    def switch(self, record):
+    def write_upstream(self, record):
         atomic_write(
             self.control / "upstream.conf",
             f'set $mojie_upstream "http://127.0.0.1:{record["port"]}";\n',
             0o644,
         )
-        execute(["docker", "exec", self.gateway, "nginx", "-t"])
-        execute(["docker", "exec", self.gateway, "nginx", "-s", "reload"])
+
+    def switch(self, record):
+        self.write_upstream(record)
+        gateway = self.config["gatewayContainer"]
+        execute(["docker", "exec", gateway, "nginx", "-t"])
+        execute(["docker", "exec", gateway, "nginx", "-s", "reload"])
 
     def prepare(self, release, current):
         if "seaweedfs" not in read_json(current["compose"])["services"]:
@@ -116,10 +123,11 @@ class DockerDriver:
         for image in release["images"].values():
             execute(["docker", "pull", image])
         # Installed Compose is trusted local configuration, never taken from an artifact.
-        env = dict(os.environ, MOJIE_CONTROL_DIR=str(self.control))
+        port = self.next_port(current)
+        env = self.application_env(port)
         command = compose_command(self.config["composeFile"], self.config["envFile"])
         resolved = resolve_config(command, env)
-        for service in ("postgres", "seaweedfs"):
+        for service in DATA_MOUNTS:
             execute(["docker", "pull", resolved["services"][service]["image"]])
         execute(["docker", "pull", "alpine:3.22"])
         volumes = self.volumes(current)
@@ -133,7 +141,7 @@ class DockerDriver:
                 "-v",
                 volumes["postgres"] + ":/pg:ro",
                 "-v",
-                volumes["objects"] + ":/files:ro",
+                volumes["seaweedfs"] + ":/files:ro",
                 "alpine:3.22",
                 "du",
                 "-sk",
@@ -142,7 +150,7 @@ class DockerDriver:
             ]
         ).stdout.decode()
         required = sum(int(line.split()[0]) for line in sizes.splitlines()) * 1024 * 4
-        minimum = self.config.get("minFreeBytes", 1024**3)
+        minimum = self.config["minFreeBytes"]
         if shutil.disk_usage(self.root).free < required + minimum:
             raise RuntimeError("Insufficient disk space for backup and restored candidate")
         docker_root = (
@@ -151,20 +159,37 @@ class DockerDriver:
         if shutil.disk_usage(docker_root).free < required + minimum:
             raise RuntimeError("Insufficient Docker storage for restored candidate")
         token = release_id(release) + "-" + uuid.uuid4().hex[:8]
-        port = next(
-            p for p in self.config.get("applicationPorts", [18088, 18089]) if p != current["port"]
-        )
         return self.make_record(resolved, "mojie-r" + token, port, release["images"], token)
 
     def make_record(self, resolved, project, port, images, token):
-        if "seaweedfs" not in resolved["services"]:
-            raise RuntimeError("Install the current production Compose configuration")
+        validate_initial_storage(resolved, resolved["name"])
+        # Compose owns the bind and port declarations. Reject drift before freezing writers.
+        backend = resolved["services"]["backend"]
+        marker = Path(backend["environment"]["MOJIE_MAINTENANCE_FILE"])
+        mounts = [v for v in backend["volumes"] if v["target"] == str(marker.parent)]
+        if (
+            not marker.is_absolute()
+            or marker.name != "maintenance"
+            or len(mounts) != 1
+            or mounts[0].get("type") != "bind"
+            or not mounts[0].get("read_only")
+            or Path(mounts[0]["source"]).resolve() != self.control.resolve()
+        ):
+            raise RuntimeError("Backend must mount the managed control directory read-only")
+        ports = resolved["services"]["nginx"].get("ports", [])
+        if (
+            len(ports) != 1
+            or ports[0].get("host_ip") != "127.0.0.1"
+            or ports[0].get("published") != str(port)
+            or ports[0].get("protocol") != "tcp"
+        ):
+            raise RuntimeError("Web must publish only the selected loopback port")
         resolved = copy.deepcopy(resolved)
         directory = self.root / "releases" / token
         directory.mkdir(parents=True, exist_ok=False, mode=0o700)
         resolved.pop("name", None)
         # Always use per-project data volumes. External/shared data is disallowed.
-        resolved["volumes"] = {"mojie_pgdata": {}, "mojie_objects": {}}
+        resolved["volumes"] = {name: {} for name in resolved["volumes"]}
         for network in resolved.get("networks", {}).values():
             if network.get("external"):
                 raise RuntimeError("Managed deployment disallows shared external networks")
@@ -176,35 +201,17 @@ class DockerDriver:
             if service not in resolved["services"]:
                 raise RuntimeError("Installed Compose does not support this release: " + service)
             resolved["services"][service]["image"] = image
-        backend = resolved["services"]["backend"]
-        backend["environment"]["MOJIE_MAINTENANCE_FILE"] = "/run/mojie-control/maintenance"
-        backend["volumes"] = [v for v in backend["volumes"] if v["target"] != "/run/mojie-control"]
-        backend["volumes"].append(
-            {
-                "type": "bind",
-                "source": str(self.control),
-                "target": "/run/mojie-control",
-                "read_only": True,
-                "bind": {"selinux": "z", "create_host_path": True},
-            }
-        )
-        resolved["services"]["nginx"]["ports"] = [
-            {"target": 80, "published": str(port), "host_ip": "127.0.0.1", "protocol": "tcp"}
-        ]
         path = directory / "compose.json"
         write_json(path, resolved)
         return {"project": project, "port": port, "compose": str(path), "directory": str(directory)}
 
     def volumes(self, record):
         result = {}
-        for service, key, destination in (
-            ("postgres", "postgres", "/var/lib/postgresql"),
-            ("seaweedfs", "objects", "/data"),
-        ):
+        for service, (destination, _) in DATA_MOUNTS.items():
             data = json.loads(
                 execute(["docker", "inspect", self.container(record, service)]).stdout
             )[0]
-            result[key] = next(
+            result[service] = next(
                 m["Name"]
                 for m in data["Mounts"]
                 if m["Destination"] == destination and m["Type"] == "volume"
@@ -216,7 +223,7 @@ class DockerDriver:
 
     def drain(self, current):
         count_active = database.active_work_query(self.has_legacy_runs(current))
-        deadline = time.monotonic() + self.config.get("drainTimeoutSeconds", 360)
+        deadline = time.monotonic() + self.config["drainTimeoutSeconds"]
         while True:
             status = http_json(current["port"], "/api/v1/system/maintenance")["data"]
             if status.get("active") is not True or type(status.get("activeWrites")) is not int:
@@ -229,7 +236,7 @@ class DockerDriver:
             time.sleep(2)
 
     def freeze(self, current):
-        services = ("backend", "nginx")
+        services = SERVICES.values()
         self.command(current, "stop", "-t", "60", *services)
         for service in services:
             info = json.loads(
@@ -259,7 +266,7 @@ class DockerDriver:
 
     def resume(self, record):
         # Start existing old containers; do not recreate them on a drain timeout.
-        self.command(record, "start", "postgres", "seaweedfs", "backend", "nginx")
+        self.command(record, "start", *DATA_MOUNTS, *SERVICES.values())
         deadline = time.monotonic() + 180
         while True:
             try:
@@ -309,7 +316,7 @@ class DockerDriver:
                     raise RuntimeError("Protected API accepted an anonymous request")
 
     def verify_gateway(self, record):
-        port = self.config.get("gatewayPort", 8088)
+        port = self.config["gatewayPort"]
         if http_json(port, "/api/v1/system/maintenance").get("data", {}).get("active") is not True:
             raise RuntimeError("Gateway status does not match maintenance")
         maintenance_page = False
@@ -341,21 +348,20 @@ class DockerDriver:
             time.sleep(0.2)
 
 
-def register(config, driver, project, port):
-    root = Path(config["root"])
+def register(driver: DockerDriver, project: str, port=None):
+    config = driver.config
+    root = driver.root
+    if port is None:
+        port = config["applicationPorts"][0]
     if (root / "state.json").exists():
         raise RuntimeError("An active deployment is already registered")
-    if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", project) or port not in config.get(
-        "applicationPorts", [18088, 18089]
+    if (
+        not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,62}", project)
+        or port not in config["applicationPorts"]
     ):
         raise ValueError("Invalid initial project or application port")
     driver.control.mkdir(parents=True, exist_ok=True, mode=0o755)
-    env = dict(
-        os.environ,
-        MOJIE_CONTROL_DIR=str(driver.control),
-        MOJIE_HTTP_PORT=str(port),
-        MOJIE_HTTP_BIND="127.0.0.1",
-    )
+    env = driver.application_env(port)
     compose = compose_command(config["composeFile"], config["envFile"], project)
     resolved = resolve_config(compose, env)
     validate_initial_storage(resolved, project)
@@ -374,20 +380,19 @@ def register(config, driver, project, port):
             if re.fullmatch(re.escape(prefix + "-" + name + "@") + DIGEST, ref)
         )
         if service == "backend":
-            source = next(
-                m["Source"] for m in info["Mounts"] if m["Destination"] == "/run/mojie-control"
-            )
-            if Path(source).resolve() != driver.control.resolve():
-                raise RuntimeError(
-                    "Backend must mount the managed control directory before registration"
-                )
+            marker = resolved["services"]["backend"]["environment"]["MOJIE_MAINTENANCE_FILE"]
+            if not any(
+                m["Destination"] == str(Path(marker).parent)
+                and m["Type"] == "bind"
+                and not m["RW"]
+                and Path(m["Source"]).resolve() == driver.control.resolve()
+                for m in info["Mounts"]
+            ):
+                raise RuntimeError("Running backend must use the managed read-only control mount")
     status = http_json(port, "/api/v1/system/maintenance")["data"]
     if type(status.get("activeWrites")) is not int:
         raise RuntimeError("First deploy an application version with maintenance support")
-    for service, path, volume in [
-        ("postgres", "/var/lib/postgresql", "mojie_pgdata"),
-        ("seaweedfs", "/data", "mojie_objects"),
-    ]:
+    for service, (path, volume) in DATA_MOUNTS.items():
         container = execute([*compose, "ps", "-q", service], env=env).stdout.decode().strip()
         mounts = json.loads(execute(["docker", "inspect", container]).stdout)[0]["Mounts"]
         if not any(
@@ -402,9 +407,7 @@ def register(config, driver, project, port):
     for container in containers:
         execute(["docker", "update", "--restart", "no", container])
     driver.gate(True)
-    atomic_write(
-        driver.control / "upstream.conf", f'set $mojie_upstream "http://127.0.0.1:{port}";\n', 0o644
-    )
+    driver.write_upstream(record)
     write_json(
         root / "state.json",
         {"phase": "COMMITTED", "current": record, "currentRunNumber": 0, "failedReleases": []},

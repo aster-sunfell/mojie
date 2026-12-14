@@ -1,0 +1,6 @@
+{
+  "repository": "aster-sunfell/mojie",
+  "root": "/var/lib/mojie-deploy",
+  "composeFile": "/opt/mojie/deploy/compose.prod.yaml",
+  "envFile": "/etc/mojie/production.env"
+}
