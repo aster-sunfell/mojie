@@ -271,7 +271,7 @@ test('applying suggestions saves immediately and preserves newer typing without 
   expect(screen.getByRole('textbox', { name: '修改 1 后的正文' }).value).toBe('采纳后的正文，加上新输入')
   expect(writes).toEqual([{ content: '采纳后的正文', expectedVersion: 1,
     proposalReviews: [{ proposalId: 'q', decisions: [{ itemId: 0, status: 'APPLIED' }] }] }])
-  expect(screen.getByText('已应用 · 版本 2')).toBeTruthy()
+  expect(screen.getByText('已应用并保存 · 版本 2')).toBeTruthy()
   expect(fetch.mock.calls.filter(([url]) => url === '/api/v1/chapters/c')).toHaveLength(1)
 })
 

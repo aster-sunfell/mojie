@@ -8,7 +8,7 @@ import { ChapterTab } from './ChapterTab.jsx'
 import { ConversationPanel } from '../conversation/ConversationPanel.jsx'
 import { useConversationCapabilities, useConversationStorageKey } from '../conversation/useConversation.js'
 import { active } from '../agent/status.js'
-import { Settings } from '../settings/Settings.jsx'
+import { ProjectSettings } from '../settings/ProjectSettings.jsx'
 import { NewChapterProposal } from '../proposals/NewChapterProposal.jsx'
 import { ProposalCountIcon } from '../proposals/ProposalCountIcon.jsx'
 import './tabs.css'
@@ -32,7 +32,7 @@ function routeTab(path, restored) {
   return restored ? tabFor('conversations', restored) : tabFor('drafts')
 }
 
-export function Workspace({ projectId, path, navigate, leaveGuard, applicationSettingsOpen, skillRevision }) {
+export function Workspace({ projectId, path, navigate, leaveGuard, preferencesOpen, skillRevision }) {
   const base = '/projects/' + projectId
   const storageKey = useConversationStorageKey(projectId)
   const [restored, setRestored] = useState(() => localStorage.getItem(storageKey))
@@ -73,9 +73,9 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
   const overlay = useMediaQuery('(max-width: 960px)')
   const compact = useMediaQuery('(max-width: 1199px)')
   const currentSection = !route || isChapterView(route) ? 'chapters' : ['drafts', 'conversations'].includes(route.type) ? 'assistant' : 'settings'
-  const nav = useWorkspaceNavigation(storageKey + ':nav', overlay, compact, mobile, currentSection, applicationSettingsOpen)
+  const nav = useWorkspaceNavigation(storageKey + ':nav', overlay, compact, mobile, currentSection, preferencesOpen)
   const { tool } = nav
-  useEffect(() => { setTabsOpen(false) }, [mobile, activeKey, applicationSettingsOpen])
+  useEffect(() => { setTabsOpen(false) }, [mobile, activeKey, preferencesOpen])
   function tabUrl(tab) {
     if (!tab) return base + '?empty=1'
     if (tab.type === 'chapterReviews') return base + '/chapters/' + encodeURIComponent(tab.chapterId) + '?review=' + encodeURIComponent(tab.id)
@@ -142,11 +142,11 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
     return () => window.removeEventListener('beforeunload', warn)
   }, [hasDirty, hasBusy])
   useLayoutEffect(() => {
-    if (applicationSettingsOpen) return
+    if (preferencesOpen) return
     leaveGuard.current = next => leaving.current || next === base || next.startsWith(base + '/') || next.startsWith(base + '?')
       || next.startsWith('/settings') || (!hasBusy && (!hasDirty || window.confirm('离开作品并放弃未保存的修改？')))
     return () => { leaveGuard.current = null }
-  }, [base, leaveGuard, applicationSettingsOpen, hasDirty, hasBusy])
+  }, [base, leaveGuard, preferencesOpen, hasDirty, hasBusy])
   const chapterViews = new Map()
   for (const tab of tabs) {
     if (!isChapterView(tab)) continue
@@ -309,7 +309,7 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
       {error && <p role="alert" className="error">{error}</p>}
       {!activeKey && <div className="emptyEditor">选择章节或打开写作助手</div>}
       {[...chapterViews].map(([id, views]) => <ChapterTab key={id} projectId={projectId} id={id} views={views}
-        activeKey={activeKey} interactive={!applicationSettingsOpen && !newChapterProposal}
+        activeKey={activeKey} interactive={!preferencesOpen && !newChapterProposal}
         onChapter={onChapter} onDirty={onDirty} onReviewInfo={onReviewInfo} guards={guards} onStatusChange={onProposalChange} />)}
       {tabs.filter(t => !isChapterView(t)).map(t => {
         const visible = t.key === activeKey
@@ -319,7 +319,7 @@ export function Workspace({ projectId, path, navigate, leaveGuard, applicationSe
             projectBusy={replyJobBusy} skillRevision={skillRevision} navigate={navigate} reviewInfo={reviewInfo} proposalStatuses={proposalStatuses}
             onOpenProposal={openProposal} onActivityChange={onActivity}
             onCreated={c => adopt(t, tabFor('conversations', c.id, c.title))} mountKey={t.mountKey} onInfo={updateInfo} />}
-          {['settings', 'settingReviews', 'newSettings'].includes(t.type) && <Settings tab projectId={projectId} active={visible && !applicationSettingsOpen}
+          {['settings', 'settingReviews', 'newSettings'].includes(t.type) && <ProjectSettings tab projectId={projectId} active={visible && !preferencesOpen}
             itemId={t.type === 'settings' ? t.id : null} creatingNew={t.type === 'newSettings'} proposalId={t.type === 'settingReviews' ? t.id : null}
             mountKey={t.mountKey} onInfo={updateInfo} onClose={() => closeTab(t, true)} onProposalChange={onProposalChange} disabled={replyJobBusy}
             onChanged={item => { setSettingsRevision(n => n + 1); if (item && t.type === 'newSettings') adopt(t, tabFor('settings', item.id, item.title)) }} />}

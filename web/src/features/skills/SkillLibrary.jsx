@@ -94,7 +94,7 @@ export function SkillLibrary({ onChange, onBusyChange, onDirtyChange }) {
       <p>Skill 用于按需加载角色、写作方法和参考资料，助手可结合当前作品的章节与设定进行分析。不支持运行脚本或调用外部服务；正文和设定的修改由你审阅后保存。</p>
       <button type="button" className="link" ref={guideOpener} disabled={busy} onClick={() => setGuideOpen(true)}>如何创建 Skill →</button>
     </div>
-    {adding && <div className="skillImport"><p>支持 Markdown、ZIP 或目录。导入后预览指导并启用，所有作品共用此技能库。</p>
+    {adding && <div className="skillImport"><p>支持 Markdown、ZIP 或目录。导入后预览指导并启用，所有作品共用此 Skill 库。</p>
       <div className="row"><label className="uploadButton">导入 Markdown / ZIP<input aria-label="导入 Markdown / ZIP" type="file" accept=".md,.zip" disabled={busy} onChange={e => { upload(e.target.files); e.target.value = '' }} /></label>
         <label className="uploadButton">导入目录<input aria-label="导入目录" type="file" webkitdirectory="" multiple disabled={busy} onChange={e => { upload(e.target.files); e.target.value = '' }} /></label></div>
     </div>}
@@ -119,7 +119,7 @@ export function SkillLibrary({ onChange, onBusyChange, onDirtyChange }) {
       </div>}
       <div className="skillDetailActions"><button disabled={busy} className="secondary" onClick={() => action(() => api(`/skills/${detail.skill.id}`, 'PATCH', { expectedVersion: detail.skill.version, enabled: !detail.skill.enabled }))}>{detail.skill.enabled ? '停用' : '启用'}</button>
         <label className="uploadButton">上传新版<input aria-label="上传新版" type="file" accept=".md,.zip" disabled={busy} onChange={e => { upload(e.target.files, detail.skill.id); e.target.value = '' }} /></label>
-        <button disabled={busy} className="link danger" onClick={() => { if (window.confirm('从技能库移除此 Skill？历史版本和使用记录会保留。')) action(async () => { await api(`/skills/${detail.skill.id}?expectedVersion=${detail.skill.version}`, 'DELETE'); selection.current++; setDetail(null); setPreview(null); setEdit(false) }) }}>删除</button></div>
+        <button disabled={busy} className="link danger" onClick={() => { if (window.confirm('从 Skill 库移除此 Skill？历史版本和使用记录会保留。')) action(async () => { await api(`/skills/${detail.skill.id}?expectedVersion=${detail.skill.version}`, 'DELETE'); selection.current++; setDetail(null); setPreview(null); setEdit(false) }) }}>删除</button></div>
       {preview && <section className="skillPreview"><h4>{preview.file.relativePath}</h4>
         {preview.binary ? <a href={preview.url} download>下载文件</a> : <>
           {edit ? <><textarea aria-label="Skill 文件内容" className="skillTextEditor" disabled={busy} value={text} onChange={e => setText(e.target.value)} />

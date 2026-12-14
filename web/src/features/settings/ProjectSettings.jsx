@@ -9,7 +9,7 @@ import { SettingProposalFields } from './SettingProposalFields.jsx'
 const emptyForm = () => ({ type: 'CHARACTER', title: '', content: '' })
 const fields = item => ({ type: item.type, title: item.title, content: item.content })
 
-export function Settings({ projectId, disabled = false, proposalId = null, onProposalChange, onClose, tab = false, itemId, creatingNew = false, active = true, onChanged, mountKey, onInfo }) {
+export function ProjectSettings({ projectId, disabled = false, proposalId = null, onProposalChange, onClose, tab = false, itemId, creatingNew = false, active = true, onChanged, mountKey, onInfo }) {
   const [selected, setSelected] = useState(null)
   const [mode, setMode] = useState(creatingNew ? 'new' : 'view')
   const [form, setForm] = useState(emptyForm)

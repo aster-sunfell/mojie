@@ -90,7 +90,7 @@ export function ContextMeter({ projectId, chat, capabilities, visible, skillRevi
   const [base, setBase] = useState(null), [failed, setFailed] = useState(false)
   const [open, setOpen] = useState(false), [reload, setReload] = useState(0)
   const anchor = useRef(null)
-  const { id, loading, taskActive, conversation, draft } = chat
+  const { id, loading, replyJobActive, conversation, draft } = chat
   // Unavailable capabilities are polled every five seconds. Only refresh the
   // projection when the selection changes or the application has a new budget.
   const model = capabilities?.agentConfigured && capabilities.modelMetadataAvailable !== false
@@ -108,11 +108,11 @@ export function ContextMeter({ projectId, chat, capabilities, visible, skillRevi
       } catch {
         if (alive) { setBase(null); setFailed(true) }
       }
-      if (alive && taskActive) timer = setTimeout(refresh, 5000)
+      if (alive && replyJobActive) timer = setTimeout(refresh, 5000)
     }
     refresh()
     return () => { alive = false; clearTimeout(timer) }
-  }, [visible, ready, model, projectId, id, conversation?.lastSeq, taskActive, skillRevision, reload])
+  }, [visible, ready, model, projectId, id, conversation?.lastSeq, replyJobActive, skillRevision, reload])
   const value = base ? projectUsage(base, draft, mentions) : null
   const text = failed ? '上下文用量暂不可用。' : '正在估算上下文…'
   const percent = value?.percent

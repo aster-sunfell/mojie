@@ -26,8 +26,8 @@ UPDATE 必须先在本轮完整 read_chapter/read_settings，并在后续模型�
 
 UPDATE 保存时校验版本，发生冲突时保留最新内容。界面按[应用与保存的区别](../glossary.md#草稿与保存)显示处理结果。
 
-- **章节修改**　行内应用、忽略及标记手动处理会立即提交当前正文与处理决定。服务端确认后才显示「已应用」或「已忽略」。失败时保留编辑草稿与选择，允许重试。后续手动编辑仍需保存正文。
-- **设定修改**　应用单项或全部修改只更新编辑草稿，显示「已应用到草稿」。作者点击「保存设定」后，通过 `PUT /edit-proposals/{id}/setting` 提交审阅稿和 `expectedVersion`。
+- **章节修改**　行内应用、忽略及标记手动处理会立即提交当前正文与处理决定。服务端确认后才显示「已应用并保存」或「已忽略」。失败时保留编辑草稿与选择，允许重试。后续手动编辑仍需保存正文。
+- **设定修改**　应用单项或全部修改只更新编辑草稿，显示「已应用到草稿 · 未保存」。作者点击「保存设定」后，通过 `PUT /edit-proposals/{id}/setting` 提交审阅稿和 `expectedVersion`。
 - **新建**　新建设定沿用设定保存接口，省略 `expectedVersion`。新章节通过 `PUT /edit-proposals/{id}/chapter` 保存 `title` 和 `content`。保存成功后返回实际的 `targetSettingId` 或 `targetChapterId`。
 
 ## 查询与界面

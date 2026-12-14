@@ -93,7 +93,7 @@ for (const width of [1280, 390]) {
     await reviewTab.click()
     await expect(candidate).toHaveValue('林舟沿着缆索过了桥。')
     await page.getByRole('button', { name: '应用全部' }).click()
-    await expect(first.getByRole('button', { name: /已应用 · 版本 2/ })).toHaveAttribute('aria-expanded', 'false')
+    await expect(first.getByRole('button', { name: /已应用并保存 · 版本 2/ })).toHaveAttribute('aria-expanded', 'false')
     if (width <= 640) await page.getByRole('button', { name: '管理标签' }).click()
     await chapterTab.click()
     await expect(page.locator('.editor')).toHaveValue(state.chapter.content)
@@ -107,7 +107,7 @@ for (const width of [1280, 390]) {
     await expect(activeReview).toHaveCount(1)
     await page.reload()
     await expect(activeReview).toBeVisible()
-    await expect(first.getByRole('button', { name: /已应用/ })).toBeVisible()
+    await expect(first.getByRole('button', { name: /已应用并保存/ })).toBeVisible()
   })
 }
 
@@ -299,7 +299,7 @@ test('apply all preserves a same-position manual change and allows direct confli
   await expect(page.locator('.inlineChange')).toHaveCount(2)
   await expect(page.locator('.inlineChange').last()).toContainText('需要手动确认')
   await page.getByRole('button', { name: '应用全部', exact: true }).click()
-  await expect(page.getByRole('status')).toContainText('1 处已应用，1 处需要手动确认')
+  await expect(page.getByRole('status')).toContainText('1 处已应用并保存，1 处需要手动确认')
   const current = page.getByRole('textbox', { name: '修改 2 当前正文' })
   await expect(current).toHaveValue('他拿起紫灯。')
   await current.fill('他拿起墨色灯。')

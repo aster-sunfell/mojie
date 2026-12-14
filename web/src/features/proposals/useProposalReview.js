@@ -114,7 +114,7 @@ export function useProposalReview({ chapterId, proposalId: id, draftRef, onDraft
         for (const itemId of applied) { choices[itemId] = 'APPLIED'; delete previews[itemId] }
         return { ...current, [id]: { ...value, choices, previews, replacements: { ...value.replacements, ...replacements } } }
       })
-      persist(`${applied.length} 处已应用${included ? `（其中 ${included} 处正文已包含）` : ''}${conflicts ? `，${conflicts} 处需要手动确认，已保留当前内容` : ''}。`)
+      persist(`${applied.length} 处已应用并保存${included ? `（其中 ${included} 处正文已包含）` : ''}${conflicts ? `，${conflicts} 处需要手动确认，已保留当前内容` : ''}。`)
     } else if (conflicts) {
       setNotice(`${conflicts} 处需要手动确认，已保留当前内容。`)
     }

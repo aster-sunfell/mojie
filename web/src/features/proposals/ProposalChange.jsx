@@ -20,7 +20,7 @@ export function ProposalChange({ segment, index, selected, changeRef, onSelect, 
   const saved = !pending && !item.unsaved
   const [expanded, setExpanded] = useState(false)
   const status = item.unsaved ? review.saveFailed ? '保存失败' : '正在保存'
-    : applied ? '已应用' : !pending ? '已忽略' : conflict ? '需要手动确认' : item.preview ? '已调整 · 待应用' : '待处理'
+    : applied ? '已应用并保存' : !pending ? '已忽略' : conflict ? '需要手动确认' : item.preview ? '已调整 · 待应用' : '待处理'
   const label = '修改 ' + (index + 1)
   const suggestion = !pending ? item.editedContent ?? preview : preview
   const marks = useMemo(() => highlightEdits(original, suggestion), [original, suggestion])

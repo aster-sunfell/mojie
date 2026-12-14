@@ -4,7 +4,7 @@ function currentPath() {
   return window.location.pathname + window.location.search + window.location.hash
 }
 
-export function isSettingsPath(path) {
+export function isPreferencesPath(path) {
   return /^\/settings(?:[/?#]|$)/.test(path)
 }
 
@@ -48,8 +48,8 @@ export function useNavigation() {
     if (currentPath() === path || (leaveGuard.current && !leaveGuard.current(path))) return
     const previous = current.current
     const state = { index: previous.index + (replace ? 0 : 1), previousPath: replace ? previous.previousPath : currentPath() }
-    if (isSettingsPath(path)) {
-      state.settingsFrom = isSettingsPath(previous.path) ? previous.settingsFrom
+    if (isPreferencesPath(path)) {
+      state.settingsFrom = isPreferencesPath(previous.path) ? previous.settingsFrom
         : { path: currentPath(), index: previous.index, scrollY: window.scrollY }
     }
     window.history[replace ? 'replaceState' : 'pushState'](state, '', path)

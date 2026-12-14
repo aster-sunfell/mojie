@@ -2,7 +2,7 @@
 import React from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, test, vi } from 'vitest'
-import { Settings } from './Settings.jsx'
+import { ProjectSettings } from './ProjectSettings.jsx'
 
 const initial = [
   { id: 's1', type: 'CHARACTER', title: '林舟', content: '不会游泳。', version: 1 },
@@ -36,7 +36,7 @@ function setup({ disabled = false, write } = {}) {
     }
     throw new Error(`Unexpected request ${url}`)
   }))
-  const result = render(<Settings projectId="p" disabled={disabled} onClose={onClose} />)
+  const result = render(<ProjectSettings projectId="p" disabled={disabled} onClose={onClose} />)
   return { ...result, onClose, writes }
 }
 
@@ -99,7 +99,7 @@ test('failed saves preserve form values and allow retry', async () => {
 test('active tasks allow viewing and filtering while blocking modifications and shortcut saves', async () => {
   const { rerender, writes, onClose } = setup()
   await editFirst()
-  rerender(<Settings projectId="p" disabled onClose={onClose} />)
+  rerender(<ProjectSettings projectId="p" disabled onClose={onClose} />)
   expect(screen.getByLabelText('设定内容').disabled).toBe(true)
   expect(screen.getByRole('button', { name: '新增设定' }).disabled).toBe(true)
   fireEvent.keyDown(window, { key: 's', ctrlKey: true })
@@ -155,7 +155,7 @@ function setupProposal({ version = 1, fail = false } = {}) {
     if (url.endsWith('/reject')) return reply({ status: 'REJECTED' })
     throw new Error(`Unexpected request ${url}`)
   }))
-  render(<Settings projectId="p" proposalId="q" onClose={onClose} />)
+  render(<ProjectSettings projectId="p" proposalId="q" onClose={onClose} />)
   return { writes, onClose }
 }
 
@@ -164,6 +164,7 @@ test('setting proposals apply to an editable draft and save the reviewed fields 
   await screen.findByRole('form', { name: '审阅设定修改' })
   expect(screen.getByLabelText('设定内容').value).toBe('林舟不会游泳。')
   fireEvent.click(screen.getByRole('button', { name: '应用全部修改' }))
+  expect(screen.getAllByText('已应用到草稿 · 未保存')).toHaveLength(3)
   expect(writes).toHaveLength(0)
   fireEvent.change(screen.getByLabelText('设定内容'), { target: { value: '用户调整后的行动规则。' } })
   vi.spyOn(window, 'confirm').mockReturnValue(false)
@@ -227,7 +228,7 @@ test('a CREATE proposal opens without fetching a missing target and saves review
     created = { id: 'created', ...body, version: 1 }
     return reply({ status: 'APPLIED', targetSettingId: 'created', appliedVersion: 1 })
   }))
-  render(<Settings projectId="p" proposalId="new" onProposalChange={onProposalChange} onClose={vi.fn()} />)
+  render(<ProjectSettings projectId="p" proposalId="new" onProposalChange={onProposalChange} onClose={vi.fn()} />)
   await screen.findByRole('heading', { name: '新建设定草稿' })
   expect(screen.getByLabelText('设定内容').value).toBe('世界观草稿')
   fireEvent.change(screen.getByLabelText('设定内容'), { target: { value: '作者审阅后的世界观' } })

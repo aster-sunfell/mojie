@@ -421,7 +421,7 @@ test('a later chat reply preserves the explicitly opened proposal and saved sugg
   tab('第一章')
   expect(screen.getByRole('textbox', { name: '章节正文' }).value).toBe('改写正文')
   tab('审阅 · 第一章')
-  expect(screen.getByRole('button', { name: /已应用 · 版本/ })).toBeTruthy()
+  expect(screen.getByRole('button', { name: /已应用并保存 · 版本/ })).toBeTruthy()
   expect(state.saves).toHaveLength(1)
   expect(state.saves[0]).toMatchObject({ content: '改写正文',
     proposalReviews: [{ proposalId: 'q-r1', decisions: [{ itemId: 0, status: 'APPLIED' }] }] })

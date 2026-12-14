@@ -28,7 +28,7 @@ test('a committed save keeps a focused draft editable and exposes the saved vers
   input.setSelectionRange(1, 1)
   const saved = props({ status: 'APPLIED' })
   view.rerender(<Proposal {...saved} />)
-  expect(screen.getByRole('button', { name: /已应用 · 版本 2/ }).getAttribute('aria-expanded')).toBe('true')
+  expect(screen.getByRole('button', { name: /已应用并保存 · 版本 2/ }).getAttribute('aria-expanded')).toBe('true')
   expect(document.activeElement).toBe(input)
   expect(input.selectionStart).toBe(1)
   fireEvent.change(input, { target: { value: '新文。继续输入。' } })
@@ -70,17 +70,17 @@ test('reopened saved proposals collapse and retain both the saved record and cur
   expect(dialog.queryByRole('textbox')).toBeNull()
   fireEvent.click(dialog.getByRole('button', { name: '关闭' }))
   expect(document.activeElement).toBe(opener)
-  fireEvent.click(screen.getByRole('button', { name: /已应用 · 版本/ }))
+  fireEvent.click(screen.getByRole('button', { name: /已应用并保存 · 版本/ }))
   expect(screen.getByRole('textbox', { name: '修改 1 后的正文' }).value).toBe('新文和后续编辑。')
 })
 
 test('applying a change announces success while the review toolbar closes', () => {
   vi.useFakeTimers()
   const view = render(<Proposal {...props()} />)
-  view.rerender(<Proposal {...props({ status: 'APPLIED', notice: '1 处已应用。' })} />)
+  view.rerender(<Proposal {...props({ status: 'APPLIED', notice: '1 处已应用并保存。' })} />)
   expect(document.querySelector('.diffBefore')).toBeNull()
   expect(document.querySelector('.appliedHighlight')).toBeNull()
-  expect(screen.getByRole('status').textContent).toBe('1 处已应用。')
+  expect(screen.getByRole('status').textContent).toBe('1 处已应用并保存。')
   expect(document.querySelector('.reviewToolbarClosing')).not.toBeNull()
   act(() => { vi.advanceTimersByTime(200) })
   expect(document.querySelector('.reviewToolbar')).toBeNull()
@@ -92,7 +92,7 @@ test('deleting the whole chapter leaves an editable empty document and a readabl
   deleted.review.items = [{ id: 0, start: 0, end: 5, before: '删除全文。', after: '',
     contextBefore: '', contextAfter: '', lineNumber: 1, status: 'APPLIED', savedVersion: 2 }]
   render(<Proposal {...deleted} />)
-  fireEvent.click(screen.getByRole('button', { name: /已应用 · 版本/ }))
+  fireEvent.click(screen.getByRole('button', { name: /已应用并保存 · 版本/ }))
   const input = screen.getByRole('textbox', { name: '修改 1 后的正文' })
   expect(input.value).toBe('')
   fireEvent.change(input, { target: { value: '重新写作。' } })

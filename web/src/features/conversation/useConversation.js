@@ -143,7 +143,7 @@ export function useConversation({ projectId, capabilities, initialId, draftKey, 
     }, 3000)
     return () => { disposed = true; window.clearInterval(timer) }
   }, [id, conversation?.titleJobStatus])
-  const taskActive = Boolean(conversation?.activeReplyJobId || replyJobs[replyJobId] && active(replyJobs[replyJobId].status))
+  const replyJobActive = Boolean(conversation?.activeReplyJobId || replyJobs[replyJobId] && active(replyJobs[replyJobId].status))
   const unavailableReason = !capabilities ? '正在连接写作助手…' : capabilities.unavailable ? '暂时无法连接写作助手，请稍后重试。'
     : !capabilities.agentConfigured ? '请在设置中的「模型供应商」配置默认模型。'
       : capabilities.modelMetadataAvailable === false ? '模型信息暂不可用，请稍后重试；章节和设定仍可编辑。' : ''
@@ -168,7 +168,7 @@ export function useConversation({ projectId, capabilities, initialId, draftKey, 
   async function send(skillMentions = draft.mentions) {
     const originalDraft = draftRef.current
     const content = draftContent(originalDraft)
-    if (submitting.current || mutating.current || busy || loading || id && !conversation || taskActive || unavailableReason || options.current.projectBusy
+    if (submitting.current || mutating.current || busy || loading || id && !conversation || replyJobActive || unavailableReason || options.current.projectBusy
       || !content.trim() || cp(content) > 8000) return
     submitting.current = true; setBusy(true); setError('')
     let currentId = scope.current
@@ -238,6 +238,6 @@ export function useConversation({ projectId, capabilities, initialId, draftKey, 
     })
   }
   return { id, conversation, messages, replyJobs, draft, unavailableReason, capabilities,
-    loading, busy, error: error || live.error, taskActive, cancelRequested,
+    loading, busy, error: error || live.error, replyJobActive, cancelRequested,
     connection: live.connection, updateDraft, send, stop, retry }
 }

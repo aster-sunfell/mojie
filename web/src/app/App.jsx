@@ -1,20 +1,20 @@
 import React, { useLayoutEffect, useRef, useState } from 'react'
-import { isSettingsPath, useNavigation } from './useNavigation.js'
+import { isPreferencesPath, useNavigation } from './useNavigation.js'
 import { ProjectHome } from '../features/projects/ProjectHome.jsx'
 import { Workspace } from '../features/workspace/Workspace.jsx'
-import { AppSettings } from '../features/preferences/AppSettings.jsx'
+import { AppPreferences } from '../features/preferences/AppPreferences.jsx'
 
 export default function App() {
   const { path, index, settingsFrom, previousPath, navigate, leaveGuard } = useNavigation()
   const [skillRevision, setSkillRevision] = useState(0)
-  const settingsOpen = isSettingsPath(path)
+  const preferencesOpen = isPreferencesPath(path)
   const lastView = useRef(null), returnPoint = useRef(null)
-  const originView = settingsOpen ? (settingsFrom && lastView.current === settingsFrom.index ? settingsFrom.path : null) : path
+  const originView = preferencesOpen ? (settingsFrom && lastView.current === settingsFrom.index ? settingsFrom.path : null) : path
   const parts = originView?.split(/[?#]/)[0].split('/') || []
   const projectId = parts[1] === 'projects' ? parts[2] : null
 
   useLayoutEffect(() => {
-    if (settingsOpen) {
+    if (preferencesOpen) {
       returnPoint.current = settingsFrom
     } else {
       lastView.current = index
@@ -24,20 +24,20 @@ export default function App() {
       }
       returnPoint.current = null
     }
-  }, [index, settingsOpen, settingsFrom])
+  }, [index, preferencesOpen, settingsFrom])
 
-  function returnFromSettings() {
+  function returnFromPreferences() {
     if (settingsFrom) window.history.go(settingsFrom.index - index)
     else navigate('/', { replace: true })
   }
   return <>
-    {originView && <div hidden={settingsOpen}>
+    {originView && <div hidden={preferencesOpen}>
       {projectId
         ? <Workspace key={projectId} projectId={projectId} path={originView} leaveGuard={leaveGuard} navigate={navigate}
-          applicationSettingsOpen={settingsOpen} skillRevision={skillRevision} />
+          preferencesOpen={preferencesOpen} skillRevision={skillRevision} />
         : <ProjectHome open={id => navigate(`/projects/${id}`)} onSettings={navigate} />}
     </div>}
-    {settingsOpen && <AppSettings key={path.split(/[?#]/)[0]} path={path} previousPath={previousPath} navigate={navigate} leaveGuard={leaveGuard}
-      returnPath={settingsFrom?.path} onReturn={returnFromSettings} onSkillsChange={() => setSkillRevision(value => value + 1)} />}
+    {preferencesOpen && <AppPreferences key={path.split(/[?#]/)[0]} path={path} previousPath={previousPath} navigate={navigate} leaveGuard={leaveGuard}
+      returnPath={settingsFrom?.path} onReturn={returnFromPreferences} onSkillsChange={() => setSkillRevision(value => value + 1)} />}
   </>
 }
