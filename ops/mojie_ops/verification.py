@@ -4,7 +4,6 @@ import base64
 import io
 import json
 import os
-import shutil
 import socket
 import tempfile
 import urllib.error
@@ -13,9 +12,10 @@ import uuid
 import zipfile
 from pathlib import Path
 
-from .common import ROOT, execute, read_json, write_json
+from .common import execute, read_json, write_json
+from .config import GATEWAY_COMPOSE, PRODUCTION_COMPOSE, compose_command, resolve_config
 from .deployment import Deployment
-from .docker import DockerDriver, compose_command, resolve_config, validate_initial_storage
+from .docker import DockerDriver, validate_initial_storage
 
 
 def verify_restore(backup: Path, env_file: Path, compose_file: Path) -> None:
@@ -59,32 +59,42 @@ def verify_deployment(backend: str, web: str, output: Path) -> None:
     key_file = root / "provider.keys"
     key_file.write_text("1=" + base64.b64encode(os.urandom(32)).decode() + "\n")
     key_file.chmod(0o644)
-    env = dict(
-        os.environ,
+    fixture = dict(
         MOJIE_PROVIDER_KEY_FILE=str(key_file),
         MOJIE_IMAGE_TAG="verify",
         MOJIE_S3_ACCESS_KEY="fixture",
         MOJIE_S3_SECRET_KEY=uuid.uuid4().hex,
         MOJIE_DB_PASSWORD="isolated_test_only",
         MOJIE_CURSOR_SIGNING_KEY="isolated-test-cursor-key",
-        MOJIE_CONTROL_DIR=str(root / "control"),
         MOJIE_BACKEND_IMAGE=backend,
         MOJIE_WEB_IMAGE=web,
     )
-    resolved = resolve_config(
-        ["docker", "compose", "-f", str(ROOT / "deploy/compose.prod.yaml")], env
+    gateway = compose_command(GATEWAY_COMPOSE, os.devnull, config["gatewayContainer"])
+    gateway_env = dict(
+        os.environ,
+        MOJIE_CONTROL_DIR=str(root / "control"),
+        MOJIE_GATEWAY_BIND="127.0.0.1",
+        MOJIE_GATEWAY_PORT=str(gateway_port),
+        MOJIE_GATEWAY_CONTAINER=config["gatewayContainer"],
     )
+    gateway_service = resolve_config(gateway, gateway_env)["services"]["gateway"]
+    if gateway_service["container_name"] != config["gatewayContainer"]:
+        raise RuntimeError("Gateway Compose must support an isolated container name")
 
     class LocalDriver(DockerDriver):
         fail_start = True
         fail_gateway = False
 
-        def prepare(self, release, current):
-            port = next(p for p in ports if p != current["port"])
-            identity = "verify-" + token + "-" + uuid.uuid4().hex[:6]
-            record = self.make_record(
-                resolved, "mojie-" + identity, port, {"backend": backend, "web": web}, identity
+        def environment(self, project, port, identity):
+            command = compose_command(PRODUCTION_COMPOSE, os.devnull, project)
+            resolved = resolve_config(command, self.application_env(port) | fixture)
+            return self.make_record(
+                resolved, project, port, {"backend": backend, "web": web}, identity
             )
+
+        def prepare(self, release, current):
+            identity = "verify-" + token + "-" + uuid.uuid4().hex[:6]
+            record = self.environment("mojie-" + identity, self.next_port(current), identity)
             records.append(record)
             return record
 
@@ -104,9 +114,7 @@ def verify_deployment(backend: str, web: str, output: Path) -> None:
                 raise RuntimeError("Injected failure after a real gateway switch")
 
     driver = LocalDriver(config)
-    initial = driver.make_record(
-        resolved, "mojie-verify-old-" + token, ports[0], {"backend": backend, "web": web}, "initial"
-    )
+    initial = driver.environment("mojie-verify-old-" + token, ports[0], "initial")
     records.append(initial)
     report: dict = {
         "root": str(root),
@@ -118,37 +126,9 @@ def verify_deployment(backend: str, web: str, output: Path) -> None:
         driver.gate(True)
         driver.start(initial)
         driver.verify(initial)
-        gateway_config = (
-            (ROOT / "deploy/gateway/default.conf.template")
-            .read_text()
-            .replace("${MOJIE_GATEWAY_BIND}", "127.0.0.1")
-            .replace("${MOJIE_GATEWAY_PORT}", str(gateway_port))
-        )
-        (root / "gateway.conf").write_text(gateway_config)
-        shutil.copy(ROOT / "web/public/maintenance.html", root / "maintenance.html")
-        (root / "control/upstream.conf").write_text(
-            f'set $mojie_upstream "http://127.0.0.1:{ports[0]}";\n'
-        )
-        execute(
-            [
-                "docker",
-                "run",
-                "-d",
-                "--name",
-                config["gatewayContainer"],
-                "--network",
-                "host",
-                "-v",
-                str(root / "control") + ":/control:ro,z",
-                "-v",
-                str(root / "gateway.conf") + ":/etc/nginx/conf.d/default.conf:ro,z",
-                "-v",
-                str(root / "maintenance.html") + ":/usr/share/nginx/html/maintenance.html:ro,z",
-                "nginx:1.28-alpine",
-            ]
-        )
+        driver.write_upstream(initial)
         gateway_started = True
-        driver.switch(initial)
+        execute([*gateway, "up", "-d", "--pull", "never", "--wait", "gateway"], env=gateway_env)
         driver.verify_gateway(initial)
         report["checks"].append("Independent gateway serves maintenance while API is blocked")
         write_json(
@@ -300,7 +280,7 @@ def verify_deployment(backend: str, web: str, output: Path) -> None:
                 except Exception:
                     pass
         if gateway_started:
-            execute(["docker", "rm", "-f", config["gatewayContainer"]])
+            execute([*gateway, "down"], env=gateway_env)
         for record in reversed(records):
             driver.command(record, "down", "-v", "--remove-orphans")
         write_json(output, report)

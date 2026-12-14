@@ -24,13 +24,21 @@ python3 -m mojie_ops backup --help
 | `verify-deployment` | 使用本地镜像演练部署、故障回退与重启恢复 |
 | `create-release --parts DIR --output FILE` | 在 CI 中合并 backend 和 web 的不可变镜像引用 |
 
-前五个命令读取 [主机配置](../deploy/deploy-config.example.json)。全局参数 `--config` 放在子命令前，默认读取 `/etc/mojie/deploy.json`。例如在已登记的宿主机上查看状态。
+前五个命令读取 [主机配置](config/deploy.example.json)。全局参数 `--config` 放在子命令前，默认读取 `/etc/mojie/deploy.json`。例如在已登记的宿主机上查看状态。
 
 ```bash
 sudo /usr/bin/python3 -m mojie_ops --config /etc/mojie/deploy.json status
 ```
 
 已有服务器请按[迁移说明](../docs/design/safe-update-operations.md#已登记环境迁移到-ops)同步宿主机模块和 systemd 服务。保留现有 `state.json`、版本 3 的备份和发布契约 4。自动发布应用镜像不会安装这些文件。
+
+## 配置来源
+
+- [主机配置示例](config/deploy.example.json)只列出必填项。`root`、`composeFile` 和 `envFile` 使用绝对路径。[config.py](mojie_ops/config.py) 统一校验配置并提供默认值。
+- `applicationPorts` 默认为 `[18088, 18089]`。登记默认选取第一项，也可用 `--port` 选择列表中的端口。各端口必须互不相同，且不得占用网关端口。`drainTimeoutSeconds` 默认为 360 秒，`minFreeBytes` 默认为 1 GiB，以字节配置。
+- [网关 Compose](../deploy/compose.gateway.yaml) 定义网关镜像、容器名、监听地址、端口以及模板和维护页挂载。可在生产环境文件里设置 `MOJIE_GATEWAY_CONTAINER` 和 `MOJIE_GATEWAY_PORT`。运维程序通过 `docker compose config` 读取解析结果。`status` 不需要 Docker。
+- 旧版主机配置中显式填写的 `gatewayContainer` 和 `gatewayPort` 仍优先使用。若要统一从生产环境文件读取，先确认实际网关名称及端口与 Compose 解析结果相同，再从主机配置移除这两个字段。
+- [systemd 服务及定时器](systemd/) 调用运维模块。[应用 Compose](../deploy/compose.prod.yaml) 定义后端维护目录挂载和 Web 端口映射，运维程序选择本次部署的端口并检查只读挂载、回环绑定和数据卷隔离。
 
 ## 备份与恢复
 
@@ -42,7 +50,7 @@ sudo /usr/bin/python3 -m mojie_ops --config /etc/mojie/deploy.json status
 
 ## 隔离演练
 
-准备本地后端镜像、生产版 Web 镜像、生产 Compose 指定的 PostgreSQL 和 SeaweedFS 镜像，以及 `nginx:1.28-alpine`。以下应用镜像名称为示例。
+准备本地后端镜像、生产版 Web 镜像、生产 Compose 指定的 PostgreSQL 和 SeaweedFS 镜像，以及网关 Compose 指定的 Nginx 镜像。以下应用镜像名称为示例。
 
 ```bash
 python3 -m mojie_ops verify-deployment \
@@ -50,7 +58,7 @@ python3 -m mojie_ops verify-deployment \
   --output /tmp/mojie-deployment-report.json
 ```
 
-演练使用随机端口、临时项目和独立数据卷，验证候选启动失败、切换后失败、成功发布、Skill 文件恢复以及重启后保留新写入。程序注入两处故障，不访问 GitHub。结束后清理演练容器和数据卷。报告中的 `root` 指向保留的临时目录，含测试凭据、备份及故障日志，请在排查完成后清理。
+演练复用生产应用和网关的 Compose 文件，使用临时项目、随机端口、独立容器名、临时控制目录和独立数据卷，验证候选启动失败、切换后失败、成功发布、Skill 文件恢复以及重启后保留新写入。程序注入两处故障，不访问 GitHub。结束后清理演练容器和数据卷。报告中的 `root` 指向保留的临时目录，含测试凭据、备份及故障日志，请在排查完成后清理。
 
 ## 开发与测试
 

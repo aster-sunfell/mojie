@@ -2,7 +2,7 @@
 services:
   gateway:
     image: nginx:1.28-alpine
-    container_name: mojie-gateway
+    container_name: "${MOJIE_GATEWAY_CONTAINER:-mojie-gateway}"
     network_mode: host
     restart: unless-stopped
     environment:
@@ -11,5 +11,5 @@ services:
       NGINX_ENVSUBST_FILTER: "MOJIE_GATEWAY_BIND|MOJIE_GATEWAY_PORT"
     volumes:
       - "${MOJIE_CONTROL_DIR:?Set an absolute MOJIE_CONTROL_DIR}:/control:ro,z"
-      - ./gateway:/etc/nginx/templates:ro,z
+      - ./nginx/gateway.conf.template:/etc/nginx/templates/default.conf.template:ro,z
       - ../web/public/maintenance.html:/usr/share/nginx/html/maintenance.html:ro,z

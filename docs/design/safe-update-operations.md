@@ -27,23 +27,25 @@
 
 ## 已登记环境迁移到 ops
 
-已有服务从旧脚本切换时，保留原有状态目录、生产配置、数据卷和维护目录。先暂停 `mojie-update.timer`，确认没有部署或恢复进程运行。将已审核的 `ops/mojie_ops/` 和 `deploy/systemd/` 同步到 `/opt/mojie/` 对应位置，确保只有管理员能修改这些代码。切换完成前保留旧脚本。
+已有服务升级运维工具或从旧脚本切换时，保留原有状态目录、生产配置、数据卷和维护目录。先暂停 `mojie-update.timer`，确认没有部署或恢复进程运行。将已审核的 `ops/mojie_ops/`、`ops/systemd/`、`deploy/compose.gateway.yaml`、`deploy/nginx/gateway.conf.template` 和 `web/public/maintenance.html` 同步到 `/opt/mojie/` 对应位置，确保只有管理员能修改这些代码。切换完成前保留旧脚本。
 
 ```bash
 cd /opt/mojie/ops
 sudo /usr/bin/python3 -m mojie_ops status
 ```
 
-确认阶段为 `COMMITTED` 或 `ROLLED_BACK` 后安装服务并恢复定时器。若显示中断阶段，先按下文恢复，确认服务正常后再继续。
+确认阶段为 `COMMITTED` 或 `ROLLED_BACK` 后安装服务并更新网关。若显示中断阶段，先按下文恢复，确认服务正常后再继续。
 
 ```bash
 cd /opt/mojie/ops
-sudo install -m 644 ../deploy/systemd/mojie-{recover,update}.service /etc/systemd/system/
+sudo install -m 644 systemd/mojie-{recover,update}.service /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl start mojie-update.timer
+cd /opt/mojie
+test -f deploy/nginx/gateway.conf.template && test -f web/public/maintenance.html &&
+  sudo docker compose --env-file /etc/mojie/production.env -f deploy/compose.gateway.yaml -p mojie-gateway up -d --force-recreate gateway
 ```
 
-已登记环境无需重新执行 `register`。两个服务都从 `/opt/mojie/ops` 运行系统 Python，主机无需安装 uv。自动发布应用镜像不会更新宿主机模块和服务文件。
+网关模板改成单文件挂载，首次切换需要重建网关，期间入口会短暂中断。确认网关、维护状态和应用访问正常后，用 `sudo systemctl start mojie-update.timer` 恢复定时更新。已登记环境无需重新执行 `register`，保留原有 `/etc/mojie/deploy.json`。两个服务都从 `/opt/mojie/ops` 运行系统 Python，主机无需安装 uv。自动发布应用镜像不会更新宿主机模块和服务文件。
 
 ## 安装并登记初始环境
 
@@ -52,10 +54,10 @@ sudo systemctl start mojie-update.timer
 ```bash
 sudo install -d -m 700 /etc/mojie /var/lib/mojie-deploy
 sudo install -d -m 755 /var/lib/mojie-deploy/control
-sudo install -m 600 /opt/mojie/deploy/deploy-config.example.json /etc/mojie/deploy.json
+sudo install -m 600 /opt/mojie/ops/config/deploy.example.json /etc/mojie/deploy.json
 ```
 
-配置 `/etc/mojie/deploy.json` 中的仓库、文件路径、两个应用端口和入口端口。将现有生产环境文件保存在 `/etc/mojie/production.env`，权限设为 `600`；在原配置上补充：
+核对 `/etc/mojie/deploy.json` 中的仓库和文件路径。可选的 `applicationPorts`、排空超时及磁盘空间参数见[运维配置](../../ops/README.md#配置来源)。将生产环境文件保存在 `/etc/mojie/production.env`，权限设为 `600`。在原配置上补充以下值。
 
 ```dotenv
 MOJIE_CONTROL_DIR=/var/lib/mojie-deploy/control
@@ -64,7 +66,7 @@ MOJIE_HTTP_PORT=18088
 MOJIE_IMAGE_TAG=包含本次维护支持且CI成功的完整提交SHA
 ```
 
-`18088` 和 `18089` 是两个内部应用端口，`8088` 留给稳定入口。如果旧 Web 当前占用 `8088`，这一步重建 Nginx 会把它移到 `18088`，有一次首次接入的维护中断。
+默认用 `18088` 和 `18089` 作为内部应用端口，`8088` 留给稳定入口。首次启动的 `MOJIE_HTTP_PORT` 应与 `applicationPorts` 的第一项一致，登记后由运维程序选择下一次发布的端口。自定义网关端口和容器名时，在生产环境文件中设置 `MOJIE_GATEWAY_PORT` 和 `MOJIE_GATEWAY_CONTAINER`。如果旧 Web 当前占用 `8088`，这一步重建 Nginx 会把它移到 `18088`，有一次首次接入的维护中断。
 
 首次应用部署仍按现有手动流程进行。已有数据库的迁移与备份约束仍适用，不因使用新脚本而自动消失：
 
@@ -72,7 +74,7 @@ MOJIE_IMAGE_TAG=包含本次维护支持且CI成功的完整提交SHA
 cd /opt/mojie
 sudo docker compose --env-file /etc/mojie/production.env -f deploy/compose.prod.yaml -p mojie-prod pull
 sudo docker compose --env-file /etc/mojie/production.env -f deploy/compose.prod.yaml -p mojie-prod up -d --no-build --wait --wait-timeout 180
-(cd ops && sudo /usr/bin/python3 -m mojie_ops register --project mojie-prod --port 18088)
+(cd ops && sudo /usr/bin/python3 -m mojie_ops register --project mojie-prod)
 sudo docker compose --env-file /etc/mojie/production.env -f deploy/compose.gateway.yaml -p mojie-gateway up -d
 (cd ops && sudo /usr/bin/python3 -m mojie_ops recover)
 ```
@@ -80,14 +82,6 @@ sudo docker compose --env-file /etc/mojie/production.env -f deploy/compose.gatew
 登记要求已有后端支持维护状态接口、挂载指定维护目录，并且运行中的前后端镜像有本仓库对应的 GHCR digest。初始 Compose 项目应使用默认的独立命名卷，不支持导入共享外部卷或共享外部网络。登记保存实际运行镜像和配置，并让写服务由部署程序负责开机恢复。
 
 入口使用 Linux 主机网络访问回环应用端口。SELinux 主机上的维护目录使用共享标签；当前应用不挂载 Docker socket，也不执行 Skill 脚本。
-
-已安装旧路径 `deploy/maintenance.html` 的服务器，需要同步新的 `web/public/maintenance.html` 和 `deploy/compose.gateway.yaml`。确认新文件存在后执行以下命令，重建入口以应用新挂载；重建期间入口会短暂中断。单独发布应用镜像不会完成这次路径迁移。
-
-```bash
-cd /opt/mojie
-test -f web/public/maintenance.html
-sudo docker compose --env-file /etc/mojie/production.env -f deploy/compose.gateway.yaml -p mojie-gateway up -d --force-recreate gateway
-```
 
 ## 配置只读凭据和定时更新
 
@@ -102,9 +96,9 @@ GH_TOKEN=仅用于读取指定仓库发布信息的凭据
 令牌须能读取该仓库 Actions artifacts 和 attestations，授权范围按仓库类型选择最小可用权限。私有镜像登录凭据单独配置，不能把发布或服务器 SSH 权限加到这个令牌上。
 
 ```bash
-sudo install -m 644 /opt/mojie/deploy/systemd/mojie-recover.service /etc/systemd/system/
-sudo install -m 644 /opt/mojie/deploy/systemd/mojie-update.service /etc/systemd/system/
-sudo install -m 644 /opt/mojie/deploy/systemd/mojie-update.timer /etc/systemd/system/
+sudo install -m 644 /opt/mojie/ops/systemd/mojie-recover.service /etc/systemd/system/
+sudo install -m 644 /opt/mojie/ops/systemd/mojie-update.service /etc/systemd/system/
+sudo install -m 644 /opt/mojie/ops/systemd/mojie-update.timer /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now mojie-recover.service
 sudo systemctl enable --now mojie-update.timer
