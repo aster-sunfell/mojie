@@ -14,8 +14,21 @@
 
 ## CI 与发布
 
-[工作流](../.github/workflows/images.yml)在面向 `main` 的 PR、推送至 `main` 和手动触发时运行。它检查文档、前端测试与构建、后端单元和集成测试、运维演练用例及离线评测。模型调用使用模拟服务。
+| 触发方式 | [CI](../.github/workflows/ci.yml) | [Build images](../.github/workflows/images.yml) |
+| --- | --- | --- |
+| 面向 `main` 的 PR | 运行五项检查 | 不发布 |
+| 合并到 `main` | 不重复运行 | 直接构建并发布 |
+| 在 `main` 手动运行 Build images | 重新运行五项检查 | 全部通过后构建并发布 |
+| 在其他分支或标签手动运行 Build images | 运行五项检查 | 不发布 |
 
-测试和决策笔记校验均通过后，只对 `main` 发布镜像。构建 job 使用现有 Dockerfile 并行发布 `backend` 和 `web`，平台为 `linux/amd64`，使用 GitHub Actions 缓存。ARM 服务器需先调整构建平台。CI 使用自带的 `GITHUB_TOKEN`；镜像发布增加 `packages: write`，清单证明 job 使用 `id-token: write` 和 `attestations: write`，无需服务器 SSH 密钥。
+**合并前先启用主分支保护。** 发布工作流会响应任何对 `main` 的推送。GitHub 负责在合并前强制执行检查，发布工作流不会查询此前的 PR 记录。见[检查与发布的分工](../.agents/notes/implemented/process/2026-12-14-pr-checks.md)。
+
+在仓库的 **Settings → Rules → Rulesets** 创建分支规则集，目标为 `main`，状态为 **Active**，绕过列表留空。
+
+1. 开启 **Require a pull request before merging**。个人维护时可将必需批准数设为 0。
+2. 开启 **Require status checks to pass**。添加来自 GitHub Actions 的 `doc-sync`、`backend-test`、`web-test`、`ops-test`、`evals-test`，并勾选 **Require branches to be up to date before merging**。检查名称变更时同步更新规则。
+3. 开启 **Block force pushes** 和 **Restrict deletions**。在 PR 页面确认五项检查都标为必需。镜像构建和发布只在合并后或手动运行时执行，不列入 PR 必需检查。
+
+构建任务使用现有 Dockerfile 并行发布 `backend` 和 `web`，平台为 `linux/amd64`，使用 GitHub Actions 缓存。ARM 服务器需先调整构建平台。镜像发布使用 `GITHUB_TOKEN` 的 `packages: write` 权限，清单证明任务使用 `id-token: write` 和 `attestations: write`，无需服务器 SSH 密钥。
 
 发布成功后，按[手动部署](cookbook/manual-deployment.md)或[自动更新](cookbook/safe-update-operations.md)操作。服务器按所选方式获取发布版本。

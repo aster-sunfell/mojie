@@ -2,7 +2,7 @@
 
 本手册适用于首次部署或尚未接入自动更新的环境。登记到部署程序后，更新与恢复使用 [自动更新操作说明](safe-update-operations.md) 中的指令，避免手动 Compose 操作与管理中的独立环境冲突。
 
-推送至 `main` 触发[测试与镜像发布](../development.md#ci-与发布)。服务器独立拉取镜像。首次部署先等待 [Actions](https://github.com/aster-sunfell/mojie/actions/workflows/images.yml) 全部成功，然后在服务器克隆仓库。
+PR 通过[必需检查](../development.md#ci-与发布)并合并到 `main` 后触发镜像发布。服务器独立拉取镜像。首次部署先等待 [Build images](https://github.com/aster-sunfell/mojie/actions/workflows/images.yml) 成功，然后在服务器克隆仓库。
 
 ```bash
 git clone https://github.com/aster-sunfell/mojie.git

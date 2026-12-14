@@ -8,7 +8,7 @@ Status: implemented
 
 ## 决策
 
-两个应用镜像都发布成功后，[工作流](../../../../.github/workflows/images.yml)才发布带证明的统一清单。[主机验签程序](../../../../ops/mojie_ops/release.py)在部署前检查工作流身份、源码、仓库及镜像摘要。
+[合并前检查](2026-12-14-pr-checks.md)与发布分开。两个应用镜像都发布成功后，[工作流](../../../../.github/workflows/images.yml)才发布带证明的统一清单。[主机验签程序](../../../../ops/mojie_ops/release.py)在部署前检查工作流身份、源码、仓库及镜像摘要。
 
 ## 备选方案
 
