@@ -30,7 +30,7 @@ python3 -m mojie_ops backup --help
 sudo /usr/bin/python3 -m mojie_ops --config /etc/mojie/deploy.json status
 ```
 
-已有服务器请按[迁移说明](../docs/design/safe-update-operations.md#已登记环境迁移到-ops)同步宿主机模块和 systemd 服务。保留现有 `state.json`、版本 3 的备份和发布契约 4。自动发布应用镜像不会安装这些文件。
+已有服务器请按[迁移说明](../docs/cookbook/safe-update-operations.md#已登记环境迁移到-ops)同步宿主机模块和 systemd 服务。保留现有 `state.json`、版本 3 的备份和发布契约 4。自动发布应用镜像不会安装这些文件。
 
 ## 配置来源
 
@@ -44,8 +44,8 @@ sudo /usr/bin/python3 -m mojie_ops --config /etc/mojie/deploy.json status
 
 手动备份及恢复演练单独读取 `--compose-file` 和 `--env-file`，默认使用仓库的 `deploy/compose.prod.yaml` 和 `deploy/.env.prod`。手动备份默认项目名为 `mojie-prod`，已自动更新过的服务器需要传入当前活动项目名。操作前确认没有并行部署。
 
-- 本地开发时先停止 Java 后端并保持 PostgreSQL、SeaweedFS 运行。示例见[本地备份](../docs/design/conversation-skills-operations.md#本地备份)。
-- [生产备份与恢复演练](../docs/design/conversation-skills-operations.md#生产备份与恢复演练)使用新建的私有目录。独立备份结束后会尝试重新启动原先运行的后端。`--keep-stopped` 将恢复服务的责任交给调用方，失败时也会保持停止。
+- 本地开发时先停止 Java 后端并保持 PostgreSQL、SeaweedFS 运行。示例见[本地备份](../docs/cookbook/conversation-skills-operations.md#本地备份)。
+- [生产备份与恢复演练](../docs/cookbook/conversation-skills-operations.md#生产备份与恢复演练)使用新建的私有目录。独立备份结束后会尝试重新启动原先运行的后端。`--keep-stopped` 将恢复服务的责任交给调用方，失败时也会保持停止。
 - 备份包含业务数据和对象文件。仅在 `complete.json` 写入并通过校验后用于恢复。另行保管供应商加密密钥和生产配置。
 
 ## 隔离演练
@@ -58,7 +58,7 @@ python3 -m mojie_ops verify-deployment \
   --output /tmp/mojie-deployment-report.json
 ```
 
-演练复用生产应用和网关的 Compose 文件，使用临时项目、随机端口、独立容器名、临时控制目录和独立数据卷，验证候选启动失败、切换后失败、成功发布、Skill 文件恢复以及重启后保留新写入。程序注入两处故障，不访问 GitHub。结束后清理演练容器和数据卷。报告中的 `root` 指向保留的临时目录，含测试凭据、备份及故障日志，请在排查完成后清理。
+[演练与部署共用配置](../.agents/notes/implemented/process/2026-12-14-compose-ownership.md)。演练复用生产应用和网关的 Compose 文件，使用临时项目、随机端口、独立容器名、临时控制目录和独立数据卷，验证候选启动失败、切换后失败、成功发布、Skill 文件恢复以及重启后保留新写入。程序注入两处故障，不访问 GitHub。结束后清理演练容器和数据卷。报告中的 `root` 指向保留的临时目录，含测试凭据、备份及故障日志，请在排查完成后清理。
 
 ## 开发与测试
 

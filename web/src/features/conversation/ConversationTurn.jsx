@@ -25,7 +25,7 @@ export function ConversationTurn({ message, reply, job, onRetry, canRetry, conne
   const assistant = reply || (!user ? message : null)
   const status = job?.status || message.status
   const failed = ['FAILED', 'CANCELLED'].includes(status)
-  const answer = assistant?.content || (status === 'SUCCEEDED' ? job?.analysis : '')
+  const answer = assistant?.content || (status === 'SUCCEEDED' ? job?.answer : '')
   return <>
     {user && <article className="conversationMessage user" aria-label="你的消息" tabIndex={0}>
       <div className="userBubble">

@@ -52,7 +52,7 @@ public final class ReplyJobCompletionService {
             return replyJobs.existingTerminal(replyJobId, row.status());
           if (recovering && !replyJobs.needsRecovery(replyJobId))
             return new TerminalResult(row.status(), null, null);
-          String status, code = null, detail = null, analysis = null;
+          String status, code = null, detail = null, answer = null;
           List<Candidate> candidates = List.of();
           if (row.cancelRequested()) status = "CANCELLED";
           else if (row.deadlineReached()) {
@@ -88,11 +88,11 @@ public final class ReplyJobCompletionService {
               throw new IllegalStateException("Only a running task can succeed");
             validateSuccess(replyJobId, row, completed);
             status = "SUCCEEDED";
-            analysis = completed.analysis();
+            answer = completed.answer();
             candidates = completed.candidates();
           } else throw new IllegalArgumentException("Unknown loop outcome");
           replyJobs.finishAttempt(replyJobId, "LEASE_EXPIRED".equals(code) ? "INTERRUPTED" : status, code);
-          requireOne(replyJobs.updateTerminal(replyJobId, status, analysis, code, detail));
+          requireOne(replyJobs.updateTerminal(replyJobId, status, answer, code, detail));
           String proposalId = null;
           List<String> proposalIds = new ArrayList<>();
           for (Candidate candidate : candidates) {
@@ -164,8 +164,8 @@ public final class ReplyJobCompletionService {
   }
 
   private void validateSuccess(String replyJobId, ReplyJobRecord row, LoopOutcome.Completed completed) {
-    if (completed.analysis() == null || completed.analysis().isBlank())
-      throw new IllegalStateException("Empty analysis");
+    if (completed.answer() == null || completed.answer().isBlank())
+      throw new IllegalStateException("Empty answer");
     if (row.modelCalls() != completed.modelCalls()
         || row.toolCalls() != completed.toolCalls()
         || row.toolText() != completed.toolTextCodePoints())

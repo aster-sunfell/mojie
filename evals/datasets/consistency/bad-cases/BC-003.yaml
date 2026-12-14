@@ -11,4 +11,4 @@ discovered:
 actual: 最终回答暴露 finalResponseRequired
 expected: 面向作者表达，不展示内部调度字段
 evidence:
-- docs/verification/agent-loop-deepseek-v3.2-review-2026-10-01.json
+- evals/evidence/agent-loop-deepseek-v3.2-review-2026-10-01.json

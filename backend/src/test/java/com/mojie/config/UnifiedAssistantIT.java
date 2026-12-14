@@ -76,11 +76,13 @@ class UnifiedAssistantIT {
         var conversation = service.create(project.get());
         var first = service.send(conversation.id(), send("评价当前书名", 0));
         var snapshot = await(agent, first.replyJobId(), "SUCCEEDED");
-        assertEquals("原书名分析完成", snapshot.get("analysis"));
+        assertEquals("原书名分析完成", snapshot.get("answer"));
         assertEquals(2, snapshot.get("toolCallCount"));
         assertNull(snapshot.get("proposalId"));
         assertNull(snapshot.get("contextChapterId"));
         var trace = tree(encode(agent.query().trace(first.replyJobId())));
+        assertEquals(snapshot.get("answer"), trace.required("answer").asText());
+        assertFalse(trace.has("analysis"));
         assertEquals(2, trace.path("steps").size());
         for (var step : trace.path("steps")) {
           assertEquals("read_project", step.path("toolName").asText());
@@ -102,7 +104,7 @@ class UnifiedAssistantIT {
         var next = service.send(conversation.id(),
             send("再评价当前书名", service.get(conversation.id()).lastSeq()));
         snapshot = await(agent, next.replyJobId(), "SUCCEEDED");
-        assertEquals("新书名分析完成", snapshot.get("analysis"));
+        assertEquals("新书名分析完成", snapshot.get("answer"));
         assertEquals(1, snapshot.get("toolCallCount"));
         assertEquals(5, calls.get());
         assertTrue(requests.get(3).messages().toString().contains("原书名😀"));

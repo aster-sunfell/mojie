@@ -37,7 +37,7 @@ class SkillPolicyTest {
 
   @Test
   void publishedGuideTemplateCanBeImportedWithoutUnsupportedRequirements() throws Exception {
-    String guide = Files.readString(Path.of("../docs/user-guide/skills.md"));
+    String guide = Files.readString(Path.of("../docs/user/skills.md"));
     String template = guide.split("```markdown\\n", 2)[1].split("\\n```", 2)[0];
     var published =
         new ObjectSkillStorage(objects)

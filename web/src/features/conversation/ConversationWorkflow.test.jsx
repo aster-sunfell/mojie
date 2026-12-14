@@ -67,7 +67,7 @@ function setup({ initial = [], initialMessages = {}, result = 'SUCCEEDED', befor
         if (!receipt) {
           const replyJobId = `r${Object.keys(replyJobs).length + 1}`, seq = ++c.lastSeq
           replyJobs[replyJobId] = { id: replyJobId, conversationId: id, taskType: 'ASSISTANT', contextChapterId: body.contextChapterId, contextVersion: body.contextVersion,
-            status: result, baseVersion: body.contextVersion, instruction: body.content, lastEventSeq: 1, steps: [], sources: [], analysis: result === 'SUCCEEDED' ? '已核对正文' : null }
+            status: result, baseVersion: body.contextVersion, instruction: body.content, lastEventSeq: 1, steps: [], sources: [], answer: result === 'SUCCEEDED' ? '已核对正文' : null }
           records[id].push({ id: `u${replyJobId}`, seq, role: 'USER', content: body.content, clientRequestId: body.clientRequestId, replyJobId, status: result })
           if (result === 'SUCCEEDED') records[id].push({ id: `a${replyJobId}`, seq: ++c.lastSeq, role: 'ASSISTANT', content: '已核对正文', replyJobId, status: result })
           else c.activeReplyJobId = replyJobId
@@ -108,6 +108,7 @@ function assistant() {
 }
 function tab(name) { fireEvent.click(screen.getByRole('tab', { name })) }
 async function openChat() {
+  await screen.findByRole('button', { name: '写作助手', exact: true })
   if (screen.queryByRole('textbox', { name: '对话消息' })) return
   const id = localStorage.getItem('mojie:conversation:p')
   if (id) await select(id)
@@ -119,6 +120,7 @@ async function ready(text = '核对前文') {
   await waitFor(() => expect(send().disabled).toBe(false))
 }
 async function select(id) {
+  await screen.findByRole('button', { name: '写作助手', exact: true })
   assistant()
   await waitFor(() => expect(document.querySelector(`[data-conversation-id="${id}"]`)).not.toBeNull())
   fireEvent.click(document.querySelector(`[data-conversation-id="${id}"]`))
@@ -314,15 +316,15 @@ test('assistant commentary and tools stay in one assistant region as the final r
   ])
   const tool = assistant.querySelector('.conversationToolActivity')
   expect(tool.querySelector('summary')).toBeNull()
-  job.status = 'SUCCEEDED'; job.analysis = '人物动机有一处需要补充。'; job.lastEventSeq = 3
+  job.status = 'SUCCEEDED'; job.answer = '人物动机有一处需要补充。'; job.lastEventSeq = 3
   state.conversations.d1.activeReplyJobId = null; state.conversations.d1.lastSeq = 2
   state.records.d1[0].status = 'SUCCEEDED'
-  state.records.d1.push({ id: 'a-r1', seq: 2, role: 'ASSISTANT', content: job.analysis, replyJobId: 'r1', status: 'SUCCEEDED' })
+  state.records.d1.push({ id: 'a-r1', seq: 2, role: 'ASSISTANT', content: job.answer, replyJobId: 'r1', status: 'SUCCEEDED' })
   await act(async () => { FakeEventSource.instances.get('r1').dispatchEvent(new MessageEvent('reply.finished', { data: JSON.stringify({ schemaVersion: 3, replyJobId: 'r1', seq: 3 }) })) })
-  await screen.findByText(job.analysis)
+  await screen.findByText(job.answer)
   expect(document.querySelector('.conversationMessage.assistant')).toBe(assistant)
   expect(assistant.querySelector('.conversationToolActivity')).toBe(tool)
-  expect(screen.getAllByText(job.analysis)).toHaveLength(1)
+  expect(screen.getAllByText(job.answer)).toHaveLength(1)
   expect(assistant.querySelector('.assistantProgress')).toBeNull()
   expect(screen.queryByText('执行详情')).toBeNull()
   expect(assistant.textContent).not.toMatch(/模型 \d|工具 \d/)
@@ -397,11 +399,12 @@ test('whitespace and over-limit text are blocked while Unicode code points count
 })
 
 test('missing model metadata recovers without losing the input', async () => {
-  vi.useFakeTimers()
   let available = false
-  await act(async () => { setup({ capabilities: () => ({ modelMetadataAvailable: available }) }) })
-  await openChat()
-  await act(async () => {})
+  setup({ capabilities: () => ({ modelMetadataAvailable: available }) })
+  await screen.findByRole('button', { name: '写作助手', exact: true })
+  const newChat = assistant().getByRole('button', { name: '新对话' })
+  vi.useFakeTimers()
+  await act(async () => { fireEvent.click(newChat) })
   expect(screen.getByText('模型信息暂不可用，请稍后重试；章节和设定仍可编辑。')).toBeTruthy()
   fireEvent.change(input(), { target: { value: '恢复后发送' } }); expect(send().disabled).toBe(true)
   available = true
@@ -421,7 +424,7 @@ test('a later chat reply preserves the explicitly opened proposal and saved sugg
   tab('第一章')
   expect(screen.getByRole('textbox', { name: '章节正文' }).value).toBe('改写正文')
   tab('审阅 · 第一章')
-  expect(screen.getByRole('button', { name: /已应用 · 版本/ })).toBeTruthy()
+  expect(screen.getByRole('button', { name: /已应用并保存 · 版本/ })).toBeTruthy()
   expect(state.saves).toHaveLength(1)
   expect(state.saves[0]).toMatchObject({ content: '改写正文',
     proposalReviews: [{ proposalId: 'q-r1', decisions: [{ itemId: 0, status: 'APPLIED' }] }] })

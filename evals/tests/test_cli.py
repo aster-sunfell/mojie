@@ -54,7 +54,7 @@ class Server:
             if self.outcome == "ERROR":
                 return httpx.Response(503, text="private details")
             return response(
-                {"status": self.outcome, "analysis": "林舟怕火", "proposals": []}
+                {"status": self.outcome, "answer": "林舟怕火", "proposals": []}
             )
         if path.endswith("/trace"):
             assert request.headers["X-Mojie-Diagnostic-Token"] == "secret-trace"
@@ -108,6 +108,7 @@ def test_repeat_preserves_failed_attempts_and_excludes_secrets(tmp_path):
     assert run(server, out, "--repeat", "3") == 1
     summary = load(out / "summary.json")["total"]
     assert summary["outcomes"] == {"harness_error": 1, "job_failure": 1, "pass": 1}
+    assert load(out / "cases/conversation-001-003.json")["turns"][-1]["answer"] == "林舟怕火"
     assert summary["inputTokens"] == 16
     assert summary["outputTokens"] == 8
     assert summary["quality"] == {"pending": 1}

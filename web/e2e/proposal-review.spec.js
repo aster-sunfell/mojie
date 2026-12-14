@@ -7,7 +7,7 @@ async function mockReview(page, { baseContent = base, currentContent = baseConte
   const job = { id: 'r', projectId: 'p', targetChapterId: 'c', status: 'SUCCEEDED', proposalId: 'q',
     proposals: [{ proposalId: 'q', targetChapterId: 'c', targetType: 'CHAPTER', targetTitle: chapter.title,
       proposalStatus: 'PENDING', operation: 'UPDATE', remainingItemCount: changes.length }], queuedAt: '2026-10-01T00:00:00Z', lastEventSeq: 1, steps: [], sources: [],
-    analysis: '人物设定中林舟不会游泳，建议改为过桥；灯笼颜色应与前文一致。' }
+    answer: '人物设定中林舟不会游泳，建议改为过桥；灯笼颜色应与前文一致。' }
   const items = changes.map(([before, after], id) => {
     const start = baseContent.indexOf(before), end = start + before.length
     return { id, before, after, start, end, lineNumber: baseContent.slice(0, start).split('\n').length,
@@ -42,7 +42,7 @@ async function mockReview(page, { baseContent = base, currentContent = baseConte
     if (path === '/system/maintenance') return data({ active: false })
     if (path === '/projects/p/conversations') return data({ items: [conversation], nextCursor: null })
     if (path === '/conversations/d') return data(conversation)
-    if (path === '/conversations/d/messages') return data({ items: [{ id: 'm', seq: 2, replyJobId: 'r', role: 'ASSISTANT', content: job.analysis }], nextCursor: null })
+    if (path === '/conversations/d/messages') return data({ items: [{ id: 'm', seq: 2, replyJobId: 'r', role: 'ASSISTANT', content: job.answer }], nextCursor: null })
     if (path === '/skills/references') return data({ items: [], nextCursor: null })
     if (path === '/conversation-reply-jobs/r/resources') return data({ skills: [] })
     if (path === '/system/capabilities') return data({ agentConfigured: true, modelId: 'writing-model' })
@@ -93,7 +93,7 @@ for (const width of [1280, 390]) {
     await reviewTab.click()
     await expect(candidate).toHaveValue('林舟沿着缆索过了桥。')
     await page.getByRole('button', { name: '应用全部' }).click()
-    await expect(first.getByRole('button', { name: /已应用 · 版本 2/ })).toHaveAttribute('aria-expanded', 'false')
+    await expect(first.getByRole('button', { name: /已应用并保存 · 版本 2/ })).toHaveAttribute('aria-expanded', 'false')
     if (width <= 640) await page.getByRole('button', { name: '管理标签' }).click()
     await chapterTab.click()
     await expect(page.locator('.editor')).toHaveValue(state.chapter.content)
@@ -107,7 +107,7 @@ for (const width of [1280, 390]) {
     await expect(activeReview).toHaveCount(1)
     await page.reload()
     await expect(activeReview).toBeVisible()
-    await expect(first.getByRole('button', { name: /已应用/ })).toBeVisible()
+    await expect(first.getByRole('button', { name: /已应用并保存/ })).toBeVisible()
   })
 }
 
@@ -299,7 +299,7 @@ test('apply all preserves a same-position manual change and allows direct confli
   await expect(page.locator('.inlineChange')).toHaveCount(2)
   await expect(page.locator('.inlineChange').last()).toContainText('需要手动确认')
   await page.getByRole('button', { name: '应用全部', exact: true }).click()
-  await expect(page.getByRole('status')).toContainText('1 处已应用，1 处需要手动确认')
+  await expect(page.getByRole('status')).toContainText('1 处已应用并保存，1 处需要手动确认')
   const current = page.getByRole('textbox', { name: '修改 2 当前正文' })
   await expect(current).toHaveValue('他拿起紫灯。')
   await current.fill('他拿起墨色灯。')

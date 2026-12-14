@@ -46,7 +46,7 @@ def execute(api: API, sample: Sample, entry, checkpoint, limit):
             job = api.observe(job_id, limit)
             turn.update(
                 status=job["status"],
-                analysis=job.get("analysis"),
+                answer=job["answer"],
                 processDurationMs=job.get("processDurationMs"),
             )
             checkpoint()

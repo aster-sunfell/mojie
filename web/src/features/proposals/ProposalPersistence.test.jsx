@@ -67,7 +67,7 @@ function setup({ beforeSave, content = base } = {}) {
   return { chapter, proposal, writes }
 }
 async function open() {
-  fireEvent.click(screen.getByRole('button', { name: '写作助手', exact: true }))
+  fireEvent.click(await screen.findByRole('button', { name: '写作助手', exact: true }))
   fireEvent.click(await screen.findByRole('button', { name: '打开对话：历史任务' }))
   fireEvent.click(await screen.findByRole('button', { name: '审阅', exact: true }))
   await screen.findByRole('textbox', { name: '修改 1 建议（应用前可编辑）' })
@@ -94,10 +94,10 @@ test('applying edited suggestions saves the current manual draft and survives re
   expect(document.querySelector('.composerProposals')).toBeNull()
   expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true)
   cleanup(); render(<App />)
-  fireEvent.click(await screen.findByRole('button', { name: /修改 1.*已应用/ }))
+  fireEvent.click(await screen.findByRole('button', { name: /修改 1.*已应用并保存/ }))
   await screen.findByRole('textbox', { name: '修改 1 后的正文' })
   expect(screen.getByRole('textbox', { name: '修改 1 后的正文' }).value).toBe('自定义甲。')
-  expect(changes().every(element => element.textContent.includes('已应用 · 版本 2'))).toBe(true)
+  expect(changes().every(element => element.textContent.includes('已应用并保存 · 版本 2'))).toBe(true)
 })
 
 test('ignoring all saves decisions immediately without changing content or chapter version', async () => {
@@ -124,7 +124,7 @@ test('consecutive applications queue writes with returned versions and preserve 
   apply(1)
   expect(state.writes).toHaveLength(1)
   expect(document.querySelector('.composerProposals')).toBeTruthy()
-  expect(screen.queryByText('已应用 · 版本 2')).toBeNull()
+  expect(screen.queryByText('已应用并保存 · 版本 2')).toBeNull()
   fireEvent.change(screen.getByRole('textbox', { name: '修改 2 后的正文' }), { target: { value: '新乙。继续输入。' } })
   await act(async () => { first.resolve() })
   await waitFor(() => expect(state.writes).toHaveLength(2))
@@ -134,8 +134,8 @@ test('consecutive applications queue writes with returned versions and preserve 
   expect(state.chapter.content).toBe(base.replace('甲', '新甲').replace('乙', '新乙'))
   expect(screen.getByRole('textbox', { name: '修改 2 后的正文' }).value).toBe('新乙。继续输入。')
   expect(header()).toContain('未保存')
-  expect(changes()[0].textContent).toContain('已应用 · 版本 2')
-  expect(changes()[1].textContent).toContain('已应用 · 版本 3')
+  expect(changes()[0].textContent).toContain('已应用并保存 · 版本 2')
+  expect(changes()[1].textContent).toContain('已应用并保存 · 版本 3')
 })
 
 test('a failed write stops queued applications, preserves edits and retries all pending decisions', async () => {
@@ -176,7 +176,7 @@ test('apply all saves only safe edits and manual resolution saves the remaining 
   const state = setup({ content: base.replace('乙', '丙') })
   await open()
   fireEvent.click(screen.getByRole('button', { name: '应用全部' }))
-  await screen.findByText('1 处已应用，1 处需要手动确认，已保留当前内容。')
+  await screen.findByText('1 处已应用并保存，1 处需要手动确认，已保留当前内容。')
   expect(state.chapter.content).toBe(base.replace('甲', '新甲').replace('乙', '丙'))
   expect(state.proposal.status).toBe('PARTIALLY_APPLIED')
   fireEvent.change(screen.getByRole('textbox', { name: '修改 2 当前正文' }), { target: { value: '手动确认的文字。' } })

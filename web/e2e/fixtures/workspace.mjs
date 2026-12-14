@@ -1,14 +1,14 @@
 export async function mockWorkspace(page, { history = true,
-  analysis = '已核对人物设定和前文章节。林舟的行动与已知经历相符，暂未发现明显矛盾。', saveFailure = false } = {}) {
+  answer = '已核对人物设定和前文章节。林舟的行动与已知经历相符，暂未发现明显矛盾。', saveFailure = false } = {}) {
   const chapters = [
     { id: 'c', title: '第一章 · 雨夜', chapterOrder: 1, version: 3, content: ('林舟推开窗，看见雨落在街道上。\n\n').repeat(40) },
     { id: 'c2', title: '第二章 · 故人', chapterOrder: 2, version: 1, content: '次日，林舟与故人在桥边重逢。' },
   ]
   const conversations = history ? [{ id: 'd', title: '雨夜章节讨论', lastSeq: 2, version: 1 }] : []
   const replyJobs = history ? [{ id: 'old', status: 'SUCCEEDED', targetChapterId: 'c', taskType: 'CHAPTER_REVIEW', baseVersion: 3,
-    instruction: '检查人物设定与前文是否矛盾。', analysis, lastEventSeq: 1, activities: [], proposals: [] }] : []
+    instruction: '检查人物设定与前文是否矛盾。', answer, lastEventSeq: 1, activities: [], proposals: [] }] : []
   const messages = history ? { d: [{ id: 'u-old', role: 'USER', content: replyJobs[0].instruction, seq: 1, replyJobId: 'old', status: 'SUCCEEDED' },
-    { id: 'a-old', role: 'ASSISTANT', content: analysis, seq: 2, replyJobId: 'old', status: 'SUCCEEDED' }] } : {}
+    { id: 'a-old', role: 'ASSISTANT', content: answer, seq: 2, replyJobId: 'old', status: 'SUCCEEDED' }] } : {}
   const writes = [], saves = [], cancelled = [], creates = []
   if (history) await page.addInitScript(() => { if (!localStorage.getItem('mojie:mock:conversation:p')) localStorage.setItem('mojie:mock:conversation:p', 'd') })
   await page.route('**/api/v1/**', async route => {

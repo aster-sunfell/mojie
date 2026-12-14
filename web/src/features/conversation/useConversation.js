@@ -1,7 +1,7 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { api, readableError } from '../../shared/api/client.js'
 import { AccountContext } from '../account/AccountBoundary.jsx'
-import { useReplyJob } from '../agent/useReplyJob.js'
+import { loadReplyJob, useReplyJob } from '../agent/useReplyJob.js'
 import { active } from '../agent/status.js'
 import { cp } from '../../shared/utils/text.js'
 
@@ -90,7 +90,7 @@ export function useConversation({ projectId, capabilities, initialId, draftKey, 
     const ids = [...new Set(all.map(m => m.replyJobId).filter(Boolean))]
     // Published proposals can change after the reply has finished.
     const snapshots = await Promise.allSettled(ids.filter(key => !replyJobCache.current[key] || active(replyJobCache.current[key].status) || replyJobCache.current[key].proposals?.length)
-      .map(key => api(`/conversation-reply-jobs/${key}`)))
+      .map(loadReplyJob))
     if (!mounted.current || scope.current !== currentId || counter.current !== token) return
     const pending = draftRef.current.pending
     if (!submitting.current && pending && all.some(m => m.clientRequestId === pending.clientRequestId))
@@ -143,7 +143,7 @@ export function useConversation({ projectId, capabilities, initialId, draftKey, 
     }, 3000)
     return () => { disposed = true; window.clearInterval(timer) }
   }, [id, conversation?.titleJobStatus])
-  const taskActive = Boolean(conversation?.activeReplyJobId || replyJobs[replyJobId] && active(replyJobs[replyJobId].status))
+  const replyJobActive = Boolean(conversation?.activeReplyJobId || replyJobs[replyJobId] && active(replyJobs[replyJobId].status))
   const unavailableReason = !capabilities ? '正在连接写作助手…' : capabilities.unavailable ? '暂时无法连接写作助手，请稍后重试。'
     : !capabilities.agentConfigured ? '请在设置中的「模型供应商」配置默认模型。'
       : capabilities.modelMetadataAvailable === false ? '模型信息暂不可用，请稍后重试；章节和设定仍可编辑。' : ''
@@ -168,7 +168,7 @@ export function useConversation({ projectId, capabilities, initialId, draftKey, 
   async function send(skillMentions = draft.mentions) {
     const originalDraft = draftRef.current
     const content = draftContent(originalDraft)
-    if (submitting.current || mutating.current || busy || loading || id && !conversation || taskActive || unavailableReason || options.current.projectBusy
+    if (submitting.current || mutating.current || busy || loading || id && !conversation || replyJobActive || unavailableReason || options.current.projectBusy
       || !content.trim() || cp(content) > 8000) return
     submitting.current = true; setBusy(true); setError('')
     let currentId = scope.current
@@ -238,6 +238,6 @@ export function useConversation({ projectId, capabilities, initialId, draftKey, 
     })
   }
   return { id, conversation, messages, replyJobs, draft, unavailableReason, capabilities,
-    loading, busy, error: error || live.error, taskActive, cancelRequested,
+    loading, busy, error: error || live.error, replyJobActive, cancelRequested,
     connection: live.connection, updateDraft, send, stop, retry }
 }

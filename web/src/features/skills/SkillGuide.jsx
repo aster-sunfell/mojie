@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { Markdown } from '../../shared/ui/Markdown.jsx'
-import guide from '../../../../docs/user-guide/skills.md?raw'
+import guide from '../../../../docs/user/skills.md?raw'
 
 const template = guide.match(/```markdown\r?\n([\s\S]*?)\r?\n```/)[1]
 

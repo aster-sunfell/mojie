@@ -184,15 +184,15 @@ public final class AgentLoop {
           if (!context.requiredSkillsProvided())
             return new LoopOutcome.Failed(
                 "SKILL_GUIDANCE_REQUIRED", "Explicitly mentioned Skill guidance was not consumed");
-          String analysis = response.text();
-          if (analysis == null || analysis.isBlank())
-            return new LoopOutcome.Failed("INVALID_MODEL_RESPONSE", "Empty final analysis");
+          String answer = response.text();
+          if (answer == null || answer.isBlank())
+            return new LoopOutcome.Failed("INVALID_MODEL_RESPONSE", "Empty final answer");
           // A successful read is useful to this conclusion only if a later model request consumed
           // its reply.
           stop = stop(input);
           if (stop != null) return stop;
           return new LoopOutcome.Completed(
-              analysis, modelCalls, toolCalls, toolText, context.candidates());
+              answer, modelCalls, toolCalls, toolText, context.candidates());
         }
         if (finalOnly && modelCalls < limits.maxModelCalls()) {
           abort(replyJobId, callIndex, batch, "TOOL_LOOP_STOPPED");

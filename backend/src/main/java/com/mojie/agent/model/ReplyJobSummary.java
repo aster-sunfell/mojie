@@ -12,7 +12,7 @@ public record ReplyJobSummary(
     String queuedAt,
     String startedAt,
     String finishedAt,
-    String analysis,
+    String answer,
     String errorCode,
     String errorDetail,
     long lastEventSeq,
@@ -29,7 +29,7 @@ public record ReplyJobSummary(
     fields.put("queuedAt", queuedAt);
     fields.put("startedAt", startedAt);
     fields.put("finishedAt", finishedAt);
-    fields.put("analysis", analysis);
+    fields.put("answer", answer);
     fields.put("errorCode", errorCode);
     fields.put("errorDetail", errorDetail);
     fields.put("lastEventSeq", lastEventSeq);

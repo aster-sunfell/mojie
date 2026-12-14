@@ -50,13 +50,16 @@ class ConversationStreamingIT {
               .path("replyJobId").asText();
           try {
             JsonNode draft = awaitDraft(base, job);
+            assertTrue(draft.required("answer").isNull());
+            assertFalse(draft.has("analysis"));
+            assertFalse(draft.has("output"));
             assertEquals("RUNNING", draft.path("status").asText());
-            assertEquals("第一段😀", draft.path("output").path("text").asText());
-            assertEquals(Set.of("id", "text"), draft.path("output").properties().stream()
+            assertEquals("第一段😀", draft.path("replyDraft").path("text").asText());
+            assertEquals(Set.of("id", "text"), draft.path("replyDraft").properties().stream()
                 .map(Map.Entry::getKey).collect(java.util.stream.Collectors.toSet()));
             assertFalse(draft.has("steps"));
             assertFalse(draft.has("modelCallCount"));
-            assertEquals("第一段😀", request(base, "GET", "/conversation-reply-jobs/" + job, null).path("output").path("text").asText());
+            assertEquals("第一段😀", request(base, "GET", "/conversation-reply-jobs/" + job, null).path("replyDraft").path("text").asText());
             try (InputStream replay = http.send(HttpRequest.newBuilder(URI.create(base + "/conversation-reply-jobs/" + job + "/events?afterSeq=0"))
                 .header("Cookie",cookie).timeout(Duration.ofSeconds(3)).build(), HttpResponse.BodyHandlers.ofInputStream()).body();
                  var worker = Executors.newSingleThreadExecutor()) {
@@ -71,7 +74,7 @@ class ConversationStreamingIT {
               });
               JsonNode delta = event.get(3, TimeUnit.SECONDS);
               assertEquals(3, delta.path("schemaVersion").asInt());
-              assertEquals(draft.path("output"), delta.path("payload"));
+              assertEquals(draft.path("replyDraft"), delta.path("payload"));
             }
             if (attempt == 1) {
               for (String suffix : List.of("", "/events", "/resources", "/trace")) {
@@ -96,11 +99,16 @@ class ConversationStreamingIT {
             if (attempt == 2) request(base, "POST", "/conversation-reply-jobs/" + job + "/cancel", null);
             else provider.release.countDown();
             JsonNode terminal = awaitTerminal(base, job);
+            assertFalse(terminal.has("analysis"));
+            assertFalse(terminal.has("output"));
             assertEquals(attempt == 1 ? "SUCCEEDED" : attempt == 2 ? "CANCELLED" : "FAILED", terminal.path("status").asText());
             if (attempt == 1) {
-              assertTrue(terminal.path("output").isNull());
-              assertEquals("第一段😀第二段", terminal.path("analysis").asText());
-            } else assertEquals("第一段😀", terminal.path("output").path("text").asText());
+              assertTrue(terminal.path("replyDraft").isNull());
+              assertEquals("第一段😀第二段", terminal.path("answer").asText());
+            } else {
+              assertTrue(terminal.required("answer").isNull());
+              assertEquals("第一段😀", terminal.path("replyDraft").path("text").asText());
+            }
             JsonNode messages = request(base, "GET", "/conversations/" + conversation + "/messages", null).path("items");
             int replies = 0;
             for (JsonNode message : messages) if (job.equals(message.path("replyJobId").asText()) && "ASSISTANT".equals(message.path("role").asText())) {
@@ -120,7 +128,7 @@ class ConversationStreamingIT {
     long deadline = System.nanoTime() + Duration.ofSeconds(8).toNanos();
     do {
       JsonNode snapshot = request(base, "GET", "/conversation-reply-jobs/" + job, null);
-      if (snapshot.path("output").path("text").asText().equals("第一段😀")) return snapshot;
+      if (snapshot.path("replyDraft").path("text").asText().equals("第一段😀")) return snapshot;
       assertTrue(Set.of("QUEUED", "RUNNING").contains(snapshot.path("status").asText()), snapshot.toString());
       Thread.sleep(20);
     } while (System.nanoTime() < deadline);

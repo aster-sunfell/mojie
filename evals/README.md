@@ -31,14 +31,14 @@ uv run pytest
 | [上下文](datasets/context/rubric.md) | [记住更正后的口令](datasets/context/cases/context-001.yaml) | — |
 | [Skill](datasets/skills/rubric.md) | [显式引用并遵循指导](datasets/skills/cases/skills-001.yaml) | — |
 
-前三组保留原来的五条 Agent Loop 指令与目标正文。多建议样本根据[历史记录](../docs/verification/create-multiple-proposals-2026-10-12.md)重建了故事构思。历史问题初始标记为 `investigating`，当前版本能否复现仍需实测。上下文样本覆盖历史信息更正，尚未覆盖触发压缩后的长对话。
+前三组保留原来的五条 Agent Loop 指令与目标正文。多建议样本根据[历史记录](evidence/create-multiple-proposals-2026-10-12.md)重建了故事构思。历史问题初始标记为 `investigating`，当前版本能否复现仍需实测。上下文样本覆盖历史信息更正，尚未覆盖触发压缩后的长对话。
 
 ## 运行评测
 
 **运行会创建测试数据并可能产生费用。** 请使用独立的后端实例、空测试库、测试桶和专用测试账号。每次尝试都会新建作品与会话，保留建议草稿和失败任务供排查。评测程序不会采纳建议。Skill 场景会临时导入、启用一个随机命名的 Skill，结束时删除该项。测试账号原有的已启用 Skill 会影响模型输入，建议从空账号开始。
 
 1. 在隔离后端启用 `MOJIE_DEV_TRACE=true`，设置 `MOJIE_DEV_TRACE_TOKEN`。诊断接口仅供受控环境使用。
-2. 用[测试账号](../docs/user-guide/accounts-and-providers.md)登录并配置默认供应商。模型密钥由后端管理。
+2. 用[测试账号](../docs/cookbook/accounts-and-https.md#直接在-postgresql-开户)登录并[配置默认供应商](../docs/user/accounts-and-providers.md)。模型密钥由后端管理。
 3. 在评测终端通过环境变量提供 `MOJIE_SESSION_TOKEN`（仅 `mojie_session` 的值）和同一个 `MOJIE_DEV_TRACE_TOKEN`。不要提交令牌。
 
 在 `evals/` 下按需选择一条运行命令。以下地址和模型是示例。也可通过 `--base-url` 和 `--model` 指定。
@@ -60,7 +60,7 @@ uv run mojie-evals run --output results/baseline
 
 ## 结果与复核
 
-默认使用 `results/<UTC 时间与随机后缀>/`，也可通过 `--output` 指定一个尚不存在的目录。
+默认使用 `results/<UTC 时间与随机后缀>/`，也可通过 `--output` 指定一个尚不存在的目录。逐轮结果用 `answer` 记录[正式回答](../docs/glossary.md#草稿与保存)。运行评测请使用同版本后端。评分器要求逐轮结果包含 `answer`，旧格式报告保留作历史证据。
 
 | 文件 | 内容 |
 | --- | --- |
@@ -69,7 +69,7 @@ uv run mojie-evals run --output results/baseline
 | `summary.json` | 按样本、能力和整次运行汇总的技术结果、人工评价、时间和用量 |
 | `report.md` | 汇总表、失败检查和逐次记录链接 |
 
-已确认部署版本时可传 `--application-commit`。默认 `applicationCommit` 为 `null`，本地 Git 提交只标识评测代码。诊断中的哈希对应后端为每个任务保存的系统提示词与工具定义。Token 统计取自任务 Trace，只包含返回用量的模型调用。结果会包含正文和模型输出，默认由 Git 忽略。归档前请脱敏，重要基线可以放入 [docs/verification](../docs/verification/)。
+已确认部署版本时可传 `--application-commit`。默认 `applicationCommit` 为 `null`，本地 Git 提交只标识评测代码。诊断中的哈希对应后端为每个任务保存的系统提示词与工具定义。Token 统计取自任务 Trace，只包含返回用量的模型调用。结果会包含正文和模型输出，默认由 Git 忽略。归档前请脱敏，供失败样本离线引用的证据放在 [evidence/](evidence/)，一并保留报告依赖的原始结果。
 
 先打开逐次记录，核对实际送达的材料、引用范围、建议与最终判断。按 `criteria` 和 `rubric` 给出人工结论，再执行以下示例命令。每次复核追加历史，汇总采用最新结论。
 

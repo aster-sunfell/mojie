@@ -2,6 +2,12 @@
 
 墨界是一个 AI 辅助小说写作工作台。作者可以管理章节和作品设定，让助手查阅前文、提出修改，并逐处审阅。
 
+## 许可
+
+墨界的原创软件采用 [PolyForm Noncommercial License 1.0.0](LICENSE)（`PolyForm-Noncommercial-1.0.0`）。允许按许可条款进行非商业使用、修改和再分发。超出许可范围的商业用途需另行获得授权。
+
+再分发时请随附许可全文或[官方链接](https://polyformproject.org/licenses/noncommercial/1.0.0)，并保留适用的声明。第三方代码适用各自的许可，详见[第三方声明](THIRD_PARTY_NOTICES.md)。
+
 ## 本地开发
 
 在同一个 Linux 或 WSL 环境中准备 Docker Compose v2.24+、Bash、JDK 21、Maven 3.9、Node.js 22、npm 和 curl。Compose 运行 PostgreSQL、SeaweedFS 和 Nginx，Spring Boot 和 Vite 直接在本机运行。
@@ -26,7 +32,7 @@ sh scripts/start-local-frontend.sh
 
 打开 <http://127.0.0.1:8088>。修改 Java 后重新启动后端，前端支持 Vite 热更新。首次启动前端或依赖清单比本地安装记录更新时，脚本会执行 `npm ci`，优先使用本地缓存。用 `bash scripts/check-local-services.sh` 检查容器和两个本地服务，追加 `--image` 可查看镜像。
 
-PostgreSQL 保存账号、作品、对话和 Skill 文件清单，SeaweedFS 保存文件内容。两者各用独立的 Docker 命名卷。后端通过回环地址访问数据库和 S3。使用写作助手时，在 `deploy/.env` 设置当前用户可读的 `MOJIE_PROVIDER_KEY_FILE` 绝对路径，重新启动后端，再到「设置 → 模型供应商」配置模型。详见[账号创建与模型配置](docs/user-guide/accounts-and-providers.md)。
+PostgreSQL 保存账号、作品、对话和 Skill 文件清单，SeaweedFS 保存文件内容。两者各用独立的 Docker 命名卷。后端通过回环地址访问数据库和 S3。使用写作助手时，在 `deploy/.env` 设置当前用户可读的 `MOJIE_PROVIDER_KEY_FILE` 绝对路径，重新启动后端，再到「设置 → 模型供应商」配置模型。详见[密钥与账号创建](docs/cookbook/accounts-and-https.md)和[模型配置](docs/user/accounts-and-providers.md)。
 
 点停止或按 Ctrl+C 可单独停止对应应用。结束开发时，先停应用，再执行「停止基础服务」或以下命令。
 
@@ -34,10 +40,18 @@ PostgreSQL 保存账号、作品、对话和 Skill 文件清单，SeaweedFS 保�
 docker compose -f deploy/compose.yaml -p deploy stop nginx postgres seaweedfs
 ```
 
+## 工程文档
+
+- [系统架构](docs/architecture.md)从一次消息发送跟踪到建议保存，列出各阶段的状态和数据边界。
+- [开发与持续集成](docs/development.md)说明开发流程和镜像发布。部署步骤见[首次部署与手动更新](docs/cookbook/manual-deployment.md)。
+- [术语表](docs/glossary.md)和[子系统索引](docs/subsystems/README.md)提供概念和接口查询入口。
+- [设计规则](docs/core-guidelines/README.md)、[审查规则](docs/defensive-patterns/README.md)和[故障复盘](docs/postmortem/README.md)说明如何预防已知缺陷。
+- [决策笔记](.agents/notes/README.md)记录选择、备选方案及代价。维护规则见 [AGENTS.md](AGENTS.md)。
+
 ## 测试与运维
 
 - [测试说明](docs/testing.md)介绍后端集成测试、浏览器回归、任务取消和进程重启测试。
 - [模型评测](evals/README.md)介绍独立的 uv 工程、分功能样本、Bad Cases 和版本比较。
 - [运维工具](ops/README.md)提供部署、恢复、备份和隔离演练命令，生产环境直接使用系统 Python。
-- [存储备份与恢复](docs/design/conversation-skills-operations.md)说明如何备份 PostgreSQL 和 SeaweedFS 并演练恢复。
-- [自动更新与回退](docs/design/safe-update-operations.md)说明生产部署和故障演练流程。
+- [存储备份与恢复](docs/cookbook/conversation-skills-operations.md)说明如何备份 PostgreSQL 和 SeaweedFS 并演练恢复。
+- [自动更新与回退](docs/cookbook/safe-update-operations.md)说明生产部署和故障演练流程。

@@ -13,7 +13,7 @@ public record ReplyJobSnapshot(
     String startedAt,
     String finishedAt,
     String finalAnswerStartedAt,
-    String analysis,
+    String answer,
     String errorCode,
     String errorDetail,
     int modelCallCount,
@@ -46,7 +46,7 @@ public record ReplyJobSnapshot(
     fields.put("startedAt", startedAt);
     fields.put("finishedAt", finishedAt);
     fields.put("finalAnswerStartedAt", finalAnswerStartedAt);
-    fields.put("analysis", analysis);
+    fields.put("answer", answer);
     fields.put("errorCode", errorCode);
     fields.put("errorDetail", errorDetail);
     fields.put("modelCallCount", modelCallCount);

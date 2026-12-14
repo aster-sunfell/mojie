@@ -65,12 +65,12 @@ test('accepts empty content, plain text and updates without mutating the source'
   expect(screen.queryByText('尚未检查第三章。')).toBeNull()
 })
 
-test('renders both final analysis and proposal rationale within the writing results', () => {
+test('renders both the final answer and proposal rationale within the writing results', () => {
   const task = { job: { status: 'SUCCEEDED', proposals: [{ proposalId: 'q' }],
-    analysis: '**结论：** 存在冲突。\n\n- 林舟不会游泳。', steps: [], sources: [] } }
+    answer: '**结论：** 存在冲突。\n\n- 林舟不会游泳。', steps: [], sources: [] } }
   const review = { proposal: { status: 'PENDING', reason: '### 修改理由\n\n改为**走桥**。' }, items: [] }
   const { container } = render(<ReplyJobResult task={task} review={review} />)
-  expect(within(container.querySelector('.analysis')).getByText('结论：').tagName).toBe('STRONG')
+  expect(within(container.querySelector('.answer')).getByText('结论：').tagName).toBe('STRONG')
   const proposal = within(container.querySelector('.proposal'))
   expect(proposal.getByRole('heading', { name: '修改理由' })).toBeTruthy()
   expect(proposal.getByText('走桥').tagName).toBe('STRONG')

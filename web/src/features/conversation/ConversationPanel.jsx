@@ -19,7 +19,7 @@ export function ConversationPanel({ projectId, capabilities, chapters, initialId
   projectBusy, reviewInfo, proposalStatuses, onOpenProposal, onActivityChange, skillRevision, visible }) {
   const chat = useConversation({ projectId, capabilities, initialId, draftKey, storageKey, projectBusy, onActivityChange, onCreated })
   const [skillPicker, setSkillPicker] = useState(false)
-  const status = chat.taskActive ? chat.cancelRequested ? '正在停止…' : chat.connection === 'reconnecting' ? '连接中断，正在重连并查询状态…' : '正在处理…'
+  const status = chat.replyJobActive ? chat.cancelRequested ? '正在停止…' : chat.connection === 'reconnecting' ? '连接中断，正在重连并查询状态…' : '正在处理…'
     : ''
   const reportedTitle = useRef(null)
   useEffect(() => {
@@ -31,7 +31,7 @@ export function ConversationPanel({ projectId, capabilities, chapters, initialId
   const [unseen, setUnseen] = useState(false)
   const [inputFocused, setInputFocused] = useState(false)
   const ready = !chat.loading && (!chat.id || Boolean(chat.conversation))
-  const showWelcome = ready && !chat.taskActive && chat.messages.length === 0
+  const showWelcome = ready && !chat.replyJobActive && chat.messages.length === 0
   const messagesArea = useRef(null), textarea = useRef(null), composing = useRef(false)
   const atBottom = useRef(true), lastMessage = useRef(null), readingPositions = useRef({}), restoreReading = useRef(true)
   const chapterNames = Object.fromEntries(chapters.map(c => [c.id, c.title]))
@@ -115,7 +115,7 @@ export function ConversationPanel({ projectId, capabilities, chapters, initialId
   useEffect(() => { lastMessage.current = null; setUnseen(false) }, [chat.id])
   const content = draftContent(chat.draft)
   const inputLength = cp(content)
-  const canSend = ready && !chat.busy && !chat.taskActive && !chat.unavailableReason && !projectBusy
+  const canSend = ready && !chat.busy && !chat.replyJobActive && !chat.unavailableReason && !projectBusy
     && Boolean(content.trim()) && inputLength <= 8000
   function send(event) {
     event.preventDefault()
@@ -131,9 +131,9 @@ export function ConversationPanel({ projectId, capabilities, chapters, initialId
     ...proposal, createdAt: turn.createdAt, turnNumber: index + 1,
   })))
   const skillLabel = '引用 Skill'
-  const sendLabel = chat.busy ? '正在提交' : chat.taskActive ? chat.cancelRequested ? '正在停止' : '停止' : '发送'
+  const sendLabel = chat.busy ? '正在提交' : chat.replyJobActive ? chat.cancelRequested ? '正在停止' : '停止' : '发送'
   const help = (capabilities?.agentConfigured !== false && chat.unavailableReason)
-    || (projectBusy && !chat.taskActive && '作品有任务正在执行，结束后可发送。')
+    || (projectBusy && !chat.replyJobActive && '作品有任务正在执行，结束后可发送。')
     || (inputFocused && !chat.unavailableReason && 'Enter 发送 · Shift+Enter 换行')
   return <section className={showWelcome ? 'conversationPanel isEmpty' : 'conversationPanel'} aria-label="写作助手" hidden={!visible}>
     {showWelcome && <h2 className="assistantInner assistantWelcome">想聊聊作品的哪一部分？</h2>}
@@ -150,7 +150,7 @@ export function ConversationPanel({ projectId, capabilities, chapters, initialId
         {turns.map(m => <ConversationTurn key={m.id} message={m} reply={m.role === 'USER' ? replies.get(m.replyJobId) : null} job={chat.replyJobs[m.replyJobId]}
           connection={chat.connection}
           cancelRequested={chat.cancelRequested && chat.conversation?.activeReplyJobId === m.replyJobId}
-          onRetry={chat.retry} canRetry={lastUser?.id === m.id && !chat.taskActive && !chat.busy && !projectBusy} />)}
+          onRetry={chat.retry} canRetry={lastUser?.id === m.id && !chat.replyJobActive && !chat.busy && !projectBusy} />)}
       </div>
       {unseen && <button className="newReplyButton" onClick={scrollToBottom}>查看新回复 ↓</button>}
     </ScrollArea>
@@ -215,10 +215,10 @@ export function ConversationPanel({ projectId, capabilities, chapters, initialId
           </button></Tooltip>
         </div>
           <ContextMeter projectId={projectId} chat={chat} capabilities={capabilities} visible={visible} skillRevision={skillRevision} mentions={mentions} />
-          <Tooltip label={sendLabel}><button type={chat.taskActive ? 'button' : 'submit'} className="assistantSend" aria-label={sendLabel}
-            disabled={chat.taskActive ? chat.cancelRequested || chat.busy : !canSend}
-            onClick={chat.taskActive ? chat.stop : undefined}>
-            <Icon name={chat.busy ? 'loading' : chat.taskActive ? 'stop' : 'send'} size={16} />
+          <Tooltip label={sendLabel}><button type={chat.replyJobActive ? 'button' : 'submit'} className="assistantSend" aria-label={sendLabel}
+            disabled={chat.replyJobActive ? chat.cancelRequested || chat.busy : !canSend}
+            onClick={chat.replyJobActive ? chat.stop : undefined}>
+            <Icon name={chat.busy ? 'loading' : chat.replyJobActive ? 'stop' : 'send'} size={16} />
           </button></Tooltip>
         </div>
       </div>

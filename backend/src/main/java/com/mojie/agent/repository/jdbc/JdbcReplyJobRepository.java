@@ -253,7 +253,7 @@ WHERE j.id=?::uuid AND j.status IN ('RUNNING','QUEUED','RETRY_WAIT') AND
 
   @Override
   public int updateTerminal(
-      String replyJobId, String status, String analysis, String code, String detail) {
+      String replyJobId, String status, String answer, String code, String detail) {
     int updated =
         db.update(
             "UPDATE tb_conversation_reply_job SET status = ?, cancel_requested = cancel_requested"
@@ -279,10 +279,10 @@ WHERE j.id=?::uuid AND j.status IN ('RUNNING','QUEUED','RETRY_WAIT') AND
             UPDATE tb_conversation SET active_reply_job_id=NULL,version=version+1,updated_at=now(),
                    last_seq=last_seq+? WHERE active_reply_job_id=?::uuid RETURNING id,last_seq
             """,
-            analysis == null ? 0 : 1,
+            answer == null ? 0 : 1,
             replyJobId);
     if (turn == null) throw new IllegalStateException("Reply job does not own conversation");
-    if (analysis != null)
+    if (answer != null)
       db.update(
           """
           INSERT INTO tb_conversation_message(conversation_id,seq,role,content,reply_job_id,status)
@@ -290,7 +290,7 @@ WHERE j.id=?::uuid AND j.status IN ('RUNNING','QUEUED','RETRY_WAIT') AND
           """,
           turn.get("id"),
           turn.get("lastSeq"),
-          analysis,
+          answer,
           replyJobId);
     return updated;
   }

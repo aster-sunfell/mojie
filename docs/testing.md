@@ -27,6 +27,8 @@ npm --prefix web test
 
 ## 回复任务进程测试
 
+缩短测试租约的理由和保留的验证条件见[进程恢复测试决策](../.agents/notes/implemented/testing/2026-12-14-process-recovery.md)。
+
 [ReplyJobProcessIT](../backend/src/test/java/com/mojie/config/ReplyJobProcessIT.java) 随 `mvn verify` 和后端 CI 一起运行。仅筛选这组集成测试时，在配置好上面的隔离环境后执行以下命令。
 
 ```bash
@@ -59,6 +61,8 @@ Maven 在集成测试前打包后端。每个用例通过 JDK 21 启动独立的
 Playwright 自行启动后端、模拟模型和 Vite，使用本机端口 18080、18081 和 15173。[对话测试](../web/e2e/conversation.spec.js)覆盖跨轮记忆、Skill 加载、查阅资料和后续修改建议的采纳。
 
 ## 模型评测
+
+用例修订及线上调用的边界见[评测策略](../.agents/notes/implemented/testing/2026-12-14-model-evaluation.md)。
 
 [评测工程](../evals/README.md)独立管理样本、历史失败记录、执行与评分。CI 运行离线校验和工具单元测试。连接模型需手动执行，可能产生费用。
 

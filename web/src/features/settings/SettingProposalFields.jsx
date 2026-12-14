@@ -14,7 +14,7 @@ export function SettingProposalFields({ proposal, form, choices, locked, conflic
     <p>{proposal.reason}</p>
     {conflicted && <p className="error" role="alert">设定已发生变化，这份建议不能覆盖当前版本。请保留当前设定并让助手重新生成建议。</p>}
     {changed.map(key => <div className="settingProposalChange" key={key}>
-      <div className="settingProposalHeading"><strong>{labels[key]}</strong><span>{choices[key] === 'APPLIED' ? '已应用到草稿' : choices[key] === 'IGNORED' ? '已忽略 · 未保存' : '待处理'}</span></div>
+      <div className="settingProposalHeading"><strong>{labels[key]}</strong><span>{choices[key] === 'APPLIED' ? '已应用到草稿 · 未保存' : choices[key] === 'IGNORED' ? '已忽略 · 未保存' : '待处理'}</span></div>
       <pre className="settingProposalBefore" aria-label={`${labels[key]}修改前`}>{show(key, before[key])}</pre>
       <pre className="settingProposalAfter" aria-label={`${labels[key]}修改建议`}>{show(key, after[key])}</pre>
       <div className="settingProposalActions">

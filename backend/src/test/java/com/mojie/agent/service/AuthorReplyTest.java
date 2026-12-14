@@ -96,7 +96,7 @@ class AuthorReplyTest {
         ReplyJobEventQueryService.forAuthor(
             "job", new ReplyJobEvent(2, "model.text.delta", payload, null));
     assertEquals(
-        tree(encode(new AuthorReplyDetail.Draft(AuthorReply.publicId("job", "text/2"), "公开进展"))),
+        tree(encode(new AuthorReplyDetail.ReplyDraft(AuthorReply.publicId("job", "text/2"), "公开进展"))),
         tree(encode(delta.payload())));
     var notice =
         ReplyJobEventQueryService.forAuthor(

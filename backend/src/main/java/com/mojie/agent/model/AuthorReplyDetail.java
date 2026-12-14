@@ -8,14 +8,14 @@ public record AuthorReplyDetail(
     String status,
     boolean cancelRequested,
     long lastEventSeq,
-    String analysis,
+    String answer,
     String finishedAt,
     String failureMessage,
     Long processDurationMs,
     List<Activity> activities,
-    Draft output,
+    ReplyDraft replyDraft,
     List<Proposal> proposals) {
-  public record Draft(String id, String text) {}
+  public record ReplyDraft(String id, String text) {}
 
   @JsonInclude(JsonInclude.Include.NON_EMPTY)
   public record Activity(

@@ -11,11 +11,7 @@ def root(tmp_path):
     folder = tmp_path / "evals"
     shutil.copytree(ROOT / "datasets", folder / "datasets")
     shutil.copytree(ROOT / "fixtures", folder / "fixtures")
-    docs = tmp_path / "docs/verification"
-    docs.mkdir(parents=True)
-    for issue in load_catalog().incidents.values():
-        for ref in issue.evidence:
-            (tmp_path / ref).touch()
+    shutil.copytree(ROOT / "evidence", folder / "evidence")
     return folder
 
 

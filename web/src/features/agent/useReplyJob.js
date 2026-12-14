@@ -4,6 +4,10 @@ import { api } from '../../shared/api/client.js'
 const eventTypes = ['reply.updated', 'activity.updated', 'reply.finished']
 const terminal = new Set(['SUCCEEDED', 'FAILED', 'CANCELLED'])
 
+export function loadReplyJob(id) {
+  return api(`/conversation-reply-jobs/${id}`)
+}
+
 export function useReplyJob(replyJobId, onChange) {
   const [job, setReplyJob] = useState(null)
   const [connection, setConnection] = useState('idle')
@@ -21,7 +25,7 @@ export function useReplyJob(replyJobId, onChange) {
   }, [])
   const refresh = useCallback(async () => {
     if (!replyJobId) return null
-    let snapshot = await api(`/conversation-reply-jobs/${replyJobId}`)
+    let snapshot = await loadReplyJob(replyJobId)
     if (!mounted.current || selectedReplyJobId.current !== replyJobId) return null
     const current = snapshotRef.current
     if (current && terminal.has(current.status) && !terminal.has(snapshot.status)) return null
@@ -29,8 +33,8 @@ export function useReplyJob(replyJobId, onChange) {
     if (snapshotSeq < seq.current) {
       // A text delta may arrive while this snapshot's activity update is in flight.
       if (snapshotSeq <= lastSnapshotSeq.current || current?.lastEventSeq !== seq.current
-        || terminal.has(snapshot.status) || !current.output) return null
-      snapshot = { ...snapshot, output: current.output, lastEventSeq: seq.current }
+        || terminal.has(snapshot.status) || !current.replyDraft) return null
+      snapshot = { ...snapshot, replyDraft: current.replyDraft, lastEventSeq: seq.current }
     }
     lastSnapshotSeq.current = snapshotSeq
     snapshotRef.current = snapshot
@@ -49,7 +53,7 @@ export function useReplyJob(replyJobId, onChange) {
     let retryTimer
     ;(async () => {
       try {
-        const snapshot = await api(`/conversation-reply-jobs/${replyJobId}`)
+        const snapshot = await loadReplyJob(replyJobId)
         if (disposed) return
         lastSnapshotSeq.current = snapshot.lastEventSeq
         snapshotRef.current = snapshot
@@ -90,13 +94,13 @@ export function useReplyJob(replyJobId, onChange) {
             if (typeof delta?.id !== 'string' || !delta.id || typeof delta.text !== 'string') throw new Error('Invalid text event')
             const current = snapshotRef.current
             if (!current || terminal.has(current.status)) return
-            const output = current.output
+            const replyDraft = current.replyDraft
             if (previousBlocks.has(delta.id) || current.activities?.some(item => item.id === delta.id)) return
-            if (output && output.id !== delta.id) previousBlocks.add(output.id)
+            if (replyDraft && replyDraft.id !== delta.id) previousBlocks.add(replyDraft.id)
             seq.current = eventData.seq
             const next = { ...current, lastEventSeq: eventData.seq,
-              output: { id: delta.id,
-                text: (output?.id === delta.id ? output.text : '') + delta.text } }
+              replyDraft: { id: delta.id,
+                text: (replyDraft?.id === delta.id ? replyDraft.text : '') + delta.text } }
             snapshotRef.current = next
             setReplyJob(next); onChangeRef.current?.(next)
           } catch { setConnection('reconnecting'); refresh().catch(() => {}) }

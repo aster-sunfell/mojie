@@ -274,14 +274,14 @@ test('reconnection does not let a delayed running snapshot replace the terminal 
     await page.context().setOffline(false)
     await expect(page.locator('.conversationMessage.assistant')).toContainText('已核对目标章完整正文', { timeout: 30_000 })
     expect(heldRoute).toBeTruthy()
-    const analysis = await page.locator('.conversationMessage.assistant').textContent()
+    const answer = await page.locator('.conversationMessage.assistant').textContent()
     const heldRequest = heldRoute.request()
     const delivered = page.waitForResponse(response => response.request() === heldRequest)
     await heldRoute.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(oldSnapshot) })
     heldRoute = null
     await (await delivered).finished()
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-    await expect(page.locator('.conversationMessage.assistant')).toHaveText(analysis)
+    await expect(page.locator('.conversationMessage.assistant')).toHaveText(answer)
     await expect(page.locator('.conversationMessage.assistant')).toContainText('已核对目标章完整正文')
     await expect(page.getByRole('button', { name: '停止', exact: true })).toHaveCount(0)
   } finally {

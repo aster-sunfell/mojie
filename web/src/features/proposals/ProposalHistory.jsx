@@ -13,7 +13,7 @@ export function ProposalHistory({ proposal, items, onClose }) {
         + proposal.baseContent.slice(item.end, range.end)
       const applied = item.status === 'APPLIED'
       return <section className="proposalHistoryItem" key={item.id}>
-        <h3>修改 {items.findIndex(value => value.id === item.id) + 1} · {applied ? '已应用' : '已忽略'}
+        <h3>修改 {items.findIndex(value => value.id === item.id) + 1} · {applied ? '已应用并保存' : '已忽略'}
           {item.savedVersion != null && <small>版本 {item.savedVersion}</small>}</h3>
         <p>建议基准原文</p>
         <div className="diffLine diffBefore"><InlineText readOnly startLine={item.lineNumber} label={`记录 ${index + 1} 原文`} value={original || '（原无文字）'} /></div>

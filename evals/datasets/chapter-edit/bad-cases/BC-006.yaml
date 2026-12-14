@@ -11,4 +11,4 @@ discovered:
 actual: 用“已提交编辑”描述待采纳建议，容易误解为已改正文
 expected: 明确建议仍需采纳
 evidence:
-- docs/verification/agent-loop-deepseek-v3.2-review-2026-10-01.json
+- evals/evidence/agent-loop-deepseek-v3.2-review-2026-10-01.json

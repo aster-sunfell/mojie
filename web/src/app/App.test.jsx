@@ -112,7 +112,7 @@ test('late proposal detail from a previously selected task cannot appear under a
     throw new Error(`Unexpected request ${url}`)
   })
   renderApp(['r1', 'r2'])
-  fireEvent.click(screen.getByRole('button', { name: '写作助手' }))
+  fireEvent.click(await screen.findByRole('button', { name: '写作助手' }))
   fireEvent.click(await screen.findByRole('button', { name: '打开对话：章节讨论' }))
   fireEvent.click(await screen.findByRole('button', { name: '待审阅修改 · 2 项' }))
   expect(fetch.mock.calls.filter(([url]) => url.includes('/edit-proposals/q-'))).toHaveLength(0)
@@ -258,7 +258,7 @@ test('applying suggestions saves immediately and preserves newer typing without 
     throw new Error(`Unexpected request ${url}`)
   })
   renderApp(['r'])
-  fireEvent.click(screen.getByRole('button', { name: '写作助手' }))
+  fireEvent.click(await screen.findByRole('button', { name: '写作助手' }))
   fireEvent.click(await screen.findByRole('button', { name: '打开对话：章节讨论' }))
   fireEvent.click(await screen.findByRole('button', { name: '审阅', exact: true }))
   fireEvent.click(await screen.findByRole('button', { name: '应用全部' }))
@@ -271,7 +271,7 @@ test('applying suggestions saves immediately and preserves newer typing without 
   expect(screen.getByRole('textbox', { name: '修改 1 后的正文' }).value).toBe('采纳后的正文，加上新输入')
   expect(writes).toEqual([{ content: '采纳后的正文', expectedVersion: 1,
     proposalReviews: [{ proposalId: 'q', decisions: [{ itemId: 0, status: 'APPLIED' }] }] }])
-  expect(screen.getByText('已应用 · 版本 2')).toBeTruthy()
+  expect(screen.getByText('已应用并保存 · 版本 2')).toBeTruthy()
   expect(fetch.mock.calls.filter(([url]) => url === '/api/v1/chapters/c')).toHaveLength(1)
 })
 

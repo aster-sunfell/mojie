@@ -64,7 +64,7 @@ def test_full_chapter_must_reach_successful_request_and_no_internal_fields(sampl
     }
 
     def checks(answer):
-        turn = dict(evidence(trace, {"target": "c"}), proposals=[], analysis=answer)
+        turn = dict(evidence(trace, {"target": "c"}), proposals=[], answer=answer)
         return grade(sample, {}, turn, None)
 
     assert not checks("没有证据")["read:target"]
@@ -89,7 +89,7 @@ def test_search_requires_the_requested_keyword(samples):
     }
 
     def searched():
-        turn = dict(evidence(trace, {}), proposals=[], analysis="没有命中")
+        turn = dict(evidence(trace, {}), proposals=[], answer="没有命中")
         return grade(samples["retrieval-001"], {}, turn, None)["tool:search_chapters"]
 
     assert not searched()

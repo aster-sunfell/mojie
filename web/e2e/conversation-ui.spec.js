@@ -48,16 +48,16 @@ for (const mobile of [false, true]) {
     Object.assign(job.activities[3], { status: 'SUCCEEDED', text: '已查阅 2 条设定', details: ['林舟', '河岸'] })
     job.processDurationMs = 47000
     job.finishedAt = '2026-10-12T03:01:20Z'
-    job.status = 'SUCCEEDED'; job.analysis = '林舟的动机与设定一致，可以补充一处行动前的犹豫，使转折更自然。'; job.lastEventSeq = 3
+    job.status = 'SUCCEEDED'; job.answer = '林舟的动机与设定一致，可以补充一处行动前的犹豫，使转折更自然。'; job.lastEventSeq = 3
     conversation.activeReplyJobId = null
     state.messages[conversation.id][0].status = 'SUCCEEDED'
-    state.messages[conversation.id].push({ id: 'answer', role: 'ASSISTANT', content: job.analysis, replyJobId: job.id, status: 'SUCCEEDED', seq: ++conversation.lastSeq })
-    const answer = assistant.getByText(job.analysis, { exact: true })
+    state.messages[conversation.id].push({ id: 'answer', role: 'ASSISTANT', content: job.answer, replyJobId: job.id, status: 'SUCCEEDED', seq: ++conversation.lastSeq })
+    const answer = assistant.getByText(job.answer, { exact: true })
     await expect(answer).toBeVisible()
     await expect(status).toBeHidden()
     await expect(assistant).toHaveCount(1)
     await expect(assistant).toHaveAttribute('data-test-identity', 'original-assistant')
-    await expect(page.getByText(job.analysis, { exact: true })).toHaveCount(1)
+    await expect(page.getByText(job.answer, { exact: true })).toHaveCount(1)
     await expect(progressText).toBeHidden()
     await expect(firstTool).toBeHidden()
     await expect(assistant.locator('.assistantProgress')).toHaveCount(0)
@@ -213,7 +213,7 @@ for (const touch of [false, true]) {
     test('adds the selected passage to the current draft and sends the full quote', async ({ page }) => {
       const first = '遇到深水会避免下水。'
       const second = '前文也交代过这一点。'.repeat(12)
-      const state = await mockWorkspace(page, { analysis: first + '\n\n' + second })
+      const state = await mockWorkspace(page, { answer: first + '\n\n' + second })
       await page.goto('/projects/p/conversations/d')
       const input = page.getByRole('textbox', { name: '对话消息' })
       const answer = page.locator('.assistantAnswer')

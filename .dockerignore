@@ -5,7 +5,7 @@
 .mojie-data/
 reference/
 docs/*
-!docs/user-guide/
+!docs/user/
 scripts/
 evals/
 ops/
