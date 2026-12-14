@@ -2,6 +2,12 @@
 
 墨界是一个 AI 辅助小说写作工作台。作者可以管理章节和作品设定，让助手查阅前文、提出修改，并逐处审阅。
 
+## 许可
+
+墨界的原创软件采用 [PolyForm Noncommercial License 1.0.0](LICENSE)（`PolyForm-Noncommercial-1.0.0`）。允许按许可条款进行非商业使用、修改和再分发。超出许可范围的商业用途需另行获得授权。
+
+再分发时请随附许可全文或[官方链接](https://polyformproject.org/licenses/noncommercial/1.0.0)，并保留适用的声明。
+
 ## 本地开发
 
 在同一个 Linux 或 WSL 环境中准备 Docker Compose v2.24+、Bash、JDK 21、Maven 3.9、Node.js 22、npm 和 curl。Compose 运行 PostgreSQL、SeaweedFS 和 Nginx，Spring Boot 和 Vite 直接在本机运行。
