@@ -10,5 +10,5 @@ discovered:
 actual: 额外生成未请求的人物设定
 expected: 仅给出用户所需的三份草稿
 evidence:
-- docs/verification/create-multiple-proposals-2026-10-12.md
-- docs/verification/create-multiple-proposals-live-2026-10-12.json
+- evals/evidence/create-multiple-proposals-2026-10-12.md
+- evals/evidence/create-multiple-proposals-live-2026-10-12.json

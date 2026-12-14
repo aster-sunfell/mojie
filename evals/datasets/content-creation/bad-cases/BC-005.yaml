@@ -10,5 +10,5 @@ discovered:
 actual: 工具预算耗尽只生成两份草稿
 expected: 三份草稿内容完整
 evidence:
-- docs/verification/create-multiple-proposals-2026-10-12.md
-- docs/verification/create-multiple-proposals-live-partial-2026-10-12.json
+- evals/evidence/create-multiple-proposals-2026-10-12.md
+- evals/evidence/create-multiple-proposals-live-partial-2026-10-12.json

@@ -11,4 +11,4 @@ discovered:
 actual: 5900 码点整章候选请求超时
 expected: 期限内返回无截断的完整候选稿
 evidence:
-- docs/verification/agent-loop-deepseek-v3.2-review-2026-10-01.json
+- evals/evidence/agent-loop-deepseek-v3.2-review-2026-10-01.json

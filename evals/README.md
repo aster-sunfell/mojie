@@ -31,7 +31,7 @@ uv run pytest
 | [上下文](datasets/context/rubric.md) | [记住更正后的口令](datasets/context/cases/context-001.yaml) | — |
 | [Skill](datasets/skills/rubric.md) | [显式引用并遵循指导](datasets/skills/cases/skills-001.yaml) | — |
 
-前三组保留原来的五条 Agent Loop 指令与目标正文。多建议样本根据[历史记录](../docs/verification/create-multiple-proposals-2026-10-12.md)重建了故事构思。历史问题初始标记为 `investigating`，当前版本能否复现仍需实测。上下文样本覆盖历史信息更正，尚未覆盖触发压缩后的长对话。
+前三组保留原来的五条 Agent Loop 指令与目标正文。多建议样本根据[历史记录](evidence/create-multiple-proposals-2026-10-12.md)重建了故事构思。历史问题初始标记为 `investigating`，当前版本能否复现仍需实测。上下文样本覆盖历史信息更正，尚未覆盖触发压缩后的长对话。
 
 ## 运行评测
 
@@ -69,7 +69,7 @@ uv run mojie-evals run --output results/baseline
 | `summary.json` | 按样本、能力和整次运行汇总的技术结果、人工评价、时间和用量 |
 | `report.md` | 汇总表、失败检查和逐次记录链接 |
 
-已确认部署版本时可传 `--application-commit`。默认 `applicationCommit` 为 `null`，本地 Git 提交只标识评测代码。诊断中的哈希对应后端为每个任务保存的系统提示词与工具定义。Token 统计取自任务 Trace，只包含返回用量的模型调用。结果会包含正文和模型输出，默认由 Git 忽略。归档前请脱敏，重要基线可以放入 [docs/verification](../docs/verification/)。
+已确认部署版本时可传 `--application-commit`。默认 `applicationCommit` 为 `null`，本地 Git 提交只标识评测代码。诊断中的哈希对应后端为每个任务保存的系统提示词与工具定义。Token 统计取自任务 Trace，只包含返回用量的模型调用。结果会包含正文和模型输出，默认由 Git 忽略。归档前请脱敏，供失败样本离线引用的证据放在 [evidence/](evidence/)，一并保留报告依赖的原始结果。
 
 先打开逐次记录，核对实际送达的材料、引用范围、建议与最终判断。按 `criteria` 和 `rubric` 给出人工结论，再执行以下示例命令。每次复核追加历史，汇总采用最新结论。
 
