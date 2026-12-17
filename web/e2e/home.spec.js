@@ -21,6 +21,23 @@ test.beforeEach(async ({ page }) => {
   })
 })
 
+test('a fresh signed-out visit shows a centered, stacked login form', async ({ page }) => {
+  await page.route('**/api/v1/auth/me', route => route.fulfill({ status: 401, json: { message: '未登录' } }))
+  await page.goto('/')
+  const login = page.getByRole('button', { name: '登录', exact: true })
+  await expect(login).toBeVisible()
+  const form = await page.locator('main form').boundingBox()
+  const main = await page.getByRole('main').boundingBox()
+  expect(Math.abs(form.x + form.width / 2 - main.width / 2)).toBeLessThan(1)
+  expect(Math.abs(form.y + form.height / 2 - page.viewportSize().height / 2)).toBeLessThan(1)
+  const username = await page.getByLabel('用户名').boundingBox()
+  const password = await page.getByLabel('密码').boundingBox()
+  const submit = await login.boundingBox()
+  expect(username.y + username.height).toBeLessThan(password.y)
+  expect(password.y + password.height).toBeLessThan(submit.y)
+  expect(submit.width).toBeCloseTo(username.width)
+})
+
 test('search and creation have separate controls and keyboard behavior', async ({ page }) => {
   await page.goto('/')
   const search = page.getByRole('searchbox', { name: '搜索作品名称' })
@@ -33,6 +50,8 @@ test('search and creation have separate controls and keyboard behavior', async (
   await expect(shelf.locator(':scope > :first-child').getByRole('button', { name: '新建作品' })).toBeVisible()
   const createBox = await create.boundingBox()
   const searchBox = await search.boundingBox()
+  const settingsBox = await page.getByRole('link', { name: '设置' }).boundingBox()
+  expect(searchBox.x + searchBox.width).toBeLessThan(settingsBox.x)
   expect(searchBox.y + searchBox.height).toBeLessThan(createBox.y)
   await search.fill('林舟')
   await search.press('Enter')

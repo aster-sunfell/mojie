@@ -12,4 +12,6 @@
 
 从[应用入口](../../web/src/app/App.jsx)按访问路径加载工作台和应用设置。让两个页面独立显示加载状态，从工作台打开设置时保持编辑器挂载。下载失败时提供返回入口，避免自动刷新丢失草稿。
 
-运行 `npm --prefix web run build` 检查各分包体积。在生产预览中分别直达作品列表、工作台和设置，核对网络请求只包含当前页面所需的模块。用[工作台回归](../../web/e2e/workspace.spec.js)验证加载失败后仍能继续编辑。见[分包决策](../../.agents/notes/implemented/architecture/2026-12-14-page-loading.md)。
+登录页、作品列表和共享导航控件的样式随入口加载。用[首页回归](../../web/e2e/home.spec.js)检查首次访问时登录表单居中、搜索框与设置入口并排显示。
+
+运行 `npm --prefix web run build` 检查各分包体积。在生产预览中分别直达登录页、作品列表、工作台和设置，核对网络请求只包含当前页面所需的模块。用[工作台回归](../../web/e2e/workspace.spec.js)验证加载失败后仍能继续编辑。见[分包决策](../../.agents/notes/implemented/architecture/2026-12-14-page-loading.md)。

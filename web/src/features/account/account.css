@@ -1,0 +1,23 @@
+.accountLogin, .loginStatus {
+  display: grid;
+  min-height: 100dvh;
+  place-content: center;
+  padding: 20px;
+}
+
+.accountLogin form {
+  width: min(360px, 90vw);
+  padding: 32px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-card);
+}
+
+.accountLogin label {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.accountLogin input { min-width: 0; }
+.accountLogin button { width: 100%; }
