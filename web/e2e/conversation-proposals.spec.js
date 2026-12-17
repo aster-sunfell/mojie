@@ -38,11 +38,11 @@ for (const width of [1280, 390]) {
     await page.goto('/projects/p?proposals=pending')
     const rail = page.getByRole('button', { name: width <= 640 ? '作品导航' : '写作助手', exact: true })
     const badge = '.conversationProposalBadge'
-    async function checkPending(count) {
-      if (width > 640) return expect(rail.locator(badge)).toHaveText(String(count))
+    async function checkPending(count, options) {
+      if (width > 640) return expect(rail.locator(badge)).toHaveText(String(count), options)
       await expect(rail.locator('.menuPendingDot')).toBeVisible()
       await expect(rail.locator(badge)).toHaveCount(0)
-      await expect(rail).toHaveAccessibleDescription(`本作品有 ${count} 份待处理建议`)
+      await expect(rail).toHaveAccessibleDescription(`本作品有 ${count} 份待处理建议`, options)
     }
     await checkPending(4)
     await rail.hover()
@@ -83,20 +83,22 @@ for (const width of [1280, 390]) {
       const text = await title.locator('.workTabTitle').boundingBox()
       expect(text.x + text.width / 2).toBeCloseTo(width / 2)
       await page.getByRole('button', { name: '管理标签' }).click()
-      await expect(tab).toHaveAttribute('aria-selected', 'true')
     }
-    await expect(tab.locator(badge)).toHaveText('3')
+    await expect(tab).toHaveAttribute('aria-selected', 'true')
+    await expect(tab.locator(badge)).toHaveCount(0)
+    await expect(tab).not.toHaveAccessibleDescription(/待处理建议/)
     await page.mouse.move(0, 0)
     await tab.focus()
-    await expect(page.getByRole('tooltip')).toContainText('此对话有 3 份待处理建议')
+    await expect(page.getByRole('tooltip')).toHaveText('很早的情节检查')
     await showAssistant(page)
     await history.getByRole('button', { name: '新对话', exact: true }).click()
     if (width <= 640) await page.getByRole('button', { name: '管理标签' }).click()
-    await expect(tab.locator(badge)).toHaveText('3')
+    await expect(tab).toHaveAttribute('aria-selected', 'false')
+    await expect(tab.locator(badge)).toHaveCount(0)
+    await expect(tab).not.toHaveAccessibleDescription(/待处理建议/)
     Object.assign(state.conversations[0], { pendingProposalCount: 0, conflictedProposalCount: 0 })
-    await expect(tab.locator(badge)).toHaveCount(0, { timeout: 8000 })
     if (await rail.getAttribute('aria-expanded') === 'true') await rail.click()
-    await checkPending(1)
+    await checkPending(1, { timeout: 8000 })
     expect(aggregateRequests).toEqual([])
   })
 }
