@@ -7,7 +7,7 @@
 - [应用入口](src/app/App.jsx)按路径加载[工作台](src/features/workspace/Workspace.jsx)和[应用设置](src/features/preferences/AppPreferences.jsx)。[作品设定](src/features/settings/ProjectSettings.jsx)属于工作台。命名见[术语表](../docs/glossary.md)。跨功能请求使用[共享客户端](src/shared/api/client.js)。
 - [回复订阅](src/features/agent/useReplyJob.js)管理任务快照、流式更新和断线恢复。公开事件见[接口契约](../docs/subsystems/http-sse.md#任务事件)。
 - [建议审阅](src/features/proposals/)和[编辑器](src/features/editor/)共享作者正在修改的正文。改动保存流程时检查[审阅回归](src/features/proposals/ProposalPersistence.test.jsx)。
-- [Skill 指南组件](src/features/skills/SkillGuide.jsx)直接导入[用户指南](../docs/user/skills.md)。镜像从仓库根目录构建，以便 [Dockerfile](Dockerfile) 能访问该文件。
+- [Skill 库](src/features/skills/SkillLibrary.jsx)在设置页内切换列表和详情。[用户指南](../docs/user/skills.md)保留创建示例，供[对话回归](e2e/conversation.spec.js)验证导入。
 
 ## 验证
 

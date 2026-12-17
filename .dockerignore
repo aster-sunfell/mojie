@@ -4,8 +4,7 @@
 .aws/
 .mojie-data/
 reference/
-docs/*
-!docs/user/
+docs/
 scripts/
 evals/
 ops/

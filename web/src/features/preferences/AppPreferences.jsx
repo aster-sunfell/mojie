@@ -22,6 +22,18 @@ export default function AppPreferences({ path, previousPath, navigate, leaveGuar
   const pathname = path.split(/[?#]/)[0].replace(/\/$/, '')
   const section = sections.find(item => item.path === pathname)
   const mobileDetail = mobile && !!section
+  const skillId = section?.path === '/settings/skills' && new URL(path, window.location.origin).searchParams.get('skill')
+  const mobileSkill = mobile && !!skillId
+  const scroll = useRef(null), listScroll = useRef(0)
+
+  useLayoutEffect(() => {
+    if (section?.path === '/settings/skills') scroll.current.scrollTop = skillId ? 0 : listScroll.current
+  }, [section, skillId])
+
+  function backToLibrary() {
+    if (previousPath === '/settings/skills') window.history.back()
+    else navigate('/settings/skills', { replace: true })
+  }
 
   useLayoutEffect(() => {
     if (!section && (!mobile || pathname !== '/settings')) {
@@ -53,32 +65,37 @@ export default function AppPreferences({ path, previousPath, navigate, leaveGuar
     finally { setBusy(false) }
   }
   function goBack() {
-    if (!mobileDetail) onReturn()
+    if (mobileSkill) backToLibrary()
+    else if (!mobileDetail) onReturn()
     else if (previousPath === '/settings') window.history.back()
     else navigate('/settings', { replace: true })
   }
   const destination = returnPath?.startsWith('/projects/') ? '写作' : '作品列表'
-  const backLabel = mobileDetail ? '设置' : destination
-  return <main className="appSettingsPage" aria-label="设置">
+  const backLabel = mobileSkill ? 'Skill' : mobileDetail ? '设置' : destination
+  return <main className="appSettingsPage" aria-label="设置" ref={scroll}
+    onScroll={event => { if (!skillId) listScroll.current = event.currentTarget.scrollTop }}>
     <div className="appSettingsShell">
       <header className="appSettingsHeader">
-        <BackLink href={mobileDetail ? '/settings' : returnPath || '/'}
+        <BackLink href={mobileSkill ? '/settings/skills' : mobileDetail ? '/settings' : returnPath || '/'}
           onNavigate={goBack} disabled={busy}>
           {!mobile && returnPath ? '返回' : ''}{backLabel}
         </BackLink>
         <span className="appSettingsDivider" aria-hidden="true">|</span>
-        <h1 ref={heading} tabIndex={-1}>{mobileDetail ? section.name : '设置'}</h1>
+        <h1 ref={heading} tabIndex={-1}>{mobileSkill ? '详情' : mobileDetail ? section.name : '设置'}</h1>
         {!mobile && <span className="brand">墨界 <small>Mojie</small></span>}
       </header>
       <div className="appSettingsLayout">
         {!mobileDetail && <nav className="appSettingsNavigation" aria-label="设置分类">
-          {sections.map(item => <RouteLink key={item.path} href={item.path} onNavigate={navigate}
+          {sections.map(item => <RouteLink key={item.path} href={item.path}
+            onNavigate={skillId && item === section ? backToLibrary : navigate}
             aria-current={item === section ? 'page' : undefined} disabled={busy}>
             <Icon name={item.icon} />{item.name}
           </RouteLink>)}
         </nav>}
         {section && <section className="appSettingsContent" aria-label={section.name}>
-          {section.path === '/settings/skills' && <SkillLibrary onChange={onSkillsChange} onBusyChange={setBusy} onDirtyChange={setDirty} />}
+          {section.path === '/settings/skills' && <SkillLibrary skillId={skillId} mobile={mobile}
+            onOpen={id => navigate('/settings/skills?skill=' + encodeURIComponent(id))} onBack={backToLibrary}
+            busy={busy} onBusyChange={setBusy} onDirtyChange={setDirty} onChange={onSkillsChange} />}
           {section.path === '/settings/providers' && <ProviderSettings onBusyChange={setBusy} onDirtyChange={setDirty} />}
           {section.path === '/settings/account' && account && <div className="accountSettings">
             <h2 className="appSettingsSectionTitle">我的账户</h2>
