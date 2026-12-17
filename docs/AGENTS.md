@@ -6,4 +6,4 @@
 
 [复盘](postmortem/README.md)记录失效经过与漏检原因，[决策笔记](../.agents/notes/README.md)记录取舍。外部调研引用固定版本。一次性验收结果留在提交或 CI，模型失败证据由[评测工程](../evals/README.md)维护。
 
-移动文件前检查非 Markdown 引用。[Skill 指南](user/skills.md)由前端、镜像构建和测试共同读取。
+移动文件前检查非 Markdown 引用。[Skill 指南](user/skills.md)中的示例由后端校验测试和对话浏览器测试共同读取。

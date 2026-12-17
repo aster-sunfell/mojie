@@ -10,7 +10,6 @@ import { useConversationCapabilities, useConversationStorageKey } from '../conve
 import { active } from '../agent/status.js'
 import { ProjectSettings } from '../settings/ProjectSettings.jsx'
 import { NewChapterProposal } from '../proposals/NewChapterProposal.jsx'
-import { ProposalCountIcon } from '../proposals/ProposalCountIcon.jsx'
 import './tabs.css'
 
 const icons = { chapterReviews: 'columns', chapters: 'book', conversations: 'message', drafts: 'message', settings: 'book', settingReviews: 'edit', newSettings: 'book' }
@@ -45,20 +44,19 @@ export default function Workspace({ projectId, path, navigate, leaveGuard, prefe
   const [cursor, setCursor] = useState(null), [error, setError] = useState('')
   const [tabsOpen, setTabsOpen] = useState(false)
   const [replyJobBusy, setReplyJobBusy] = useState(false), [activityRevision, setActivityRevision] = useState(0)
-  const [proposalSummary, setProposalSummary] = useState(null)
+  const [projectCount, setProjectCount] = useState(0)
   useEffect(() => {
     let disposed = false, timer
     async function refresh() {
       try {
         const summary = await api(base + '/edit-proposals/summary')
-        if (!disposed) setProposalSummary(summary)
-      } catch { /* Keep the last confirmed counts until the next refresh. */ }
+        if (!disposed) setProjectCount((summary.pendingCount ?? 0) + (summary.conflictedCount ?? 0))
+      } catch { /* Keep the last confirmed count until the next refresh. */ }
       if (!disposed) timer = setTimeout(refresh, 5000)
     }
     refresh()
     return () => { disposed = true; clearTimeout(timer) }
   }, [base, activityRevision])
-  const projectCount = (proposalSummary?.pendingCount ?? 0) + (proposalSummary?.conflictedCount ?? 0)
   const [settingsRevision, setSettingsRevision] = useState(0), [proposalStatuses, setProposalStatuses] = useState({})
   const [reviewInfo, setReviewInfo] = useState({})
   const onReviewInfo = useCallback((id, total, remaining) => {
@@ -280,13 +278,10 @@ export default function Workspace({ projectId, path, navigate, leaveGuard, prefe
           {tabs.map(t => {
             const current = t.key === activeKey
             const title = titleOf(t)
-            const count = t.type === 'conversations' && (!current || tool !== 'assistant')
-              ? proposalSummary?.conversationCounts?.[t.id] ?? 0 : 0
-            const description = count ? `此对话有 ${count} 份待处理建议` : undefined
             return <div className="workTab" key={t.mountKey} data-current={current}>
-              <Tooltip className="workTabHint" label={description ? title + ' · ' + description : title}>
+              <Tooltip className="workTabHint" label={title}>
                 <button role="tab" tabIndex={current ? 0 : -1} aria-selected={current} id={'tab-' + t.mountKey} aria-controls={'panel-' + t.mountKey}
-                  aria-description={description} onClick={() => activate(t)} onKeyDown={event => {
+                  onClick={() => activate(t)} onKeyDown={event => {
                     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
                     event.preventDefault()
                     const index = tabs.indexOf(t)
@@ -294,7 +289,7 @@ export default function Workspace({ projectId, path, navigate, leaveGuard, prefe
                     activate(next)
                     document.getElementById(mobile ? 'manage-tabs' : 'tab-' + next.mountKey)?.focus()
                   }}>
-                  {t.type === 'conversations' ? <ProposalCountIcon size={15} count={count} /> : <Icon name={icons[t.type]} size={15} />}
+                  <Icon name={icons[t.type]} size={15} />
                   <span className="workTabTitle">{title}</span>{(t.dirty || dirtyPages[t.key]) && <i aria-label="未保存">•</i>}
                 </button>
               </Tooltip>

@@ -46,7 +46,7 @@
 .appSettingsNavigation a:hover, .accountLogout:hover:not(:disabled) { background: #edf2ee }
 .appSettingsNavigation a[aria-current="page"] { background: #dce9e0; color: var(--color-primary) }
 .appSettingsPage a[aria-disabled="true"] { opacity: .45; cursor: default }
-.appSettingsPage a:focus-visible, .appSettingsButton:focus-visible { outline: 2px solid #3c806e; outline-offset: 2px }
+.appSettingsPage a:focus-visible { outline: 2px solid #3c806e; outline-offset: 2px }
 .appSettingsContent h2 { margin: 0 0 16px }
 .accountSettings{max-width:460px}
 .accountSettings dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px 24px;align-items:baseline;margin:16px 0 20px;border-bottom:1px solid var(--color-border);padding-bottom:20px}
@@ -54,9 +54,6 @@
 .accountSettings dd{margin:0;overflow-wrap:anywhere}
 .accountLogout{border:1px solid var(--color-border);background:var(--color-surface);color:var(--color-text)}
 .appSettingsContent{min-width:0}
-.appSettingsButton{display:inline-flex;align-items:center;gap:7px;flex-shrink:0;white-space:nowrap;padding:10px 15px;border-radius:8px;font-weight:600;text-decoration:none}
-.appSettingsButton:hover{background:#dce9e0}
-.homeHeaderActions{display:flex;align-items:center;gap:16px;min-width:0}
 @media(max-width:640px){
   .appSettingsShell{padding:24px 20px}
   .appSettingsHeader{gap:12px;margin-bottom:20px;padding-bottom:12px}
@@ -65,13 +62,8 @@
   .appSettingsPage .appSettingsSectionTitle{display:none}
   .appSettingsLayout{display:block}
   .appSettingsNavigation{position:static;padding:0;border:0}
-  .homeHeaderActions{gap:8px;flex:1;justify-content:flex-end}
-  .homeHeaderActions>label{width:min(220px,100%)}
 }
-.accountLogin, .loginStatus {display:grid;min-height:100dvh;place-content:center;padding:20px}
-.accountLogin form {background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-card);padding:32px;width:min(360px,90vw)}
-.accountLogin label,.providerSettings label {display:grid;gap:6px;margin-bottom:14px}
-.accountLogin button {width:100%}
+.providerSettings label {display:grid;gap:6px;margin-bottom:14px}
 .providerSettings { max-width: 720px }
 .providerSettingsHeader, .providerAdd, .providerName, .providerActions {
   display: flex;

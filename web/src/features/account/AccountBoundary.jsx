@@ -1,5 +1,6 @@
 import React, { createContext, useEffect, useState } from 'react'
 import { api } from '../../shared/api/client.js'
+import './account.css'
 
 export const AccountContext = createContext(null)
 

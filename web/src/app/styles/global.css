@@ -58,7 +58,21 @@ button:where(:hover:not(:disabled)) {
   text-decoration: none;
 }
 .backLink:hover:not([aria-disabled]) { background: var(--color-hover-surface); }
-.backLink:focus-visible { outline: 2px solid #3c806e; outline-offset: 2px; }
+.backLink:focus-visible, .appSettingsButton:focus-visible { outline: 2px solid #3c806e; outline-offset: 2px; }
+
+.appSettingsButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: 10px 15px;
+  border-radius: 8px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.appSettingsButton:hover { background: #dce9e0; }
 
 button:disabled {
   opacity: .45;
